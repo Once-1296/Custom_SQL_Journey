@@ -1,0 +1,13 @@
+name: CI
+
+# The real workflow lives on the v2/part_N
+# branches. This copy registers it with
+# GitHub so it can be started by hand.
+on:
+  workflow_dispatch:
+
+jobs:
+  note:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Start CI on a v2/part_N branch."
