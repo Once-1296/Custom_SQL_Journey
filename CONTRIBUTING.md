@@ -20,6 +20,7 @@ The `dev` and `asan` presets treat compiler warnings as errors.
   - `kPascalCase` for constants and enumerators.
   - LLVM-style casting keeps LLVM's names: `isa`, `cast`, `dyn_cast`, `classof`.
 - **Errors are values:** a function that can fail returns `Status` or `Result<T>`, both `[[nodiscard]]`. Exceptions are not used for control flow and never cross the C API.
+- **Assertions are for bugs:** `assert` checks invariants that only a MapSQL bug can break. Anything a user, a query or a file's contents can trigger returns a `Status` instead.
 - **No C++ RTTI:** no `dynamic_cast` or `typeid`. Everything builds with `-fno-rtti`; use `isa`/`cast`/`dyn_cast` on `Kind`-tagged hierarchies instead.
 - **Ownership is explicit:** use values or `std::unique_ptr`, never a raw owning `new`.
 - **Formatting:** `clang-format` with the repository's `.clang-format`.
@@ -29,6 +30,7 @@ The `dev` and `asan` presets treat compiler warnings as errors.
 - Unit tests mirror the source tree: `src/common/foo.cpp` is tested by `tests/unit/common/foo_test.cpp`.
 - Each test checks one behavior and is named after it, e.g. `TEST(LexerTest, UnterminatedStringIsAnError)`.
 - Every error path gets a negative test next to the positive ones.
+- To check that an `assert` fires, use `MAPSQL_EXPECT_ASSERT_FAILURE` from `tests/support/expect_assert.h`, in a test suite whose name ends in `DeathTest`. Release builds skip these tests.
 - Language behavior is tested with declarative files (SQL in, expected output out) rather than C++ where possible.
 - Randomized tests print their seed and accept it as input, so any failure can be replayed.
 

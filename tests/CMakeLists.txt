@@ -26,8 +26,11 @@ endforeach()
 include(GoogleTest)
 
 add_executable(mapsql_unit_tests
+    unit/common/status_test.cpp
     unit/common/version_test.cpp
 )
+# Shared test helpers are included as "support/...".
+target_include_directories(mapsql_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core GTest::gtest_main)
 mapsql_configure_target(mapsql_unit_tests)
 gtest_discover_tests(mapsql_unit_tests)

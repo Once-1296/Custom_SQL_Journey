@@ -1,4 +1,5 @@
 add_library(mapsql_core
+    common/status.cpp
     common/version.cpp
 )
 add_library(mapsql::core ALIAS mapsql_core)

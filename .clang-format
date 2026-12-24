@@ -12,7 +12,11 @@ AllowShortBlocksOnASingleLine: Never
 PointerAlignment: Right
 FixNamespaceComments: true
 NamespaceIndentation: None
+# The older spelling of BreakTemplateDeclarations, which clang-format before 19 also understands.
+AlwaysBreakTemplateDeclarations: Yes
 # Include order: the file's own header, MapSQL headers, third-party, then the standard library.
+# foo.cpp and foo_test.cpp both treat foo.h as their own header.
+IncludeIsMainRegex: '(_test)?$'
 IncludeBlocks: Regroup
 IncludeCategories:
   - Regex: '^"'
