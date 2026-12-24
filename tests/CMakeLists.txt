@@ -26,6 +26,7 @@ endforeach()
 include(GoogleTest)
 
 add_executable(mapsql_unit_tests
+    unit/common/casting_test.cpp
     unit/common/status_test.cpp
     unit/common/strong_id_test.cpp
     unit/common/version_test.cpp
