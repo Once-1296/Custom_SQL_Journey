@@ -1,0 +1,136 @@
+# Users, roles and privileges: docs/reference/statements.md#users-roles-and-privileges
+
+=== users and roles
+CREATE USER IF NOT EXISTS ada WITH PASSWORD 'secret'; ALTER USER ada WITH PASSWORD 'new'; DROP USER IF EXISTS ada; CREATE ROLE analyst; DROP ROLE analyst;
+---
+script
+  create-user-stmt
+    CREATE
+    USER
+    if-not-exists
+      IF
+      NOT
+      EXISTS
+    name ada
+    password-clause
+      WITH
+      PASSWORD
+      'secret'
+    ;
+  alter-user-stmt
+    ALTER
+    USER
+    name ada
+    password-clause
+      WITH
+      PASSWORD
+      'new'
+    ;
+  drop-user-stmt
+    DROP
+    USER
+    if-exists
+      IF
+      EXISTS
+    name ada
+    ;
+  create-role-stmt
+    CREATE
+    ROLE
+    name analyst
+    ;
+  drop-role-stmt
+    DROP
+    ROLE
+    name analyst
+    ;
+
+=== granting privileges on tables
+GRANT SELECT, INSERT ON TABLE orders, items TO ada, bob WITH GRANT OPTION;
+---
+script
+  grant-stmt
+    GRANT
+    privilege-list
+      privilege SELECT
+      ,
+      privilege INSERT
+    ON
+    TABLE
+    object-list
+      name-chain
+        name orders
+      ,
+      name-chain
+        name items
+    TO
+    grantee-list
+      name ada
+      ,
+      name bob
+    grant-option
+      WITH
+      GRANT
+      OPTION
+    ;
+
+=== granting all privileges
+GRANT ALL PRIVILEGES ON orders TO analyst;
+---
+script
+  grant-stmt
+    GRANT
+    privilege-list
+      privilege
+        ALL
+        PRIVILEGES
+    ON
+    object-list
+      name-chain
+        name orders
+    TO
+    grantee-list
+      name analyst
+    ;
+
+=== granting and revoking a role
+GRANT analyst TO ada; REVOKE analyst FROM ada;
+---
+script
+  grant-stmt
+    GRANT
+    privilege-list
+      privilege
+        name analyst
+    TO
+    grantee-list
+      name ada
+    ;
+  revoke-stmt
+    REVOKE
+    privilege-list
+      privilege
+        name analyst
+    FROM
+    grantee-list
+      name ada
+    ;
+
+=== revoking privileges
+REVOKE UPDATE, DELETE ON orders FROM bob;
+---
+script
+  revoke-stmt
+    REVOKE
+    privilege-list
+      privilege UPDATE
+      ,
+      privilege DELETE
+    ON
+    object-list
+      name-chain
+        name orders
+    FROM
+    grantee-list
+      name bob
+    ;

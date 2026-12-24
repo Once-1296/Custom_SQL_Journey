@@ -1,0 +1,247 @@
+# Error recovery: the parser reports a problem and carries on, so one mistake doesn't hide the
+# next, and the tree still covers every byte of the text.
+
+=== an empty script
+---
+script
+
+=== a script of comments only
+-- nothing here
+---
+script
+
+=== extra semicolons are empty statements
+;; SELECT 1;;
+---
+script
+  ;
+  ;
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+    ;
+  ;
+
+=== the last semicolon is optional
+SELECT 1; SELECT 2
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+    ;
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 2
+
+=== a missing semicolon between statements
+SELECT 1 SELECT 2;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 2
+    ;
+! 1:10-15 expected `;`, found `SELECT`
+
+=== an unknown statement is skipped up to its semicolon
+FOO BAR; SELECT 1;
+---
+script
+  error
+    FOO
+    BAR
+  ;
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+    ;
+! 1:1-3 expected a statement, found `FOO`
+
+=== an unknown word after CREATE
+CREATE THING t; SELECT 1;
+---
+script
+  error
+    CREATE
+    THING
+    t
+  ;
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+    ;
+! 1:8-12 expected `TABLE`, `INDEX`, `VIEW`, `USER`, `ROLE`, `FUNCTION` or `PROCEDURE`, found `THING`
+
+=== junk after a statement is skipped
+SELECT 1 FROM t x y z; SELECT 2;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name t
+            alias
+              name x
+    error
+      y
+      z
+    ;
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 2
+    ;
+! 1:19 expected `;`, found `y`
+
+=== a missing parenthesis at the end of the input
+INSERT INTO t VALUES (1
+---
+script
+  insert-stmt
+    INSERT
+    INTO
+    name-chain
+      name t
+    query
+      values-core
+        VALUES
+        row
+          (
+          literal 1
+! 1:24 expected `)`, found end of input
+
+=== a block that never ends
+IF x THEN SELECT 1;
+---
+script
+  if-stmt
+    IF
+    name-ref
+      name x
+    THEN
+    block
+      query-stmt
+        query
+          select-core
+            SELECT
+            select-item
+              literal 1
+        ;
+! 1:20 expected `END`, found end of input
+
+=== END where no block is open
+END; SELECT 1;
+---
+script
+  error END
+  ;
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+    ;
+! 1:1-3 expected a statement, found `END`
+
+=== a missing THEN
+IF x SELECT 1; END IF;
+---
+script
+  if-stmt
+    IF
+    name-ref
+      name x
+    block
+      query-stmt
+        query
+          select-core
+            SELECT
+            select-item
+              literal 1
+        ;
+    END
+    IF
+    ;
+! 1:6-11 expected `THEN`, found `SELECT`
+
+=== a missing semicolon before END
+IF x THEN SELECT 1 END IF;
+---
+script
+  if-stmt
+    IF
+    name-ref
+      name x
+    THEN
+    block
+      query-stmt
+        query
+          select-core
+            SELECT
+            select-item
+              literal 1
+    END
+    IF
+    ;
+! 1:20-22 expected `;`, found `END`
+
+=== a lexer error doesn't add parser errors
+SELECT @ 1;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        @
+        select-item
+          literal 1
+    ;
+! 1:8 unexpected character `@`
+
+=== an unterminated string
+SELECT 'abc
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 'abc
+! 1:8 unterminated string literal

@@ -5,7 +5,10 @@ add_library(mapsql_core
     common/status.cpp
     common/utf8.cpp
     common/version.cpp
+    parser/ast.cpp
     parser/lexer.cpp
+    parser/parser.cpp
+    parser/syntax_tree.cpp
     parser/token.cpp
 )
 add_library(mapsql::core ALIAS mapsql_core)

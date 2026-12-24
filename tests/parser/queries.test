@@ -1,0 +1,422 @@
+# Queries: docs/reference/statements.md#queries (format: README.md)
+
+=== the simplest query
+SELECT 1
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          literal 1
+
+=== DISTINCT, wildcards and aliases with and without AS
+SELECT DISTINCT *, t.*, a AS x, b y FROM t;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        DISTINCT
+        select-item
+          wildcard *
+        ,
+        select-item
+          wildcard
+            name t
+            .
+            *
+        ,
+        select-item
+          name-ref
+            name a
+          alias
+            AS
+            name x
+        ,
+        select-item
+          name-ref
+            name b
+          alias
+            name y
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name t
+    ;
+
+=== WHERE, GROUP BY and HAVING
+SELECT k, count(*) FROM t WHERE v > 0 GROUP BY k HAVING count(*) > 1;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          name-ref
+            name k
+        ,
+        select-item
+          call-expr
+            name count
+            arg-list
+              (
+              *
+              )
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name t
+        where-clause
+          WHERE
+          binary-expr
+            name-ref
+              name v
+            >
+            literal 0
+        group-by-clause
+          GROUP
+          BY
+          name-ref
+            name k
+        having-clause
+          HAVING
+          binary-expr
+            call-expr
+              name count
+              arg-list
+                (
+                *
+                )
+            >
+            literal 1
+    ;
+
+=== ORDER BY with directions and NULLS, then LIMIT and OFFSET
+SELECT a FROM t ORDER BY a DESC NULLS LAST, b LIMIT 10 OFFSET 5;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          name-ref
+            name a
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name t
+      order-by-clause
+        ORDER
+        BY
+        order-item
+          name-ref
+            name a
+          DESC
+          NULLS
+          LAST
+        ,
+        order-item
+          name-ref
+            name b
+      limit-clause
+        LIMIT
+        literal 10
+      offset-clause
+        OFFSET
+        literal 5
+    ;
+
+=== inner, left and cross joins
+SELECT * FROM a JOIN b ON a.id = b.id LEFT JOIN c USING (id) CROSS JOIN d;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          wildcard *
+        from-clause
+          FROM
+          join
+            join
+              join
+                table-ref
+                  name-chain
+                    name a
+                JOIN
+                table-ref
+                  name-chain
+                    name b
+                on-clause
+                  ON
+                  binary-expr
+                    name-ref
+                      name a
+                      .
+                      name id
+                    =
+                    name-ref
+                      name b
+                      .
+                      name id
+              LEFT
+              JOIN
+              table-ref
+                name-chain
+                  name c
+              using-clause
+                USING
+                column-list
+                  (
+                  name id
+                  )
+            CROSS
+            JOIN
+            table-ref
+              name-chain
+                name d
+    ;
+
+=== right, full and explicit inner joins
+SELECT * FROM a RIGHT OUTER JOIN b ON x FULL JOIN c ON y INNER JOIN d ON z;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          wildcard *
+        from-clause
+          FROM
+          join
+            join
+              join
+                table-ref
+                  name-chain
+                    name a
+                RIGHT
+                OUTER
+                JOIN
+                table-ref
+                  name-chain
+                    name b
+                on-clause
+                  ON
+                  name-ref
+                    name x
+              FULL
+              JOIN
+              table-ref
+                name-chain
+                  name c
+              on-clause
+                ON
+                name-ref
+                  name y
+            INNER
+            JOIN
+            table-ref
+              name-chain
+                name d
+            on-clause
+              ON
+              name-ref
+                name z
+    ;
+
+=== table aliases without AS and several tables
+SELECT o.id FROM orders o, items i;
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          name-ref
+            name o
+            .
+            name id
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name orders
+            alias
+              name o
+          ,
+          table-ref
+            name-chain
+              name items
+            alias
+              name i
+    ;
+
+=== a subquery and a parenthesized join in FROM
+SELECT * FROM (SELECT 1 AS x) s, (a JOIN b ON TRUE);
+---
+script
+  query-stmt
+    query
+      select-core
+        SELECT
+        select-item
+          wildcard *
+        from-clause
+          FROM
+          subquery-ref
+            (
+            query
+              select-core
+                SELECT
+                select-item
+                  literal 1
+                  alias
+                    AS
+                    name x
+            )
+            alias
+              name s
+          ,
+          paren-join
+            (
+            join
+              table-ref
+                name-chain
+                  name a
+              JOIN
+              table-ref
+                name-chain
+                  name b
+              on-clause
+                ON
+                literal TRUE
+            )
+    ;
+
+=== WITH and a column list
+WITH RECURSIVE t(n) AS (SELECT 1) SELECT n FROM t;
+---
+script
+  query-stmt
+    query
+      with-clause
+        WITH
+        RECURSIVE
+        cte
+          name t
+          column-list
+            (
+            name n
+            )
+          AS
+          (
+          query
+            select-core
+              SELECT
+              select-item
+                literal 1
+          )
+      select-core
+        SELECT
+        select-item
+          name-ref
+            name n
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name t
+    ;
+
+=== INTERSECT binds tighter than UNION and EXCEPT
+SELECT 1 UNION ALL SELECT 2 INTERSECT SELECT 3 EXCEPT SELECT 4;
+---
+script
+  query-stmt
+    query
+      set-operation
+        set-operation
+          select-core
+            SELECT
+            select-item
+              literal 1
+          UNION
+          ALL
+          set-operation
+            select-core
+              SELECT
+              select-item
+                literal 2
+            INTERSECT
+            select-core
+              SELECT
+              select-item
+                literal 3
+        EXCEPT
+        select-core
+          SELECT
+          select-item
+            literal 4
+    ;
+
+=== VALUES is a query
+VALUES (1, 'a'), (2, 'b');
+---
+script
+  query-stmt
+    query
+      values-core
+        VALUES
+        row
+          (
+          literal 1
+          ,
+          literal 'a'
+          )
+        ,
+        row
+          (
+          literal 2
+          ,
+          literal 'b'
+          )
+    ;
+
+=== a parenthesized query can be ordered
+(SELECT a FROM t) ORDER BY a;
+---
+script
+  query-stmt
+    query
+      paren-query
+        (
+        query
+          select-core
+            SELECT
+            select-item
+              name-ref
+                name a
+            from-clause
+              FROM
+              table-ref
+                name-chain
+                  name t
+        )
+      order-by-clause
+        ORDER
+        BY
+        order-item
+          name-ref
+            name a
+    ;

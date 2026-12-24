@@ -1,0 +1,199 @@
+# Changing data: docs/reference/statements.md#changing-data (format: README.md)
+
+=== INSERT with a column list and several rows
+INSERT INTO orders (id, note) VALUES (1, 'a'), (2, NULL);
+---
+script
+  insert-stmt
+    INSERT
+    INTO
+    name-chain
+      name orders
+    column-list
+      (
+      name id
+      ,
+      name note
+      )
+    query
+      values-core
+        VALUES
+        row
+          (
+          literal 1
+          ,
+          literal 'a'
+          )
+        ,
+        row
+          (
+          literal 2
+          ,
+          literal NULL
+          )
+    ;
+
+=== INSERT from a query
+INSERT INTO archive SELECT * FROM orders WHERE id < 10;
+---
+script
+  insert-stmt
+    INSERT
+    INTO
+    name-chain
+      name archive
+    query
+      select-core
+        SELECT
+        select-item
+          wildcard *
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name orders
+        where-clause
+          WHERE
+          binary-expr
+            name-ref
+              name id
+            <
+            literal 10
+    ;
+
+=== INSERT from a parenthesized query
+INSERT INTO t (SELECT 1);
+---
+script
+  insert-stmt
+    INSERT
+    INTO
+    name-chain
+      name t
+    query
+      paren-query
+        (
+        query
+          select-core
+            SELECT
+            select-item
+              literal 1
+        )
+    ;
+
+=== INSERT DEFAULT VALUES with RETURNING
+INSERT INTO t DEFAULT VALUES RETURNING id;
+---
+script
+  insert-stmt
+    INSERT
+    INTO
+    name-chain
+      name t
+    default-values
+      DEFAULT
+      VALUES
+    returning-clause
+      RETURNING
+      select-item
+        name-ref
+          name id
+    ;
+
+=== UPDATE with an alias, several assignments and RETURNING
+UPDATE orders o SET amount = amount * 2, note = 'x' WHERE o.id = 1 RETURNING o.id, amount AS new;
+---
+script
+  update-stmt
+    UPDATE
+    name-chain
+      name orders
+    alias
+      name o
+    SET
+    assignment
+      name amount
+      =
+      binary-expr
+        name-ref
+          name amount
+        *
+        literal 2
+    ,
+    assignment
+      name note
+      =
+      literal 'x'
+    where-clause
+      WHERE
+      binary-expr
+        name-ref
+          name o
+          .
+          name id
+        =
+        literal 1
+    returning-clause
+      RETURNING
+      select-item
+        name-ref
+          name o
+          .
+          name id
+      ,
+      select-item
+        name-ref
+          name amount
+        alias
+          AS
+          name new
+    ;
+
+=== DELETE
+DELETE FROM orders WHERE amount < 1;
+---
+script
+  delete-stmt
+    DELETE
+    FROM
+    name-chain
+      name orders
+    where-clause
+      WHERE
+      binary-expr
+        name-ref
+          name amount
+        <
+        literal 1
+    ;
+
+=== RETURNING after DELETE is not a table alias
+DELETE FROM t RETURNING *;
+---
+script
+  delete-stmt
+    DELETE
+    FROM
+    name-chain
+      name t
+    returning-clause
+      RETURNING
+      select-item
+        wildcard *
+    ;
+
+=== TRUNCATE with and without TABLE
+TRUNCATE TABLE t; TRUNCATE u;
+---
+script
+  truncate-stmt
+    TRUNCATE
+    TABLE
+    name-chain
+      name t
+    ;
+  truncate-stmt
+    TRUNCATE
+    name-chain
+      name u
+    ;

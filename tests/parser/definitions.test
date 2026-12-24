@@ -1,0 +1,401 @@
+# Tables, indexes and views: docs/reference/statements.md#defining-tables-indexes-and-views
+
+=== column constraints of every kind
+CREATE TABLE t (id BIGINT PRIMARY KEY, n INT NOT NULL UNIQUE, d TEXT DEFAULT 'x' NULL, c INT CHECK (c > 0), r INT REFERENCES other (id) ON DELETE CASCADE);
+---
+script
+  create-table-stmt
+    CREATE
+    TABLE
+    name-chain
+      name t
+    (
+    column-def
+      name id
+      type-name
+        name BIGINT
+      primary-key-constraint
+        PRIMARY
+        KEY
+    ,
+    column-def
+      name n
+      type-name
+        name INT
+      not-null-constraint
+        NOT
+        NULL
+      unique-constraint UNIQUE
+    ,
+    column-def
+      name d
+      type-name
+        name TEXT
+      default-constraint
+        DEFAULT
+        literal 'x'
+      null-constraint NULL
+    ,
+    column-def
+      name c
+      type-name
+        name INT
+      check-constraint
+        CHECK
+        (
+        binary-expr
+          name-ref
+            name c
+          >
+          literal 0
+        )
+    ,
+    column-def
+      name r
+      type-name
+        name INT
+      foreign-key-constraint
+        references
+          REFERENCES
+          name-chain
+            name other
+          column-list
+            (
+            name id
+            )
+          referential-action
+            ON
+            DELETE
+            CASCADE
+    )
+    ;
+
+=== named table constraints and IF NOT EXISTS
+CREATE TABLE IF NOT EXISTS t (a INT, b INT, CONSTRAINT pk PRIMARY KEY (a, b), UNIQUE (b), FOREIGN KEY (b) REFERENCES u (x) ON UPDATE SET NULL ON DELETE NO ACTION);
+---
+script
+  create-table-stmt
+    CREATE
+    TABLE
+    if-not-exists
+      IF
+      NOT
+      EXISTS
+    name-chain
+      name t
+    (
+    column-def
+      name a
+      type-name
+        name INT
+    ,
+    column-def
+      name b
+      type-name
+        name INT
+    ,
+    primary-key-constraint
+      constraint-name
+        CONSTRAINT
+        name pk
+      PRIMARY
+      KEY
+      column-list
+        (
+        name a
+        ,
+        name b
+        )
+    ,
+    unique-constraint
+      UNIQUE
+      column-list
+        (
+        name b
+        )
+    ,
+    foreign-key-constraint
+      FOREIGN
+      KEY
+      column-list
+        (
+        name b
+        )
+      references
+        REFERENCES
+        name-chain
+          name u
+        column-list
+          (
+          name x
+          )
+        referential-action
+          ON
+          UPDATE
+          SET
+          NULL
+        referential-action
+          ON
+          DELETE
+          NO
+          ACTION
+    )
+    ;
+
+=== a built-in layout and an inline layout
+CREATE TABLE t (a INT) USING COLUMN; CREATE TABLE u (a INT) WITH LAYOUT '{"layout": "row"}';
+---
+script
+  create-table-stmt
+    CREATE
+    TABLE
+    name-chain
+      name t
+    (
+    column-def
+      name a
+      type-name
+        name INT
+    )
+    layout-clause
+      USING
+      name COLUMN
+    ;
+  create-table-stmt
+    CREATE
+    TABLE
+    name-chain
+      name u
+    (
+    column-def
+      name a
+      type-name
+        name INT
+    )
+    layout-clause
+      WITH
+      LAYOUT
+      '{"layout": "row"}'
+    ;
+
+=== DROP TABLE with IF EXISTS and a list
+DROP TABLE IF EXISTS a, b;
+---
+script
+  drop-table-stmt
+    DROP
+    TABLE
+    if-exists
+      IF
+      EXISTS
+    name-chain
+      name a
+    ,
+    name-chain
+      name b
+    ;
+
+=== ALTER TABLE adds, drops and renames
+ALTER TABLE t ADD COLUMN c TEXT; ALTER TABLE t ADD CONSTRAINT u UNIQUE (c); ALTER TABLE t DROP c; ALTER TABLE t RENAME c TO d; ALTER TABLE t RENAME TO t2;
+---
+script
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    add-column
+      ADD
+      COLUMN
+      column-def
+        name c
+        type-name
+          name TEXT
+    ;
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    add-constraint
+      ADD
+      unique-constraint
+        constraint-name
+          CONSTRAINT
+          name u
+        UNIQUE
+        column-list
+          (
+          name c
+          )
+    ;
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    drop-column
+      DROP
+      name c
+    ;
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    rename-column
+      RENAME
+      name c
+      TO
+      name d
+    ;
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    rename-table
+      RENAME
+      TO
+      name t2
+    ;
+
+=== ALTER COLUMN
+ALTER TABLE t ALTER COLUMN c SET DEFAULT 1; ALTER TABLE t ALTER c DROP NOT NULL; ALTER TABLE t ALTER c TYPE BIGINT;
+---
+script
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    alter-column
+      ALTER
+      COLUMN
+      name c
+      SET
+      DEFAULT
+      literal 1
+    ;
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    alter-column
+      ALTER
+      name c
+      DROP
+      NOT
+      NULL
+    ;
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    alter-column
+      ALTER
+      name c
+      TYPE
+      type-name
+        name BIGINT
+    ;
+
+=== SET LAYOUT
+ALTER TABLE t SET LAYOUT USING PAX; ALTER TABLE t SET LAYOUT 'layouts/t.json';
+---
+script
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    set-layout
+      SET
+      LAYOUT
+      USING
+      name PAX
+    ;
+  alter-table-stmt
+    ALTER
+    TABLE
+    name-chain
+      name t
+    set-layout
+      SET
+      LAYOUT
+      'layouts/t.json'
+    ;
+
+=== indexes
+CREATE UNIQUE INDEX IF NOT EXISTS i ON t USING btree (a, b DESC); DROP INDEX IF EXISTS i;
+---
+script
+  create-index-stmt
+    CREATE
+    UNIQUE
+    INDEX
+    if-not-exists
+      IF
+      NOT
+      EXISTS
+    name i
+    ON
+    name-chain
+      name t
+    USING
+    name btree
+    (
+    index-column
+      name a
+    ,
+    index-column
+      name b
+      DESC
+    )
+    ;
+  drop-index-stmt
+    DROP
+    INDEX
+    if-exists
+      IF
+      EXISTS
+    name i
+    ;
+
+=== views
+CREATE OR REPLACE VIEW v (x) AS SELECT a FROM t; DROP VIEW v;
+---
+script
+  create-view-stmt
+    CREATE
+    or-replace
+      OR
+      REPLACE
+    VIEW
+    name-chain
+      name v
+    column-list
+      (
+      name x
+      )
+    AS
+    query
+      select-core
+        SELECT
+        select-item
+          name-ref
+            name a
+        from-clause
+          FROM
+          table-ref
+            name-chain
+              name t
+    ;
+  drop-view-stmt
+    DROP
+    VIEW
+    name-chain
+      name v
+    ;

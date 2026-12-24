@@ -34,8 +34,12 @@ add_executable(mapsql_unit_tests
     unit/common/strong_id_test.cpp
     unit/common/utf8_test.cpp
     unit/common/version_test.cpp
+    unit/parser/ast_test.cpp
     unit/parser/lexer_golden_test.cpp
     unit/parser/lexer_test.cpp
+    unit/parser/parser_golden_test.cpp
+    unit/parser/parser_test.cpp
+    unit/parser/syntax_tree_test.cpp
     unit/parser/token_test.cpp
 )
 # Shared test helpers are included as "support/...".

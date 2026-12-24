@@ -1,0 +1,56 @@
+# Utility statements: docs/reference/statements.md#utility-statements
+
+=== SHOW
+SHOW TABLES; SHOW COLUMNS FROM t; SHOW LAYOUT t;
+---
+script
+  show-stmt
+    SHOW
+    TABLES
+    ;
+  show-stmt
+    SHOW
+    COLUMNS
+    FROM
+    name-chain
+      name t
+    ;
+  show-stmt
+    SHOW
+    LAYOUT
+    name-chain
+      name t
+    ;
+
+=== EXPLAIN wraps the statement it explains
+EXPLAIN SELECT * FROM t WHERE a = 1;
+---
+script
+  explain-stmt
+    EXPLAIN
+    query-stmt
+      query
+        select-core
+          SELECT
+          select-item
+            wildcard *
+          from-clause
+            FROM
+            table-ref
+              name-chain
+                name t
+          where-clause
+            WHERE
+            binary-expr
+              name-ref
+                name a
+              =
+              literal 1
+      ;
+
+=== EXPLAIN needs a statement
+EXPLAIN
+---
+script
+  explain-stmt EXPLAIN
+! 1:8 expected a statement, found end of input

@@ -1,0 +1,297 @@
+# Scripting: docs/reference/statements.md#scripting
+
+=== LET with and without a type, and SET
+LET x = 1; LET total DECIMAL(12, 2) = 0; SET x = x + 1;
+---
+script
+  let-stmt
+    LET
+    name x
+    =
+    literal 1
+    ;
+  let-stmt
+    LET
+    name total
+    type-name
+      name DECIMAL
+      (
+      12
+      ,
+      2
+      )
+    =
+    literal 0
+    ;
+  set-variable-stmt
+    SET
+    name x
+    =
+    binary-expr
+      name-ref
+        name x
+      +
+      literal 1
+    ;
+
+=== IF with ELSEIF and ELSE
+IF a > 1 THEN SET b = 1; ELSEIF a = 1 THEN SET b = 0; ELSE RAISE 'negative'; END IF;
+---
+script
+  if-stmt
+    IF
+    binary-expr
+      name-ref
+        name a
+      >
+      literal 1
+    THEN
+    block
+      set-variable-stmt
+        SET
+        name b
+        =
+        literal 1
+        ;
+    elseif-branch
+      ELSEIF
+      binary-expr
+        name-ref
+          name a
+        =
+        literal 1
+      THEN
+      block
+        set-variable-stmt
+          SET
+          name b
+          =
+          literal 0
+          ;
+    else-branch
+      ELSE
+      block
+        raise-stmt
+          RAISE
+          literal 'negative'
+          ;
+    END
+    IF
+    ;
+
+=== WHILE with BREAK and CONTINUE
+WHILE TRUE DO IF x THEN BREAK; END IF; CONTINUE; END WHILE;
+---
+script
+  while-stmt
+    WHILE
+    literal TRUE
+    DO
+    block
+      if-stmt
+        IF
+        name-ref
+          name x
+        THEN
+        block
+          break-stmt
+            BREAK
+            ;
+        END
+        IF
+        ;
+      continue-stmt
+        CONTINUE
+        ;
+    END
+    WHILE
+    ;
+
+=== FOR over a query
+FOR o IN (SELECT amount FROM orders) DO SET t = t + o.amount; END FOR;
+---
+script
+  for-stmt
+    FOR
+    name o
+    IN
+    paren-query
+      (
+      query
+        select-core
+          SELECT
+          select-item
+            name-ref
+              name amount
+          from-clause
+            FROM
+            table-ref
+              name-chain
+                name orders
+      )
+    DO
+    block
+      set-variable-stmt
+        SET
+        name t
+        =
+        binary-expr
+          name-ref
+            name t
+          +
+          name-ref
+            name o
+            .
+            name amount
+        ;
+    END
+    FOR
+    ;
+
+=== FOR over a range
+FOR i IN 1 TO n * 2 DO CALL log(i); END FOR;
+---
+script
+  for-stmt
+    FOR
+    name i
+    IN
+    for-range
+      literal 1
+      TO
+      binary-expr
+        name-ref
+          name n
+        *
+        literal 2
+    DO
+    block
+      call-stmt
+        CALL
+        name-chain
+          name log
+        arg-list
+          (
+          name-ref
+            name i
+          )
+        ;
+    END
+    FOR
+    ;
+
+=== TRY and CATCH
+TRY INSERT INTO t VALUES (1); CATCH RAISE 'failed'; END TRY;
+---
+script
+  try-stmt
+    TRY
+    block
+      insert-stmt
+        INSERT
+        INTO
+        name-chain
+          name t
+        query
+          values-core
+            VALUES
+            row
+              (
+              literal 1
+              )
+        ;
+    catch-branch
+      CATCH
+      block
+        raise-stmt
+          RAISE
+          literal 'failed'
+          ;
+    END
+    TRY
+    ;
+
+=== a function
+CREATE FUNCTION tax(amount DECIMAL(10, 2)) RETURNS DECIMAL(10, 2) AS BEGIN RETURN amount * 0.2; END;
+---
+script
+  create-function-stmt
+    CREATE
+    FUNCTION
+    name-chain
+      name tax
+    param-list
+      (
+      param
+        name amount
+        type-name
+          name DECIMAL
+          (
+          10
+          ,
+          2
+          )
+      )
+    returns-clause
+      RETURNS
+      type-name
+        name DECIMAL
+        (
+        10
+        ,
+        2
+        )
+    AS
+    routine-body
+      BEGIN
+      block
+        return-stmt
+          RETURN
+          binary-expr
+            name-ref
+              name amount
+            *
+            literal 0.2
+          ;
+      END
+    ;
+
+=== a procedure, and dropping routines
+CREATE OR REPLACE PROCEDURE p() AS BEGIN RETURN; END; DROP FUNCTION IF EXISTS tax; DROP PROCEDURE p;
+---
+script
+  create-procedure-stmt
+    CREATE
+    or-replace
+      OR
+      REPLACE
+    PROCEDURE
+    name-chain
+      name p
+    param-list
+      (
+      )
+    AS
+    routine-body
+      BEGIN
+      block
+        return-stmt
+          RETURN
+          ;
+      END
+    ;
+  drop-routine-stmt
+    DROP
+    FUNCTION
+    if-exists
+      IF
+      EXISTS
+    name-chain
+      name tax
+    ;
+  drop-routine-stmt
+    DROP
+    PROCEDURE
+    name-chain
+      name p
+    ;

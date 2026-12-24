@@ -1,0 +1,160 @@
+// Every kind of syntax tree node, listed once: MAPSQL_NODE(Name, "display-name"). Each use
+// defines the macro and includes this file. The grammar is in docs/reference/statements.md and
+// docs/reference/expressions.md.
+
+#ifndef MAPSQL_NODE
+#define MAPSQL_NODE(name, display)
+#endif
+
+// Structure.
+MAPSQL_NODE(Script, "script")
+MAPSQL_NODE(Block, "block")
+MAPSQL_NODE(Error, "error") // tokens skipped while recovering from a syntax error
+
+// Names and types.
+MAPSQL_NODE(Name, "name")               // one name, unquoted or quoted
+MAPSQL_NODE(NameChain, "name-chain")    // a.b.c
+MAPSQL_NODE(ColumnList, "column-list")  // (a, b, c)
+MAPSQL_NODE(TypeName, "type-name")      // BIGINT, DECIMAL(10, 2)
+
+// Expressions.
+MAPSQL_NODE(Literal, "literal")
+MAPSQL_NODE(ParameterExpr, "parameter-expr")
+MAPSQL_NODE(NameRef, "name-ref")        // a column reference
+MAPSQL_NODE(ParenExpr, "paren-expr")
+MAPSQL_NODE(PrefixExpr, "prefix-expr")
+MAPSQL_NODE(BinaryExpr, "binary-expr")
+MAPSQL_NODE(CastExpr, "cast-expr")      // CAST(x AS t) and x::t
+MAPSQL_NODE(CallExpr, "call-expr")
+MAPSQL_NODE(ArgList, "arg-list")
+MAPSQL_NODE(CaseExpr, "case-expr")
+MAPSQL_NODE(WhenClause, "when-clause")
+MAPSQL_NODE(CaseElse, "case-else")
+MAPSQL_NODE(BetweenExpr, "between-expr")
+MAPSQL_NODE(InExpr, "in-expr")
+MAPSQL_NODE(InList, "in-list")
+MAPSQL_NODE(LikeExpr, "like-expr")
+MAPSQL_NODE(IsExpr, "is-expr")
+MAPSQL_NODE(ExistsExpr, "exists-expr")
+MAPSQL_NODE(SubqueryExpr, "subquery-expr")
+
+// Queries.
+MAPSQL_NODE(QueryStmt, "query-stmt")
+MAPSQL_NODE(Query, "query")
+MAPSQL_NODE(WithClause, "with-clause")
+MAPSQL_NODE(Cte, "cte")
+MAPSQL_NODE(SetOperation, "set-operation")
+MAPSQL_NODE(SelectCore, "select-core")
+MAPSQL_NODE(ValuesCore, "values-core")
+MAPSQL_NODE(Row, "row")
+MAPSQL_NODE(ParenQuery, "paren-query")
+MAPSQL_NODE(SelectItem, "select-item")
+MAPSQL_NODE(Wildcard, "wildcard")
+MAPSQL_NODE(Alias, "alias")
+MAPSQL_NODE(FromClause, "from-clause")
+MAPSQL_NODE(TableRef, "table-ref")
+MAPSQL_NODE(SubqueryRef, "subquery-ref")
+MAPSQL_NODE(ParenJoin, "paren-join")
+MAPSQL_NODE(Join, "join")
+MAPSQL_NODE(OnClause, "on-clause")
+MAPSQL_NODE(UsingClause, "using-clause")
+MAPSQL_NODE(WhereClause, "where-clause")
+MAPSQL_NODE(GroupByClause, "group-by-clause")
+MAPSQL_NODE(HavingClause, "having-clause")
+MAPSQL_NODE(OrderByClause, "order-by-clause")
+MAPSQL_NODE(OrderItem, "order-item")
+MAPSQL_NODE(LimitClause, "limit-clause")
+MAPSQL_NODE(OffsetClause, "offset-clause")
+
+// Changing data.
+MAPSQL_NODE(InsertStmt, "insert-stmt")
+MAPSQL_NODE(DefaultValues, "default-values")
+MAPSQL_NODE(UpdateStmt, "update-stmt")
+MAPSQL_NODE(Assignment, "assignment")
+MAPSQL_NODE(DeleteStmt, "delete-stmt")
+MAPSQL_NODE(TruncateStmt, "truncate-stmt")
+MAPSQL_NODE(ReturningClause, "returning-clause")
+
+// Tables, indexes and views.
+MAPSQL_NODE(CreateTableStmt, "create-table-stmt")
+MAPSQL_NODE(IfNotExists, "if-not-exists")
+MAPSQL_NODE(IfExists, "if-exists")
+MAPSQL_NODE(ColumnDef, "column-def")
+MAPSQL_NODE(ConstraintName, "constraint-name")
+MAPSQL_NODE(NotNullConstraint, "not-null-constraint")
+MAPSQL_NODE(NullConstraint, "null-constraint")
+MAPSQL_NODE(PrimaryKeyConstraint, "primary-key-constraint")
+MAPSQL_NODE(UniqueConstraint, "unique-constraint")
+MAPSQL_NODE(DefaultConstraint, "default-constraint")
+MAPSQL_NODE(CheckConstraint, "check-constraint")
+MAPSQL_NODE(ForeignKeyConstraint, "foreign-key-constraint")
+MAPSQL_NODE(References, "references")
+MAPSQL_NODE(ReferentialAction, "referential-action")
+MAPSQL_NODE(LayoutClause, "layout-clause")
+MAPSQL_NODE(DropTableStmt, "drop-table-stmt")
+MAPSQL_NODE(AlterTableStmt, "alter-table-stmt")
+MAPSQL_NODE(AddColumn, "add-column")
+MAPSQL_NODE(AddConstraint, "add-constraint")
+MAPSQL_NODE(DropColumn, "drop-column")
+MAPSQL_NODE(RenameColumn, "rename-column")
+MAPSQL_NODE(RenameTable, "rename-table")
+MAPSQL_NODE(AlterColumn, "alter-column")
+MAPSQL_NODE(SetLayout, "set-layout")
+MAPSQL_NODE(CreateIndexStmt, "create-index-stmt")
+MAPSQL_NODE(IndexColumn, "index-column")
+MAPSQL_NODE(DropIndexStmt, "drop-index-stmt")
+MAPSQL_NODE(CreateViewStmt, "create-view-stmt")
+MAPSQL_NODE(DropViewStmt, "drop-view-stmt")
+MAPSQL_NODE(OrReplace, "or-replace")
+
+// Transactions.
+MAPSQL_NODE(BeginStmt, "begin-stmt")
+MAPSQL_NODE(CommitStmt, "commit-stmt")
+MAPSQL_NODE(RollbackStmt, "rollback-stmt")
+MAPSQL_NODE(SavepointStmt, "savepoint-stmt")
+MAPSQL_NODE(ReleaseStmt, "release-stmt")
+
+// Users, roles and privileges.
+MAPSQL_NODE(CreateUserStmt, "create-user-stmt")
+MAPSQL_NODE(AlterUserStmt, "alter-user-stmt")
+MAPSQL_NODE(DropUserStmt, "drop-user-stmt")
+MAPSQL_NODE(CreateRoleStmt, "create-role-stmt")
+MAPSQL_NODE(DropRoleStmt, "drop-role-stmt")
+MAPSQL_NODE(PasswordClause, "password-clause")
+MAPSQL_NODE(GrantStmt, "grant-stmt")
+MAPSQL_NODE(RevokeStmt, "revoke-stmt")
+MAPSQL_NODE(PrivilegeList, "privilege-list")
+MAPSQL_NODE(Privilege, "privilege")
+MAPSQL_NODE(ObjectList, "object-list")
+MAPSQL_NODE(GranteeList, "grantee-list")
+MAPSQL_NODE(GrantOption, "grant-option")
+
+// Scripting.
+MAPSQL_NODE(LetStmt, "let-stmt")
+MAPSQL_NODE(SetVariableStmt, "set-variable-stmt")
+MAPSQL_NODE(IfStmt, "if-stmt")
+MAPSQL_NODE(ElseIfBranch, "elseif-branch")
+MAPSQL_NODE(ElseBranch, "else-branch")
+MAPSQL_NODE(WhileStmt, "while-stmt")
+MAPSQL_NODE(ForStmt, "for-stmt")
+MAPSQL_NODE(ForRange, "for-range")
+MAPSQL_NODE(BreakStmt, "break-stmt")
+MAPSQL_NODE(ContinueStmt, "continue-stmt")
+MAPSQL_NODE(ReturnStmt, "return-stmt")
+MAPSQL_NODE(RaiseStmt, "raise-stmt")
+MAPSQL_NODE(TryStmt, "try-stmt")
+MAPSQL_NODE(CatchBranch, "catch-branch")
+MAPSQL_NODE(CallStmt, "call-stmt")
+MAPSQL_NODE(CreateFunctionStmt, "create-function-stmt")
+MAPSQL_NODE(CreateProcedureStmt, "create-procedure-stmt")
+MAPSQL_NODE(ParamList, "param-list")
+MAPSQL_NODE(Param, "param")
+MAPSQL_NODE(ReturnsClause, "returns-clause")
+MAPSQL_NODE(RoutineBody, "routine-body")
+MAPSQL_NODE(DropRoutineStmt, "drop-routine-stmt")
+
+// Utility statements. kExplainStmt must stay last: kNodeKindCount relies on it.
+MAPSQL_NODE(ShowStmt, "show-stmt")
+MAPSQL_NODE(ExplainStmt, "explain-stmt")
+
+#undef MAPSQL_NODE

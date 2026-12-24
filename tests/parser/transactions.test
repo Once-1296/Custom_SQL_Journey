@@ -1,0 +1,48 @@
+# Transactions: docs/reference/statements.md#transactions
+
+=== BEGIN, COMMIT and ROLLBACK
+BEGIN; COMMIT; BEGIN TRANSACTION; ROLLBACK;
+---
+script
+  begin-stmt
+    BEGIN
+    ;
+  commit-stmt
+    COMMIT
+    ;
+  begin-stmt
+    BEGIN
+    TRANSACTION
+    ;
+  rollback-stmt
+    ROLLBACK
+    ;
+
+=== savepoints
+SAVEPOINT s; ROLLBACK TO SAVEPOINT s; ROLLBACK TO s; RELEASE SAVEPOINT s; RELEASE s;
+---
+script
+  savepoint-stmt
+    SAVEPOINT
+    name s
+    ;
+  rollback-stmt
+    ROLLBACK
+    TO
+    SAVEPOINT
+    name s
+    ;
+  rollback-stmt
+    ROLLBACK
+    TO
+    name s
+    ;
+  release-stmt
+    RELEASE
+    SAVEPOINT
+    name s
+    ;
+  release-stmt
+    RELEASE
+    name s
+    ;
