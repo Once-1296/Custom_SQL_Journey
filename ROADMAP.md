@@ -1,0 +1,187 @@
+# MapSQL v2 Roadmap
+
+MapSQL is version 2 of Custom SQL Journey. v1 (`bsql`) was a learning engine. v2 aims to be a database people can actually use, with one distinctive feature: **each table's physical storage is mapped by a JSON file**, while queries stay plain SQL.
+
+The work happens in parts, one branch each (`v2/part_1`, `v2/part_2`, …), like v1's phases. A part is finished when its tests have been reviewed and its "done when" criteria are met.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Name | **MapSQL**: SQL features plus the freedom to *map* the memory layout. Namespace `mapsql`, C prefix `mapsql_`, shell `mapsql`, server `mapsqld`. |
+| Deployment | **Embedded and client–server, both from the start.** One C API opens `file:shop.db` in-process or `mapsql://user@host:port/shop` over the network, so every binding gets both modes from a single wrapper. |
+| Language | **Standard SQL plus a scripting layer** (variables, `IF`, `WHILE`, `FOR … IN (query)`, functions and procedures), plus the layout extension. |
+| Layout JSON | **Physical layout only.** Columns, types and constraints stay in SQL DDL, and the JSON describes storage. It is validated against the schema and copied into the catalog, so a database file is self-contained. |
+| C++ standard | C++20, so bindings that compile from source (cgo, cargo, pip) work with common distro compilers. |
+| Dependencies | None in the core library. Tests use GoogleTest; the shell may use a line-editing library. |
+| RTTI | LLVM style: `Kind` tags and `classof` behind `isa`/`cast`/`dyn_cast`. Everything builds with `-fno-rtti`. |
+| Execution | Vectorized Volcano: `Init`/`Next` as in v1, but each `Next` returns a batch of column vectors. |
+| Isolation | One writer plus snapshot readers, which is serializable. Until Part 9 the server runs requests one at a time. MVCC is a stretch goal. |
+| Process | Claude implements each part and writes its tests. Awwab reviews the tests, which act as the spec. |
+
+**Why the layout JSON isn't a live file re-read on every open.** Both designs put the same bytes on disk, so query speed is identical; the speed comes from the layout chosen. A live file would also cost a parse and a validation on every open. Editing it could leave the map out of sync with the stored data, because changing a layout always means rewriting the table. `ALTER TABLE … SET LAYOUT` does that rewrite explicitly.
+
+**Name availability (checked 2026-12-24).**
+- PyPI: `mapsql` is free.
+- npm: `mapsql` is an unpublished placeholder from 2018 with no versions. The fallback is a scoped name such as `@mapsql/…`.
+- crates.io: not checked yet.
+- Go modules: no conflict possible, since they are named by repository path.
+
+## Layout maps
+
+Every layout is a set of **column groups** aligned by row id:
+
+- `row`: one group holding every column. Best for reading and writing whole rows.
+- `column`: one group per column. Best for scans and aggregates over a few columns.
+- `hybrid`: any split you choose.
+- `pax`: the groups sit side by side as mini-pages inside each page.
+
+Because every layout is read through the same interface, one test covers them all: the same workload must give identical results on every layout.
+
+```sql
+CREATE TABLE orders (id BIGINT PRIMARY KEY, customer_id BIGINT,
+                     status TEXT, amount DOUBLE, note TEXT)
+  WITH LAYOUT 'layouts/orders.json';      -- or simply: USING COLUMN
+SHOW LAYOUT orders;                        -- prints the effective JSON
+ALTER TABLE orders SET LAYOUT 'v2.json';   -- rewrites the table's data
+```
+
+```json
+{
+  "layout": "hybrid",
+  "page_size": 8192,
+  "groups": [
+    { "columns": ["id", "customer_id", "status"] },
+    { "columns": ["amount"] },
+    { "columns": ["note"], "encoding": "dict" }
+  ],
+  "indexes": [
+    { "columns": ["customer_id"], "kind": "hash" },
+    { "columns": ["amount"], "kind": "zonemap" }
+  ]
+}
+```
+
+This syntax is a sketch: Part 1's language spec and Part 3 define the real one. A JSON Schema for layout files will be published so editors can validate and autocomplete them. Stretch options: clustered (index-organized) tables, partial and expression indexes, and RLE and bit-packed encodings.
+
+## Architecture
+
+```
+ clients    C · C++ · Python · JS/TS · Rust · Go bindings   ·   mapsql shell   ·   mapsqld server
+                └──────────── C API: file:… (embedded) or mapsql://… (network) ────────────┘
+ frontend   lexer (lookahead, trivia, spans) → recursive descent + Pratt parser → red-green tree → AST
+ semantics  binder (names, types, privileges) → logical plan → optimizer (pushdowns, index choice)
+ execution  vectorized operators: scan · filter · project · join · aggregate · sort · DML · scripts
+ access     layout maps → column groups (row / column / hybrid / PAX) · B+tree, hash, zone maps
+ txn        write-ahead log · commit / rollback / savepoint · crash recovery · locking
+ storage    buffer pool (pin counts, RAII guards) · pager (free list, checksums) · file layer
+```
+
+## Parts
+
+The order after Part 4 can change.
+
+### Part 1: Foundations and parser front-end (`v2/part_1`)
+- Build system: CMake targets for the library, shell and tests; `dev`/`release`/`asan` presets; CI on Linux, macOS and Windows.
+- Core utilities: `Status`/`Result<T>`, a string interner (`Symbol`), `isa`/`cast`/`dyn_cast`, typed IDs (`PageId`, `FrameId`, …) and an arena allocator.
+- Language spec v0: lexical rules, types, NULL semantics, operator precedence, and the full grammar including scripting statements.
+- Lexer with lookahead, comments and exact source positions.
+- Recursive-descent parser for statements and Pratt parser for expressions, building a red-green tree with error recovery; typed AST views on top.
+- rustc-style diagnostics that point at the exact source span.
+- Delimiter-based shell skeleton (a statement ends at `;` outside strings and comments) with an `.ast` command.
+- *Done when:* the whole grammar parses, golden and negative tests pass, and the parser fuzzer runs clean under ASan.
+
+### Part 2: Storage v2
+- File layer with fault-injection hooks.
+- Pager with a file header, a free-page list and checksums.
+- Buffer pool with pin counts, RAII page guards and eviction tests.
+- Slotted pages with variable-length records and null bitmaps.
+- Overflow pages for large values, and serialization for every type.
+- *Done when:* buffer-pool tests and model-based random tests (millions of operations against a simple reference) pass.
+
+### Part 3: Layout maps and catalog v2
+- Strict JSON parser, layout validator and the published JSON Schema.
+- Column-group storage covering all four layouts.
+- Catalog stored as system tables inside the database file.
+- `WITH LAYOUT`, `SHOW LAYOUT` and `ALTER TABLE … SET LAYOUT`.
+- *Done when:* the same data reads back identically in every layout, and `SHOW LAYOUT` round-trips.
+
+### Part 4: Query engine
+- Binder, logical plans, rule-based optimizer (constant folding, predicate and projection pushdown) and vectorized executor.
+- Queries: joins, `GROUP BY`/`HAVING`, aggregates, subqueries, set operations, `CASE`, `LIKE`, `IN`, `BETWEEN`, `DISTINCT`, `LIMIT`/`OFFSET`.
+- Writes: `INSERT` (column lists, multiple rows, `INSERT … SELECT`), `UPDATE` with expressions, `DELETE`, `TRUNCATE`.
+- Schema: `CREATE`/`DROP`/`ALTER TABLE`, plus `NOT NULL`, `DEFAULT`, `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY`.
+- Full shell: dot-commands, table/CSV/JSON output, and scripts from files or stdin.
+- *Done when:* more than a million random queries show zero differences against SQLite. This is the first version you can actually use.
+
+### Part 5: Scripting runtime
+- Variables, `IF`, `WHILE`, `FOR … IN (query)`, user functions and procedures, and error handling.
+- Script files run from the shell.
+- *Done when:* the script test suite passes, including its error cases.
+
+### Part 6: C API, wire protocol and server
+- C API modeled on SQLite's: open, prepare, bind, step, column, finalize and error codes. One URI picks embedded or network mode.
+- Single-file amalgamation build, so bindings can compile MapSQL without CMake.
+- Wire protocol, the `mapsqld` daemon, and user/password authentication.
+- *Done when:* the same C test suite passes in embedded and server mode.
+
+### Part 7: Language bindings
+- C (header and library) and C++ (RAII wrapper).
+- Python (DB-API 2.0, PEP 249).
+- JavaScript/TypeScript (a Node-API addon for Node, Bun and Deno).
+- Rust (a `-sys` crate plus a safe crate).
+- Go (a `database/sql` driver).
+- A runnable example guide for each language.
+- *Done when:* one shared example suite passes in all six languages, in both modes.
+
+### Part 8: Indexes
+- B+tree, hash and zone-map indexes.
+- Index selection in the optimizer.
+- Constraints enforced through indexes.
+- Indexes declared in layout JSON or with `CREATE INDEX`.
+- *Done when:* results match with and without indexes, and B+tree model tests pass.
+
+### Part 9: ACID transactions
+- `BEGIN`, `COMMIT`, `ROLLBACK` and `SAVEPOINT`.
+- Page-level write-ahead log with commit frames, checkpoints and crash recovery.
+- One writer with snapshot readers, plus file locking.
+- *Done when:* a crash injected at every I/O point recovers to exactly the committed transactions.
+
+### Part 10: Access control
+- Users and roles; `GRANT` and `REVOKE` on databases, tables and columns; privilege checks in the binder.
+- In server mode these are real security. In embedded mode anyone who can read the file can bypass them, unless encryption is added.
+- *Done when:* the privilege-matrix tests pass in both modes.
+
+### Part 11: Hardening and v2.0
+- Long fuzzing and differential-testing campaigns.
+- Benchmarks comparing layouts on transactional and analytical workloads.
+- The complete docs site.
+- Packages on PyPI, npm, crates.io and Go modules.
+
+## Testing
+
+- **Unit tests:** GoogleTest, run through CTest.
+- **SQL behavior:** sqllogictest `.test` files, the format used by SQLite, DuckDB and CockroachDB.
+- **Golden tests:** parse trees, diagnostics and `EXPLAIN` output compared with checked-in expected files.
+- **Negative tests:** one for every error code and diagnostic.
+- **Differential tests** against SQLite (STRICT tables), on the subset of SQL where the semantics match.
+- **Metamorphic tests**, which need no reference database:
+  - TLP (ternary logic partitioning): a query must return the same rows as the union of the same query filtered by `p`, by `NOT p` and by `p IS NULL`.
+  - Layout equivalence: every layout returns the same results.
+  - Index equivalence: results are the same with and without indexes.
+- **Model-based random tests** for storage structures, checked against simple reference implementations.
+- **Crash safety:** fault injection in the file layer.
+- **Fuzzing:** libFuzzer on the lexer, parser and JSON parser.
+- **CI:** ASan and UBSan builds. Every randomized test prints its seed so a failure can be replayed.
+
+## Documentation
+
+- `docs/` will be rebuilt with MkDocs Material and versioned with `mike`, so the v1 site stays online.
+- Planned sections: getting started, language reference, layout guide, transactions, security, C API, a guide per binding, and internals.
+- `documentation/` is the project book; Awwab writes its chapters.
+
+## Status
+
+- **Part 1: in progress.**
+  - Done: repository skeleton (CMake presets, CI, conventions).
+  - Next: core utilities, then the lexer.

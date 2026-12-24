@@ -1,0 +1,37 @@
+# Contributing to MapSQL
+
+## Build and test
+
+```bash
+cmake --preset dev  && cmake --build --preset dev  && ctest --preset dev
+cmake --preset asan && cmake --build --preset asan && ctest --preset asan   # AddressSanitizer + UBSan
+```
+
+The `dev` and `asan` presets treat compiler warnings as errors.
+
+## Code conventions
+
+- **Language:** C++20. The core library in `src/` has no third-party dependencies.
+- **Files:** headers are `.h` and start with `#pragma once`; implementations are `.cpp`. Headers contain only declarations, templates, and `inline` or `constexpr` definitions.
+- **Namespaces:** everything lives in `mapsql`. File-local helpers go in an anonymous namespace.
+- **Naming:**
+  - `PascalCase` for types and functions.
+  - `snake_case` for variables and parameters; `snake_case_` for private members.
+  - `kPascalCase` for constants and enumerators.
+  - LLVM-style casting keeps LLVM's names: `isa`, `cast`, `dyn_cast`, `classof`.
+- **Errors are values:** a function that can fail returns `Status` or `Result<T>`, both `[[nodiscard]]`. Exceptions are not used for control flow and never cross the C API.
+- **No C++ RTTI:** no `dynamic_cast` or `typeid`. Everything builds with `-fno-rtti`; use `isa`/`cast`/`dyn_cast` on `Kind`-tagged hierarchies instead.
+- **Ownership is explicit:** use values or `std::unique_ptr`, never a raw owning `new`.
+- **Formatting:** `clang-format` with the repository's `.clang-format`.
+
+## Tests
+
+- Unit tests mirror the source tree: `src/common/foo.cpp` is tested by `tests/unit/common/foo_test.cpp`.
+- Each test checks one behavior and is named after it, e.g. `TEST(LexerTest, UnterminatedStringIsAnError)`.
+- Every error path gets a negative test next to the positive ones.
+- Language behavior is tested with declarative files (SQL in, expected output out) rather than C++ where possible.
+- Randomized tests print their seed and accept it as input, so any failure can be replayed.
+
+## Commits
+
+One logical change per commit, with a short imperative subject line (for example, `Add string interner`).

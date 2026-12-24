@@ -1,0 +1,33 @@
+include(FetchContent)
+
+# GoogleTest is built from source so it gets the same no-RTTI setting as MapSQL.
+FetchContent_Declare(googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
+    URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
+)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE) # match MSVC's default /MD runtime
+FetchContent_MakeAvailable(googletest)
+
+foreach(gtest_target IN ITEMS gtest gtest_main gmock gmock_main)
+    mapsql_disable_rtti(${gtest_target})
+    # GoogleTest's own sources are third-party code: any warning in the build log should be ours.
+    if(MSVC)
+        target_compile_options(${gtest_target} PRIVATE /w)
+    else()
+        target_compile_options(${gtest_target} PRIVATE -w)
+    endif()
+    # Treat GoogleTest's headers as system headers so MapSQL's strict warnings skip them.
+    get_target_property(gtest_includes ${gtest_target} INTERFACE_INCLUDE_DIRECTORIES)
+    set_target_properties(${gtest_target} PROPERTIES
+        INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${gtest_includes}")
+endforeach()
+
+include(GoogleTest)
+
+add_executable(mapsql_unit_tests
+    unit/common/version_test.cpp
+)
+target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core GTest::gtest_main)
+mapsql_configure_target(mapsql_unit_tests)
+gtest_discover_tests(mapsql_unit_tests)

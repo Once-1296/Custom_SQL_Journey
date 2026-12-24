@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(MapSQL
+    VERSION 2.0.0
+    DESCRIPTION "A SQL database whose physical storage layout you map with JSON"
+    HOMEPAGE_URL "https://github.com/Once-1296/Custom_SQL_Journey"
+    LANGUAGES CXX)
+
+# Extract downloaded archives with the current time as timestamps (avoids stale rebuilds).
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+
+option(MAPSQL_BUILD_TESTS "Build the MapSQL test suites" ${PROJECT_IS_TOP_LEVEL})
+option(MAPSQL_BUILD_CLI "Build the mapsql command-line shell" ${PROJECT_IS_TOP_LEVEL})
+option(MAPSQL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+set(MAPSQL_SANITIZERS "" CACHE STRING "Sanitizers to build with, e.g. \"address;undefined\"")
+set(MAPSQL_VERSION_SUFFIX "dev" CACHE STRING "Pre-release suffix of the version; empty for releases")
+
+set(MAPSQL_VERSION_STRING "${PROJECT_VERSION}")
+if(MAPSQL_VERSION_SUFFIX)
+    string(APPEND MAPSQL_VERSION_STRING "-${MAPSQL_VERSION_SUFFIX}")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
+include(MapsqlOptions)
+
+add_subdirectory(src)
+
+if(MAPSQL_BUILD_CLI)
+    add_subdirectory(tools/cli)
+endif()
+
+if(MAPSQL_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

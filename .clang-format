@@ -1,0 +1,24 @@
+---
+# MapSQL formatting: LLVM base with 4-space indents and Allman braces (v1's style).
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+BreakBeforeBraces: Allman
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+PointerAlignment: Right
+FixNamespaceComments: true
+NamespaceIndentation: None
+# Include order: the file's own header, MapSQL headers, third-party, then the standard library.
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<(gtest|gmock)/'
+    Priority: 2
+  - Regex: '^<'
+    Priority: 3
+...

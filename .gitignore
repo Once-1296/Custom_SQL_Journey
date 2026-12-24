@@ -1,16 +1,24 @@
+# Build output and local tooling
+*build/
+.cache/
+compile_commands.json
+CMakeUserPresets.json
+
+# Databases and binaries produced by local runs and tests
 *.db
 *.out
 *.exe
 *.log
+*.bin
+
+# LaTeX build artifacts (documentation/)
 *.aux
 *.fls
 *.fdb_latexmk
 *.synctex.gz
 *.toc
 *.lof
-*.bin
 live.main.tex
-*build/
 
 # MkDocs
 *.venv/

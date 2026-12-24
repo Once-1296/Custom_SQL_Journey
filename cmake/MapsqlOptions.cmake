@@ -1,0 +1,42 @@
+# Compiler settings shared by every MapSQL target.
+#
+# MapSQL uses LLVM-style RTTI (Kind tags + classof behind isa/cast/dyn_cast) instead of
+# C++ RTTI, so everything, GoogleTest included, is built without RTTI. Mixing RTTI and
+# no-RTTI object files can fail to link with "undefined reference to typeinfo for ...".
+
+function(mapsql_disable_rtti target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /GR-)
+    else()
+        target_compile_options(${target} PRIVATE -fno-rtti)
+    endif()
+endfunction()
+
+function(mapsql_configure_target target)
+    mapsql_disable_rtti(${target})
+
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
+        if(MAPSQL_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(${target} PRIVATE
+            -Wall -Wextra -Wpedantic
+            -Wshadow -Wconversion -Wsign-conversion
+            -Wnon-virtual-dtor -Wold-style-cast -Woverloaded-virtual)
+        if(MAPSQL_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
+    endif()
+
+    if(MAPSQL_SANITIZERS)
+        if(MSVC)
+            message(FATAL_ERROR "MAPSQL_SANITIZERS is only supported with GCC and Clang")
+        endif()
+        list(JOIN MAPSQL_SANITIZERS "," sanitizers)
+        target_compile_options(${target} PRIVATE
+            -fsanitize=${sanitizers} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=${sanitizers})
+    endif()
+endfunction()

@@ -1,0 +1,15 @@
+add_library(mapsql_core
+    common/version.cpp
+)
+add_library(mapsql::core ALIAS mapsql_core)
+
+# Internal headers are included relative to src/, e.g. #include "common/version.h".
+target_include_directories(mapsql_core PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+)
+
+target_compile_definitions(mapsql_core PRIVATE
+    MAPSQL_VERSION_STRING="${MAPSQL_VERSION_STRING}"
+)
+
+mapsql_configure_target(mapsql_core)
