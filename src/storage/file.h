@@ -1,0 +1,77 @@
+#pragma once
+
+#include "common/status.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace mapsql
+{
+
+// A file of bytes, read and written at any offset: a file on disk, or one in memory for tests.
+// Every failure is reported as a Status, usually kIoError. Not thread-safe.
+class File
+{
+public:
+    virtual ~File() = default;
+    File(const File &) = delete;
+    File &operator=(const File &) = delete;
+
+    // Reads exactly `out.size()` bytes starting at `offset`. Reading past the end is an error.
+    virtual Status ReadAt(std::uint64_t offset, std::span<std::byte> out) = 0;
+    // Writes all of `data` at `offset`, growing the file if needed. Skipped bytes read as zeros.
+    virtual Status WriteAt(std::uint64_t offset, std::span<const std::byte> data) = 0;
+    virtual Result<std::uint64_t> Size() = 0;
+    // Shrinks or grows the file to `size` bytes. Added bytes read as zeros.
+    virtual Status Truncate(std::uint64_t size) = 0;
+    // Returns once everything written so far is on stable storage.
+    virtual Status Sync() = 0;
+
+protected:
+    File() = default;
+};
+
+enum class OpenMode : std::uint8_t
+{
+    kCreateNew,    // the file must not exist yet (kAlreadyExists if it does)
+    kOpenExisting, // the file must exist (kNotFound if it doesn't)
+    kOpenOrCreate,
+};
+
+// Opens a file in the operating system's file system for reading and writing. `path` is UTF-8.
+Result<std::unique_ptr<File>> OpenOsFile(const std::string &path, OpenMode mode);
+
+// Deletes a file from the operating system's file system.
+Status RemoveOsFile(const std::string &path);
+
+// A file held in memory. Several MemoryFiles can share the same bytes, which lets a test close a
+// database and open it again:
+//
+//     auto bytes = std::make_shared<std::vector<std::byte>>();
+//     ... Pager::Create(std::make_unique<MemoryFile>(bytes)) ...
+//     ... Pager::Open(std::make_unique<MemoryFile>(bytes)) ...
+class MemoryFile final : public File
+{
+public:
+    using Bytes = std::vector<std::byte>;
+
+    MemoryFile() : bytes_(std::make_shared<Bytes>()) {}
+    explicit MemoryFile(std::shared_ptr<Bytes> bytes) : bytes_(std::move(bytes)) {}
+
+    Status ReadAt(std::uint64_t offset, std::span<std::byte> out) override;
+    Status WriteAt(std::uint64_t offset, std::span<const std::byte> data) override;
+    Result<std::uint64_t> Size() override;
+    Status Truncate(std::uint64_t size) override;
+    Status Sync() override;
+
+    const std::shared_ptr<Bytes> &SharedBytes() const noexcept { return bytes_; }
+
+private:
+    std::shared_ptr<Bytes> bytes_;
+};
+
+} // namespace mapsql

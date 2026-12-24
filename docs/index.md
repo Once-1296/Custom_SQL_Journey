@@ -20,3 +20,10 @@ it.
   *(Pending review.)*
 - [Statements](reference/statements.md): the grammar of every statement, scripting included.
   *(Pending review.)*
+
+## Internals
+
+How MapSQL works inside, for contributors.
+
+- [Storage format](internals/storage.md): pages, the file header, the buffer pool, free pages,
+  slotted pages, overflow chains and records. *(Pending review.)*

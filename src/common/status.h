@@ -39,6 +39,10 @@ enum class ErrorCode : std::uint8_t
     kInvalidArgument = 11, // an API was called with bad arguments
     kNotSupported = 12,    // valid, but not implemented
     kInternal = 13,        // a bug in MapSQL
+
+    // A limit was reached, e.g. every buffer frame is pinned or the file has the most pages it
+    // can address.
+    kResourceExhausted = 14,
 };
 
 // The code's name, e.g. "SyntaxError": "OK" for kOk and "Unknown" for values outside the enum.

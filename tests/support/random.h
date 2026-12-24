@@ -19,6 +19,17 @@ inline std::uint64_t TestSeed()
     return 20261224;
 }
 
+// How much work randomized tests do, as a multiple of their default: the MAPSQL_TEST_SCALE
+// environment variable, or 1. Long runs use e.g. MAPSQL_TEST_SCALE=50.
+inline std::uint64_t TestScale()
+{
+    if (const char *scale = std::getenv("MAPSQL_TEST_SCALE"))
+    {
+        return std::stoull(scale);
+    }
+    return 1;
+}
+
 // E.g. "seed 42 (replay with MAPSQL_TEST_SEED=42)".
 inline std::string DescribeSeed(std::uint64_t seed)
 {

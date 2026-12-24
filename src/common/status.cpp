@@ -37,6 +37,8 @@ std::string_view ErrorCodeName(ErrorCode code) noexcept
         return "NotSupported";
     case ErrorCode::kInternal:
         return "Internal";
+    case ErrorCode::kResourceExhausted:
+        return "ResourceExhausted";
     }
     return "Unknown"; // a value cast from an integer outside the enum
 }

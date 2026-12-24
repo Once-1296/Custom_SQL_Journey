@@ -70,6 +70,7 @@ TEST(StatusTest, EveryErrorCodeHasAName)
     EXPECT_EQ(ErrorCodeName(ErrorCode::kInvalidArgument), "InvalidArgument");
     EXPECT_EQ(ErrorCodeName(ErrorCode::kNotSupported), "NotSupported");
     EXPECT_EQ(ErrorCodeName(ErrorCode::kInternal), "Internal");
+    EXPECT_EQ(ErrorCodeName(ErrorCode::kResourceExhausted), "ResourceExhausted");
 }
 
 TEST(StatusTest, ValuesOutsideTheEnumAreNamedUnknown)

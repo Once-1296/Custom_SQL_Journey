@@ -1,5 +1,6 @@
 add_library(mapsql_core
     common/arena.cpp
+    common/crc32c.cpp
     common/diagnostic.cpp
     common/interner.cpp
     common/source_text.cpp
@@ -11,6 +12,17 @@ add_library(mapsql_core
     parser/parser.cpp
     parser/syntax_tree.cpp
     parser/token.cpp
+    storage/buffer_pool.cpp
+    storage/file.cpp
+    storage/overflow.cpp
+    storage/page_file.cpp
+    storage/pager.cpp
+    storage/record.cpp
+    storage/slotted_page.cpp
+    storage/value_codec.cpp
+    types/datetime.cpp
+    types/type.cpp
+    types/value.cpp
 )
 add_library(mapsql::core ALIAS mapsql_core)
 

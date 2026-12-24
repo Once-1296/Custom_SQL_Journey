@@ -28,7 +28,9 @@ include(GoogleTest)
 add_executable(mapsql_unit_tests
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
+    unit/common/crc32c_test.cpp
     unit/common/diagnostic_test.cpp
+    unit/common/endian_test.cpp
     unit/common/interner_test.cpp
     unit/common/source_text_test.cpp
     unit/common/status_test.cpp
@@ -43,6 +45,15 @@ add_executable(mapsql_unit_tests
     unit/parser/syntax_tree_test.cpp
     unit/parser/token_test.cpp
     unit/shell/shell_test.cpp
+    unit/storage/buffer_pool_test.cpp
+    unit/storage/file_test.cpp
+    unit/storage/overflow_test.cpp
+    unit/storage/pager_test.cpp
+    unit/storage/record_test.cpp
+    unit/storage/slotted_page_test.cpp
+    unit/types/datetime_test.cpp
+    unit/types/type_test.cpp
+    unit/types/value_test.cpp
 )
 # Shared test helpers are included as "support/...".
 target_include_directories(mapsql_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
