@@ -24,7 +24,7 @@ The work happens in parts, one branch each (`v2/part_1`, `v2/part_2`, …), like
 **Name availability (checked 2026-12-24).**
 - PyPI: `mapsql` is free.
 - npm: `mapsql` is an unpublished placeholder from 2018 with no versions. The fallback is a scoped name such as `@mapsql/…`.
-- crates.io: not checked yet.
+- crates.io: `mapsql` is free.
 - Go modules: no conflict possible, since they are named by repository path.
 
 ## Layout maps
