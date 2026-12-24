@@ -1,7 +1,7 @@
 # Lexical structure
 
-> **Status: draft for review (language spec v0).** The lexer will be built and tested against this
-> page, so its rules are what the tests will pin down.
+> **Status: v0, accepted on 2026-12-24.** The lexer is built and tested against this page; the test
+> files in `tests/lexer/` follow its sections.
 
 Before MapSQL can understand a query, a script or a string passed through a language binding, it
 splits the text into **tokens**: keywords, names, literals, operators and punctuation. This page
@@ -28,9 +28,10 @@ WHERE status = 'it''s shipped' AND id > ? AND region = :region;
 | `.` `,` `*` `=` `>` `;` | operators and punctuation |
 | `-- …`, `/* … */` | comments |
 
-## Decisions to review
+## Decisions
 
 These are the choices that shape how MapSQL reads text, with the alternatives that were considered.
+They were reviewed and accepted on 2026-12-24.
 
 | Topic | Rule | Alternatives | Why |
 |---|---|---|---|
@@ -43,6 +44,7 @@ These are the choices that shape how MapSQL reads text, with the alternatives th
 | Parameters | `?`, `?N` and `:name` | Also `@name`, `$name`, `$1` | `?` and `:name` work with the SQLite drivers in all six target languages, so habits carry over. `@` and `$` stay free for later |
 | Name length | At most 255 bytes; a longer name is an error | Truncate (PostgreSQL cuts names at 63 bytes) | Silent truncation can make two different names collide |
 | "Not equal" | Both `<>` and `!=` | Only `<>` (standard SQL) | `!=` is what most programmers type |
+| Powers | `**` raises to a power (`2 ** 10` is 1024); `^` is bitwise XOR | `^` for powers (PostgreSQL) | `^` keeps its meaning from C and v1, and `**` reads like Python. A `POWER()` function will exist too |
 | Reserved keywords | Only the core clause words (61 of them) | Reserve every keyword | Common column names such as `key`, `user`, `type` and `value` work unquoted |
 | Unused characters | `@`, `#`, `$`, `` ` ``, `[`, `]`, `{`, `}`, `\` and a lone `!` are errors | Ignore them, or give them meanings now | They're kept free for later syntax (JSON paths, arrays). Giving them a meaning later can't change what working code means |
 
@@ -211,6 +213,7 @@ names, such as Python dictionary keys.
 | Token | Meaning |
 |---|---|
 | `+` `-` `*` `/` `%` | arithmetic; `*` also means "all columns" in `SELECT *` |
+| `**` | raises to a power: `2 ** 10` is 1024 |
 | `=` | equality; assignment in `SET` and `LET` |
 | `<>` `!=` | not equal (two spellings of one operator) |
 | `<` `<=` `>` `>=` | ordering comparisons |
@@ -225,7 +228,8 @@ names, such as Python dictionary keys.
 Operator precedence is defined in the Expressions chapter.
 
 **Longest match.** The lexer always reads the longest token that fits. `<=` is one token rather than
-`<` and `=`, and `a<-1` is `a`, `<`, `-` and `1`, because `<-` is not a token.
+`<` and `=`, and `a<-1` is `a`, `<`, `-` and `1`, because `<-` is not a token. Likewise `**` is one
+token, and `***` is `**` followed by `*`.
 
 ## Statement boundaries
 
@@ -254,13 +258,15 @@ down the exact messages.
 | A digit outside the base | `0b102`, `0o8` | invalid digit for a binary/octal number |
 | An odd number of blob digits | `X'ABC'` | a blob needs two hex digits per byte |
 | A non-hex blob character | `X'GG'` | invalid character in blob literal |
+| Unterminated blob | `X'AB` | unterminated blob literal |
+| A space-like character | U+00A0 (no-break space) | unexpected space-like character U+00A0; use an ordinary space |
 | A parameter number out of range | `?0`, `?65536` | parameter numbers run from 1 to 65535 |
 | A long name | 256 or more bytes | name longer than 255 bytes |
 | Invalid UTF-8 | the byte `FF` | invalid UTF-8 |
 | A NUL character | U+0000 | NUL characters are not allowed |
 
-An unterminated string, quoted name or comment runs to the end of the text, and the error points at
-where it started.
+An unterminated string, quoted name, blob or comment runs to the end of the text, and the error
+points at where it started.
 
 ### How errors are shown
 
@@ -304,7 +310,7 @@ exponent      = ( "e" | "E" ) [ "+" | "-" ] digits ;
 
 parameter     = "?" { digit } | ":" unquoted_name ;
 
-operator      = "+" | "-" | "*" | "/" | "%" | "=" | "<>" | "!=" | "<" | "<=" | ">" | ">="
+operator      = "+" | "-" | "*" | "**" | "/" | "%" | "=" | "<>" | "!=" | "<" | "<=" | ">" | ">="
               | "||" | "&" | "|" | "^" | "~" | "<<" | ">>" | "::" ;
 punctuation   = "(" | ")" | "," | "." | ";" ;
 

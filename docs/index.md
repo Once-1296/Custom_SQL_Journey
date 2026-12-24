@@ -13,4 +13,4 @@ The language spec is written one chapter at a time, each reviewed before the cod
 it.
 
 - [Lexical structure](reference/lexical-structure.md): how text is split into keywords, names,
-  literals, operators and punctuation. *(Draft for review.)*
+  literals, operators and punctuation.
