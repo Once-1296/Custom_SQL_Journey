@@ -185,5 +185,6 @@ The order after Part 4 can change.
 - **Part 1: in progress.**
   - Done: repository skeleton (CMake presets, CI, conventions).
   - Done: core utilities (`Status`/`Result<T>`, `StrongId`, `isa`/`cast`/`dyn_cast`, `Arena`, `Interner`), with 71 unit tests.
-  - In review: language spec v0, chapter 1: [Lexical structure](docs/reference/lexical-structure.md).
-  - Next: the lexer, built and tested against the reviewed chapter.
+  - Done: language spec v0, chapter 1: [Lexical structure](docs/reference/lexical-structure.md), accepted on 2026-12-24.
+  - Done: the lexer, with 72 readable test cases in `tests/lexer/` and randomized property tests (187 tests in all).
+  - Next: spec chapter 2 (expression syntax and operator precedence), then the Pratt expression parser and the red-green tree.
