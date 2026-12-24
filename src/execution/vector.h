@@ -1,0 +1,160 @@
+#pragma once
+
+// Batches of rows as the executor moves them: a Vector is one column of a batch, a DataChunk a
+// batch of rows (one Vector per column). Operators pass DataChunks of at most kBatchSize rows,
+// the default size of a row group, so a table scan hands on one row group at a time.
+
+#include "types/type.h"
+#include "types/value.h"
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace mapsql
+{
+
+inline constexpr std::size_t kBatchSize = 2048;
+
+// How a type's values sit in memory. Integers, BOOLEAN (0 or 1), DECIMAL (its unscaled number),
+// DATE, TIME and TIMESTAMP are std::int64_t; REAL and DOUBLE are double (a REAL rounded to float
+// precision); TEXT, VARCHAR and BLOB are std::string. A Vector of the NULL type (untyped NULLs)
+// holds only NULLs, kept as integers.
+enum class PhysicalType : std::uint8_t
+{
+    kInteger,
+    kFloat,
+    kString,
+};
+
+PhysicalType PhysicalOf(const LogicalType &type) noexcept;
+
+// One column of a batch: a value or NULL for each row.
+class Vector
+{
+public:
+    Vector() = default;
+    explicit Vector(LogicalType type, std::size_t size = 0);
+
+    const LogicalType &Type() const noexcept { return type_; }
+    PhysicalType Physical() const noexcept { return physical_; }
+    std::size_t Size() const noexcept { return nulls_.size(); }
+
+    // Changes the number of rows. Rows that are added are NULL.
+    void Resize(std::size_t size);
+    // Makes every row NULL and frees nothing, so a vector can be reused for the next batch.
+    void Reset(std::size_t size);
+
+    bool IsNull(std::size_t row) const noexcept { return nulls_[row] != 0; }
+    void SetNull(std::size_t row) noexcept { nulls_[row] = 1; }
+
+    // A non-NULL row's payload. The setters also mark the row non-NULL.
+    std::int64_t GetInteger(std::size_t row) const noexcept { return integers_[row]; }
+    double GetFloat(std::size_t row) const noexcept { return floats_[row]; }
+    const std::string &GetString(std::size_t row) const noexcept { return strings_[row]; }
+    void SetInteger(std::size_t row, std::int64_t value) noexcept
+    {
+        nulls_[row] = 0;
+        integers_[row] = value;
+    }
+    void SetFloat(std::size_t row, double value) noexcept
+    {
+        nulls_[row] = 0;
+        floats_[row] = value;
+    }
+    void SetString(std::size_t row, std::string value)
+    {
+        nulls_[row] = 0;
+        strings_[row] = std::move(value);
+    }
+
+    // Rows as Values, for slow paths and tests. SetValue needs a value of the vector's type, or
+    // a NULL of any type.
+    Value GetValue(std::size_t row) const;
+    void SetValue(std::size_t row, const Value &value);
+    void Append(const Value &value);
+
+    // Copies row `from` of `source`, which has the same physical type, to row `to`.
+    void CopyRow(const Vector &source, std::size_t from, std::size_t to);
+    void AppendRow(const Vector &source, std::size_t row);
+
+private:
+    LogicalType type_;
+    PhysicalType physical_ = PhysicalType::kInteger;
+    std::vector<std::uint8_t> nulls_;
+    std::vector<std::int64_t> integers_;
+    std::vector<double> floats_;
+    std::vector<std::string> strings_;
+};
+
+// A batch of rows, one Vector per column. `size` is kept separately because a batch may have no
+// columns at all (SELECT 1 reads one row of nothing).
+struct DataChunk
+{
+    std::vector<Vector> columns;
+    std::size_t size = 0;
+
+    // Empty columns of `types`.
+    void Initialize(std::span<const LogicalType> types);
+    // No rows, keeping the columns and their memory.
+    void Reset();
+    std::vector<LogicalType> Types() const;
+    std::vector<Value> Row(std::size_t row) const;
+    void AppendRow(std::span<const Value> values);
+    // Appends row `row` of `source`, which has the same column types.
+    void AppendRow(const DataChunk &source, std::size_t row);
+};
+
+// The rows of a batch an operation works on: all of them, or a list of row numbers in increasing
+// order. Kernels visit the selected rows with ForEach.
+class Selection
+{
+public:
+    static Selection All(std::size_t count) { return Selection(count); }
+    static Selection Of(std::vector<std::uint32_t> rows) { return Selection(std::move(rows)); }
+
+    bool IsAll() const noexcept { return all_; }
+    std::size_t Count() const noexcept { return all_ ? count_ : rows_.size(); }
+    std::size_t operator[](std::size_t i) const noexcept { return all_ ? i : rows_[i]; }
+
+    template <typename Visit>
+    void ForEach(Visit &&visit) const
+    {
+        if (all_)
+        {
+            for (std::size_t row = 0; row < count_; ++row)
+            {
+                visit(row);
+            }
+        }
+        else
+        {
+            for (const std::uint32_t row : rows_)
+            {
+                visit(std::size_t{row});
+            }
+        }
+    }
+
+private:
+    explicit Selection(std::size_t count) : all_(true), count_(count) {}
+    explicit Selection(std::vector<std::uint32_t> rows) : all_(false), rows_(std::move(rows)) {}
+
+    bool all_;
+    std::size_t count_ = 0;
+    std::vector<std::uint32_t> rows_;
+};
+
+// ----- Comparing, hashing and ordering values in vectors -----------------------------------
+
+// Appends an encoding of row `row` of `vector` to `key`, such that two rows of vectors of the same
+// type get equal encodings exactly when GROUP BY puts them together: NULLs are equal to each
+// other, and 0.0 equals -0.0.
+void AppendKey(const Vector &vector, std::size_t row, std::string &key);
+
+// Orders two non-NULL rows of vectors of the same type: negative, 0 or positive. Text and blobs
+// compare byte by byte, which for UTF-8 text is code point order.
+int CompareRows(const Vector &a, std::size_t a_row, const Vector &b, std::size_t b_row) noexcept;
+
+} // namespace mapsql

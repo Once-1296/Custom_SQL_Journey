@@ -1,6 +1,7 @@
 #include "common/status.h"
 
 #include <ostream>
+#include <utility>
 
 namespace mapsql
 {
@@ -51,6 +52,20 @@ std::ostream &operator<<(std::ostream &out, ErrorCode code)
 Status::Status(ErrorCode code, std::string message) : code_(code), message_(std::move(message))
 {
     assert(code != ErrorCode::kOk && "use Status() for success; an error needs an error code");
+}
+
+Status Status::WithSpan(SourceSpan span) const &
+{
+    return Status(*this).WithSpan(span);
+}
+
+Status Status::WithSpan(SourceSpan span) &&
+{
+    if (!IsOk() && !span_)
+    {
+        span_ = span;
+    }
+    return std::move(*this);
 }
 
 std::string Status::ToString() const

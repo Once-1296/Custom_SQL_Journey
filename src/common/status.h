@@ -1,9 +1,12 @@
 #pragma once
 
+#include "common/source_text.h"
+
 #include <cassert>
 #include <cstdint>
 #include <iosfwd>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -71,11 +74,20 @@ public:
     // "OK", or the code's name and the message, e.g. "SyntaxError: unexpected ')'".
     std::string ToString() const;
 
+    // The place in the statement's text that the error is about, when it is about one place: a
+    // name that doesn't exist, an operand of the wrong type. The shell underlines it.
+    const std::optional<SourceSpan> &Span() const noexcept { return span_; }
+    // This status pointing at `span`, unless it already points somewhere (the innermost place
+    // is the most precise). An OK status stays as it is.
+    Status WithSpan(SourceSpan span) const &;
+    Status WithSpan(SourceSpan span) &&;
+
     bool operator==(const Status &) const = default;
 
 private:
     ErrorCode code_ = ErrorCode::kOk;
     std::string message_;
+    std::optional<SourceSpan> span_;
 };
 
 std::ostream &operator<<(std::ostream &out, const Status &status);

@@ -63,6 +63,17 @@ double DecimalToFloat(std::int64_t unscaled, int scale) noexcept;
 // Rounds to REAL's precision. kDataError beyond REAL's range.
 Result<double> FloatToReal(double value);
 
+// ----- Arithmetic on floats ------------------------------------------------------------------
+
+// base ** exponent as DOUBLE: kDataError when the result isn't a finite real number, such as
+// 0 ** -1 or (-8) ** 0.5.
+Result<double> PowerOf(double base, double exponent);
+
+// round(value, digits) for DOUBLE: rounds the number the double's shortest text names (so 2.675
+// rounds up to 2.68), half away from zero, keeping `digits` digits after the point (or rounding to
+// tens, hundreds, ... for negative `digits`).
+Result<double> RoundFloat(double value, std::int64_t digits);
+
 // ----- Writing numbers ------------------------------------------------------------------------
 
 // A DECIMAL with exactly `scale` digits after the point: FormatDecimal(-5, 2) is "-0.05".

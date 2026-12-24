@@ -1,4 +1,6 @@
 add_library(mapsql_core
+    binder/bound_expr.cpp
+    binder/type_rules.cpp
     catalog/database.cpp
     common/arena.cpp
     common/crc32c.cpp
@@ -12,12 +14,16 @@ add_library(mapsql_core
     common/utf8.cpp
     common/version.cpp
     engine/session.cpp
+    execution/cast.cpp
+    execution/functions.cpp
+    execution/vector.cpp
     layout/layout.cpp
     parser/ast.cpp
     parser/lexer.cpp
     parser/parser.cpp
     parser/syntax_tree.cpp
     parser/token.cpp
+    planner/logical_plan.cpp
     storage/buffer_pool.cpp
     storage/file.cpp
     storage/overflow.cpp

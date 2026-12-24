@@ -13,7 +13,8 @@ namespace mapsql
 // The types of docs/reference/types.md. The values are stable: they may be stored.
 enum class TypeId : std::uint8_t
 {
-    kInvalid = 0, // a default-constructed LogicalType; never stored
+    kInvalid = 0, // a default-constructed LogicalType, and the type of an untyped NULL
+                  // (shown as NULL); never stored
     kBoolean = 1,
     kSmallInt = 2,
     kInteger = 3,

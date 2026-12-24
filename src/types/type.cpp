@@ -231,7 +231,7 @@ std::string LogicalType::ToString() const
     switch (id_)
     {
     case TypeId::kInvalid:
-        return "INVALID";
+        return "NULL"; // the type of an untyped NULL
     case TypeId::kBoolean:
         return "BOOLEAN";
     case TypeId::kSmallInt:

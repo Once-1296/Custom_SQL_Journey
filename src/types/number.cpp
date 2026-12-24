@@ -609,6 +609,75 @@ Result<double> FloatToReal(double value)
     return result == 0 ? 0.0 : result; // no negative zero
 }
 
+Result<double> PowerOf(double base, double exponent)
+{
+    if (base == 0 && exponent < 0)
+    {
+        return Status(ErrorCode::kDataError, "0 ** " + FormatDouble(exponent) + " divides by zero");
+    }
+    const double result = std::pow(base, exponent);
+    if (std::isnan(result))
+    {
+        return Status(ErrorCode::kDataError,
+                      FormatDouble(base) + " ** " + FormatDouble(exponent) + " has no real value");
+    }
+    if (!std::isfinite(result))
+    {
+        return OutOfRange(FormatDouble(base) + " ** " + FormatDouble(exponent),
+                          LogicalType::Double());
+    }
+    return result == 0 ? 0.0 : result;
+}
+
+Result<double> RoundFloat(double value, std::int64_t digits)
+{
+    if (digits < -400)
+    {
+        return 0.0; // every double is below 10^400
+    }
+    std::optional<ExactNumber> number = ScanNumber(FormatDouble(value), true);
+    assert(number.has_value());
+    // The value is digits × 10^exponent; keep the digits at or above 10^-digits.
+    const auto length = static_cast<std::int64_t>(number->digits.size());
+    if (number->digits.empty() || digits > 400 || number->exponent >= -digits)
+    {
+        return value;
+    }
+    const std::int64_t kept = length + number->exponent + digits;
+    std::string rounded = kept > 0 ? number->digits.substr(0, static_cast<std::size_t>(kept)) : "";
+    const bool up = kept >= 0 && number->digits[static_cast<std::size_t>(kept)] >= '5';
+    if (up)
+    {
+        // Add one to the kept digits, carrying left.
+        std::size_t i = rounded.size();
+        for (; i > 0 && rounded[i - 1] == '9'; --i)
+        {
+            rounded[i - 1] = '0';
+        }
+        if (i == 0)
+        {
+            rounded.insert(rounded.begin(), '1');
+        }
+        else
+        {
+            ++rounded[i - 1];
+        }
+    }
+    if (rounded.empty())
+    {
+        return 0.0;
+    }
+    const std::string text =
+        std::string(number->negative ? "-" : "") + rounded + "e" + std::to_string(-digits);
+    const double result = ParseFloatText(text);
+    if (!std::isfinite(result))
+    {
+        return OutOfRange("round(" + FormatDouble(value) + ", " + std::to_string(digits) + ")",
+                          LogicalType::Double());
+    }
+    return result == 0 ? 0.0 : result;
+}
+
 std::string FormatDecimal(std::int64_t unscaled, int scale)
 {
     // Work with the magnitude as unsigned, so the most negative number has one too.
