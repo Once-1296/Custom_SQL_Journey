@@ -28,6 +28,7 @@ include(GoogleTest)
 add_executable(mapsql_unit_tests
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
+    unit/common/interner_test.cpp
     unit/common/status_test.cpp
     unit/common/strong_id_test.cpp
     unit/common/version_test.cpp
