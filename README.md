@@ -21,13 +21,21 @@ See [ROADMAP.md](ROADMAP.md) for the plan and decisions, and [CONTRIBUTING.md](C
 You need CMake 3.21 or newer, Ninja and a C++20 compiler. CI builds with GCC 14, Clang 18, Apple Clang and MSVC 2022.
 
 ```bash
-cmake --preset dev            # configure a Debug build (other presets: release, asan)
+cmake --preset dev            # configure a Debug build (other presets: release, asan, fuzz)
 cmake --build --preset dev    # build
 ctest --preset dev            # run the tests
-./build/dev/tools/cli/mapsql --version
+./build/dev/tools/cli/mapsql  # the shell
 ```
 
-The first configure downloads GoogleTest.
+The first configure downloads GoogleTest. The `fuzz` preset (Clang only) builds the libFuzzer
+targets in `tests/fuzz/`.
+
+## The shell
+
+`mapsql` reads statements from the terminal, a pipe (`mapsql < script.sql`) or the command line
+(`mapsql -c 'SELECT 1'`). Statements end with `;` and may span lines. For now the shell parses
+statements and reports syntax errors; running them arrives with the query engine (Part 4).
+`.help` lists the shell's commands, such as `.ast` to show syntax trees.
 
 ## Repository layout
 
@@ -35,7 +43,7 @@ The first configure downloads GoogleTest.
 |---|---|
 | `src/` | The engine, built as the `mapsql_core` library |
 | `tools/cli/` | The `mapsql` shell |
-| `tests/` | Test suites |
+| `tests/` | Test suites: unit tests, readable lexer and parser cases, fuzzers |
 | `cmake/` | Shared build settings |
 | `docs/` | Documentation, starting with the [language reference](docs/index.md) |
 | `documentation/` | The project book (LaTeX), continued from v1 |

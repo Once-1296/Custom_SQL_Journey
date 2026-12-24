@@ -182,9 +182,14 @@ The order after Part 4 can change.
 
 ## Status
 
-- **Part 1: in progress.**
-  - Done: repository skeleton (CMake presets, CI, conventions).
-  - Done: core utilities (`Status`/`Result<T>`, `StrongId`, `isa`/`cast`/`dyn_cast`, `Arena`, `Interner`), with 71 unit tests.
-  - Done: language spec v0, chapter 1: [Lexical structure](docs/reference/lexical-structure.md), accepted on 2026-12-24.
-  - Done: the lexer, with 72 readable test cases in `tests/lexer/` and randomized property tests (187 tests in all).
-  - Next: spec chapter 2 (expression syntax and operator precedence), then the Pratt expression parser and the red-green tree.
+- **Part 1: done** (branch `v2/part_1`).
+  - Repository skeleton: CMake presets, CI, conventions.
+  - Core utilities: `Status`/`Result<T>`, `StrongId`, `isa`/`cast`/`dyn_cast`, `Arena`, `Interner`.
+  - Language spec v0: [lexical structure](docs/reference/lexical-structure.md) (accepted), plus
+    [expressions](docs/reference/expressions.md), [types and values](docs/reference/types.md) and
+    [statements](docs/reference/statements.md), whose decisions are pending review.
+  - The lexer, the red-green syntax tree, the parser (recursive descent with Pratt expressions)
+    with typed AST views, Rust-style diagnostics, the delimiter-based shell, and a parser fuzzer.
+  - Done-when criteria met: the whole grammar parses (100 readable parser cases), golden and
+    negative tests pass (340 tests in all), and the fuzzer ran 417,000 inputs clean under ASan.
+- **Part 2: in progress** (branch `v2/part_2`).
