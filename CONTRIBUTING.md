@@ -7,7 +7,13 @@ cmake --preset dev  && cmake --build --preset dev  && ctest --preset dev
 cmake --preset asan && cmake --build --preset asan && ctest --preset asan   # AddressSanitizer + UBSan
 ```
 
-The `dev` and `asan` presets treat compiler warnings as errors.
+The `dev` and `asan` presets treat compiler warnings as errors. Before committing, run
+`tools/verify.sh`: it checks formatting and builds and tests the dev, ASan (GCC and Clang) and
+release configurations, printing one line for each.
+
+Randomized tests run a fixed amount of work by default; `MAPSQL_TEST_SCALE=40` runs forty times
+as much, and `MAPSQL_TEST_SEED=<n>` replays a seed. The `fuzz` preset (Clang) builds the libFuzzer
+targets in `tests/fuzz/`.
 
 ## Code conventions
 
