@@ -37,6 +37,7 @@ The first configure downloads GoogleTest.
 | `tools/cli/` | The `mapsql` shell |
 | `tests/` | Test suites |
 | `cmake/` | Shared build settings |
+| `docs/` | Documentation, starting with the [language reference](docs/index.md) |
 | `documentation/` | The project book (LaTeX), continued from v1 |
 
 ## License
