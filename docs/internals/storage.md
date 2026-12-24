@@ -1,7 +1,7 @@
 # Storage format
 
-> **Status: v0, written without a review stop.** This chapter describes the file format as Part 2
-> builds it. Until the write-ahead log arrives (Part 9) the format has no crash protection: a crash
+> **Status: v0, accepted on 2026-12-24.** This chapter describes the file format as Parts 2 and 3
+> build it. Until the write-ahead log arrives (Part 9) the format has no crash protection: a crash
 > while changes are being written can leave the file inconsistent.
 
 A MapSQL database is one file, divided into **pages** of equal size. The page size is chosen when
@@ -203,6 +203,8 @@ part of the row group.
 The delete bitmap has a bit per row of the row group (*row_group_size* bits, rounded up to bytes),
 set for deleted rows. Rows are only ever appended; an update deletes the old row and appends the
 new one. A row's ID is its row group's number × *row_group_size* + its position in the row group.
+Row IDs are internal: SQL never shows them, and a row gets a new ID when it is updated or when its
+table's layout changes.
 
 **Row block pages** (type 8) are slotted pages chained through their next-page field. Each cell is
 the record of one row's values for the group's columns, in row order.
@@ -236,7 +238,9 @@ through the file header's root slots 0 and 1 (`src/catalog/database.h`):
 `layout` holds the normalized layout JSON, so a database file describes itself completely. Names
 starting with `mapsql_` are reserved.
 
-## Decisions pending review
+## Decisions
+
+These choices, with the alternatives considered, were reviewed and accepted on 2026-12-24.
 
 | Decision | Alternatives | Why |
 |---|---|---|
@@ -247,3 +251,4 @@ starting with `mapsql_` are reserved.
 | Pin conflicts are assertions until Part 9 | Real latches now | MapSQL runs one statement at a time until then |
 | A freed page's first bytes link the free list | Trunk pages listing many free pages (SQLite) | Simplest correct design; trunk pages can come with `VACUUM` |
 | NULLs keep their space in a record | Leave them out | Any column can be found without decoding the ones before it |
+| An updated row gets a new ID, and IDs never appear in SQL | Stable IDs, through in-place updates or a map from ID to location | Works the same in every layout, even when a value's size changes. Because IDs stay internal, stable IDs can be added later without changing any query. The cost: an update must change every index (Part 8), and an update must find all its rows before changing any (the Halloween problem) |

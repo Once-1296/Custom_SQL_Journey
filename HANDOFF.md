@@ -21,8 +21,20 @@ Written 2026-12-24, at the end of Part 3 (branch `v2/part_3`).
    (`gh run list --workflow` fails until `ci.yml` is on `main`), and `gh run view <run-id>
    --log-failed` shows errors. macOS and Windows (MSVC) have never built this code, so expect
    fixes there; make them on `v2/part_3`, run `tools/verify.sh`, commit, push, repeat until green.
-3. Check in with the user: summarize the state and ask the questions in section 9.
-4. `git switch -c v2/part_4` and follow the plan in section 7.
+
+   *Checked again at the Part 4 check-in (2026-12-24), still no runs.* The user sees no workflow
+   named CI in the Actions tab (expected: the tab lists only workflows on `main` or ones that have
+   run). Ruled out as well: the remote `ci.yml` is the same blob as the local one; no commit
+   message has any skip marker (`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`,
+   `[actions skip]`, `skip-checks`); GitHub recorded the push of `a18ce12b` (a `PushEvent` that
+   changed `ci.yml`); the `gh` token has the `workflow` scope; the repository and profile are
+   visible signed out (no spam flag). The head commit has check suites from Vercel and Render but
+   **none from GitHub Actions**, so Actions never evaluated the workflow. The next diagnostic
+   needs the user's permission: put `ci.yml` on `main`, which registers the workflow and makes
+   `gh workflow run ci.yml --ref v2/part_3` either start a run or return an explicit error.
+3. Check in with the user: summarize the state and ask the questions in section 9. *(Done on
+   2026-12-24; the answers are in section 2.)*
+4. `git switch -c v2/part_4` and follow the plan in section 7. *(Started on 2026-12-24.)*
 
 ---
 
@@ -92,9 +104,10 @@ large-scale randomized testing.
 | CI | `.github/workflows/ci.yml` runs on every pushed branch and on pull requests: Linux GCC (Debug, ASan), Linux Clang (ASan), macOS and Windows MSVC. `main` has no workflow. |
 | Engineering wish list | Pratt parser, CRTP, lexer lookahead, cache testing, negative tests, a delimiter-based CLI (instead of v1's vim-style one), `switch` over if/else chains, `.h` + `.cpp` instead of `.hpp`, string interning, red-green tree, struct tagging, LLVM-style RTTI. See section 8 for what is done. |
 
-### Pending review (made without a review stop)
+### Accepted at the Part 4 check-in (2026-12-24)
 
-Each chapter ends with its own table; summary:
+These were made without a review stop in Parts 1–3. The user accepted all of them as written; each
+chapter ends with its own "Decisions" table. Summary:
 
 - **`docs/reference/expressions.md`**: comparisons (and BETWEEN, IN, LIKE, IS) don't chain;
   `**` binds tighter than unary minus and groups right to left; bitwise operators bind tighter
@@ -114,6 +127,14 @@ Each chapter ends with its own table; summary:
   append; unknown keys are errors; the page size belongs to the database.
 - Also: the parser's 200-level nesting limit; error codes (section 5).
 
+At the same check-in the user chose:
+
+| Topic | Decision |
+|---|---|
+| Shell output | A psql-style table by default, plus `.mode csv\|json`. `NULL` prints as `NULL`, changeable with `.nullvalue TEXT` (psql and sqlite3 print an empty cell, which looks like `''`). |
+| Row IDs | An UPDATE gives the row a new ID (delete + append), and IDs never appear in SQL, so stable IDs can come later without changing any query (`docs/internals/storage.md`). |
+| NULL order | `NULL` sorts as the smallest value: first ascending, last descending, as in SQLite. `NULLS FIRST`/`NULLS LAST` override it (`docs/reference/types.md`). |
+
 ---
 
 ## 3. What exists
@@ -123,7 +144,7 @@ Each chapter ends with its own table; summary:
 | 1. Foundations and parser | `v2/part_1` | Done |
 | 2. Storage v2 | `v2/part_2` | Done |
 | 3. Layout maps and catalog | `v2/part_3` | Done |
-| 4. Query engine | create `v2/part_4` from `v2/part_3` | **Next** |
+| 4. Query engine | `v2/part_4` (from `v2/part_3`; local until the user agrees to push it) | **In progress** |
 | 5–11 | | See `ROADMAP.md` |
 
 Numbers at the end of Part 3: about 14,700 lines in `src/` and `tools/`, 10,300 in `tests/`, and
@@ -145,12 +166,12 @@ ROADMAP.md                          the plan, decisions, and per-part status
 HANDOFF.md                          this file
 docs/
   index.md                          docs home
-  reference/lexical-structure.md    accepted
-  reference/expressions.md          precedence and expression forms (pending review)
-  reference/types.md                types, NULL, conversions, operators (pending review)
-  reference/statements.md           full grammar incl. scripting (pending review)
-  reference/layouts.md              layout maps (pending review; its JSON examples are tested)
-  internals/storage.md              byte-level file format (pending review)
+  reference/lexical-structure.md    tokens
+  reference/expressions.md          precedence and expression forms
+  reference/types.md                types, NULL, conversions, operators
+  reference/statements.md           full grammar incl. scripting
+  reference/layouts.md              layout maps (its JSON examples are tested)
+  internals/storage.md              byte-level file format
   layout.schema.json                JSON Schema for layout maps
 documentation/                      THE USER'S BOOK: never edit
 src/
@@ -444,14 +465,14 @@ Update `docs/reference/` as behavior lands (each chapter has a "Status" note to 
 
 ## 9. Questions to ask the user before Part 4
 
-1. Have they reviewed the pending-review decisions (section 2)? Any changes before Part 4 builds
-   on the types and expressions chapters?
-2. Query result formatting in the shell: the current psql-like table, or something else as the
-   default? How should NULL print?
-3. Row IDs: is it acceptable that UPDATE gives rows new IDs, or should rows keep stable IDs (more
-   complex storage)?
+All answered on 2026-12-24 (section 2):
 
-(Already answered: CRTP means CRTP for `unique_ptr` hierarchies; building SQLite for tests is
+1. The pending-review decisions: all accepted as written.
+2. Shell output: the psql-like table stays the default; `NULL` prints as `NULL`.
+3. Row IDs: UPDATE may give rows new IDs.
+4. (Added at the check-in) The default NULL order: `NULL` sorts as the smallest value.
+
+(Answered earlier: CRTP means CRTP for `unique_ptr` hierarchies; building SQLite for tests is
 approved; the Part 1–3 branches may be pushed.)
 
 ---

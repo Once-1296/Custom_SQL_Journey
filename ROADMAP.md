@@ -108,7 +108,7 @@ The order after Part 4 can change.
 - Queries: joins, `GROUP BY`/`HAVING`, aggregates, subqueries, set operations, `CASE`, `LIKE`, `IN`, `BETWEEN`, `DISTINCT`, `LIMIT`/`OFFSET`.
 - Writes: `INSERT` (column lists, multiple rows, `INSERT … SELECT`), `UPDATE` with expressions, `DELETE`, `TRUNCATE`.
 - Schema: `CREATE`/`DROP`/`ALTER TABLE`, plus `NOT NULL`, `DEFAULT`, `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY`.
-- Full shell: dot-commands, table/CSV/JSON output, and scripts from files or stdin.
+- Full shell: dot-commands, table/CSV/JSON output (a psql-style table by default, with `NULL` shown as `NULL` until `.nullvalue` changes it), and scripts from files or stdin.
 - *Done when:* more than a million random queries show zero differences against SQLite. This is the first version you can actually use.
 
 ### Part 5: Scripting runtime
@@ -184,7 +184,7 @@ The order after Part 4 can change.
   - Core utilities: `Status`/`Result<T>`, `StrongId`, `isa`/`cast`/`dyn_cast`, `Arena`, `Interner`.
   - Language spec v0: [lexical structure](docs/reference/lexical-structure.md) (accepted), plus
     [expressions](docs/reference/expressions.md), [types and values](docs/reference/types.md) and
-    [statements](docs/reference/statements.md), whose decisions are pending review.
+    [statements](docs/reference/statements.md), accepted at the Part 4 check-in.
   - The lexer, the red-green syntax tree, the parser (recursive descent with Pratt expressions)
     with typed AST views, Rust-style diagnostics, the delimiter-based shell, and a parser fuzzer.
   - Done-when criteria met: the whole grammar parses (100 readable parser cases), golden and
@@ -195,7 +195,7 @@ The order after Part 4 can change.
   - Pager: file header, CRC-32C page checksums, free list, 16 root slots; buffer pool with CLOCK
     eviction, pin counts and read/write guards.
   - Slotted pages, overflow chains, `LogicalType`/`Value`, and the record format, all described in
-    [the storage format chapter](docs/internals/storage.md) (pending review).
+    [the storage format chapter](docs/internals/storage.md).
   - Done-when criteria met: buffer-pool tests pass, and the model-based random tests ran about
     6.4 million operations clean (`MAPSQL_TEST_SCALE=40`), including random I/O faults.
 - **Part 3: done** (branch `v2/part_3`).

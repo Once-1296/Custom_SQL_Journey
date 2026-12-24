@@ -1,7 +1,6 @@
 # Expressions
 
-> **Status: v0 draft, written without a review stop** (the user asked for Parts 1–3 to be built in
-> one go). The decisions below are marked *pending review*. The parser implements this page, and
+> **Status: v0, accepted on 2026-12-24.** The parser implements this page, and
 > `tests/parser/expressions.test` pins down how every form groups.
 
 An expression computes a value: `price * quantity`, `name LIKE 'A%'`, `COUNT(*)`. This chapter
@@ -149,7 +148,9 @@ infix_op      = "OR" | "AND" | "=" | "<>" | "!=" | "<" | "<=" | ">" | ">=" | "||
 Window functions (`OVER`), `COLLATE`, `ANY`/`ALL` subquery comparisons, row values such as
 `(a, b) = (1, 2)`, arrays and JSON operators. Their syntax is free to add later.
 
-## Decisions pending review
+## Decisions
+
+These choices, with the alternatives considered, were reviewed and accepted on 2026-12-24.
 
 | Decision | Alternatives | Why |
 |---|---|---|

@@ -14,18 +14,14 @@ it.
 
 - [Lexical structure](reference/lexical-structure.md): how text is split into keywords, names,
   literals, operators and punctuation.
-- [Expressions](reference/expressions.md): expression forms and operator precedence. *(Pending
-  review.)*
+- [Expressions](reference/expressions.md): expression forms and operator precedence.
 - [Types and values](reference/types.md): the types, NULL, conversions and what operators do.
-  *(Pending review.)*
 - [Statements](reference/statements.md): the grammar of every statement, scripting included.
-  *(Pending review.)*
 - [Layout maps](reference/layouts.md): choosing how a table is stored, and the JSON format.
-  *(Pending review.)*
 
 ## Internals
 
 How MapSQL works inside, for contributors.
 
 - [Storage format](internals/storage.md): pages, the file header, the buffer pool, free pages,
-  slotted pages, overflow chains and records. *(Pending review.)*
+  slotted pages, overflow chains, records, tables and the catalog.

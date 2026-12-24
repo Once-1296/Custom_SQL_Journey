@@ -1,7 +1,7 @@
 # Layout maps
 
-> **Status: v0, written without a review stop.** The decisions at the end are *pending review*.
-> Every JSON example on this page is checked by `tests/unit/layout/layout_docs_test.cpp`.
+> **Status: v0, accepted on 2026-12-24.** Every JSON example on this page is checked by
+> `tests/unit/layout/layout_docs_test.cpp`.
 
 A **layout map** decides how a table's rows are physically stored: together by row, apart by
 column, or anything in between. Queries never change: the same SQL gives the same answers in every
@@ -170,7 +170,9 @@ understand JSON Schema can use it to check and complete layout files:
 (MapSQL itself rejects a `$schema` key in a layout map. Most editors can also map the schema to
 files by name, such as `*.layout.json`, which keeps the files valid for MapSQL.)
 
-## Decisions pending review
+## Decisions
+
+These choices, with the alternatives considered, were reviewed and accepted on 2026-12-24.
 
 | Decision | Alternatives | Why |
 |---|---|---|

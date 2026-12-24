@@ -1,8 +1,7 @@
 # Types and values
 
-> **Status: v0 draft, written without a review stop.** The decisions at the end are *pending
-> review*. Part 2 stores values exactly as described here, and Part 4's binder and executor
-> implement the rules for operators, conversions and NULL.
+> **Status: v0, accepted on 2026-12-24.** Part 2 stores values exactly as described here, and
+> Part 4's binder and executor implement the rules for operators, conversions and NULL.
 
 Every value in MapSQL has a type, and MapSQL checks types strictly: it won't silently turn text into
 a number or a number into text. When a conversion is needed, you write it with `CAST`.
@@ -56,6 +55,11 @@ a number or a number into text. When a conversion is needed, you write it with `
 
 `NOT NULL` is `NULL`. To test for `NULL`, use `IS NULL` and `IS NOT NULL`. `IS DISTINCT FROM` treats
 two `NULL`s as equal: `NULL IS DISTINCT FROM NULL` is `FALSE`.
+
+When sorting, `NULL` counts as the smallest value: `ORDER BY x` puts `NULL`s first and
+`ORDER BY x DESC` puts them last. `NULLS FIRST` and `NULLS LAST` choose explicitly. `GROUP BY`,
+`DISTINCT`, `UNION`, `INTERSECT` and `EXCEPT` treat `NULL`s as equal to each other, so all `NULL`s
+form one group.
 
 ## Literal types
 
@@ -130,7 +134,9 @@ character that turns a following `%`, `_` or `c` into an ordinary character.
 
 Any conversion not in the table is a type error.
 
-## Decisions pending review
+## Decisions
+
+These choices, with the alternatives considered, were reviewed and accepted on 2026-12-24.
 
 | Decision | Alternatives | Why |
 |---|---|---|
@@ -142,3 +148,4 @@ Any conversion not in the table is a type error.
 | No time zones in v0 | `TIMESTAMP WITH TIME ZONE` | It can be added as a separate type without changing `TIMESTAMP` |
 | Binary (code point) text ordering | Locale-aware collation | Results are the same on every machine. Collations can come later. |
 | No infinities or NaN | IEEE special values | Every stored number can be compared and printed |
+| `NULL` sorts as the smallest value | `NULL` as the largest (PostgreSQL, Oracle) | What SQLite, MySQL and SQL Server do. Either way some query surprises someone, and matching SQLite suits a project whose C API and test oracle are SQLite's |

@@ -1,8 +1,8 @@
 # Statements
 
-> **Status: v0 draft, written without a review stop.** The decisions at the end are *pending
-> review*. The parser accepts exactly this grammar (`tests/parser/` pins it down). Most statements
-> only *run* from Part 4 on; the roadmap says when each part arrives.
+> **Status: v0, accepted on 2026-12-24.** The parser accepts exactly this grammar
+> (`tests/parser/` pins it down). Most statements only *run* from Part 4 on; the roadmap says when
+> each part arrives.
 
 A MapSQL script is a sequence of statements separated by `;`. At the top level the final `;` may
 be left out; inside a block (the body of `IF`, `WHILE`, `FOR`, `TRY` or a function) every statement
@@ -218,7 +218,9 @@ A statement is recognized by its first word. These words start statements: `SELE
 `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `GRANT`, `REVOKE`, `LET`, `SET`, `IF`, `WHILE`, `FOR`,
 `BREAK`, `CONTINUE`, `RETURN`, `RAISE`, `TRY`, `CALL`, `SHOW` and `EXPLAIN`.
 
-## Decisions pending review
+## Decisions
+
+These choices, with the alternatives considered, were reviewed and accepted on 2026-12-24.
 
 | Decision | Alternatives | Why |
 |---|---|---|
