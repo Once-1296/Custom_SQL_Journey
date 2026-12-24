@@ -32,7 +32,7 @@ The `dev` and `asan` presets treat compiler warnings as errors.
 - Every error path gets a negative test next to the positive ones.
 - To check that an `assert` fires, use `MAPSQL_EXPECT_ASSERT_FAILURE` from `tests/support/expect_assert.h`, in a test suite whose name ends in `DeathTest`. Release builds skip these tests.
 - Language behavior is tested with declarative files (SQL in, expected output out) rather than C++ where possible.
-- Randomized tests print their seed and accept it as input, so any failure can be replayed.
+- Randomized tests take their seed from `test::TestSeed()` and report it with `SCOPED_TRACE(test::DescribeSeed(seed))`; both live in `tests/support/random.h`. The seed is fixed by default; run with `MAPSQL_TEST_SEED=<seed>` to replay a failure or explore new inputs.
 
 ## Commits
 
