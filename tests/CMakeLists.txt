@@ -29,6 +29,7 @@ add_executable(mapsql_unit_tests
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
     unit/common/interner_test.cpp
+    unit/common/source_text_test.cpp
     unit/common/status_test.cpp
     unit/common/strong_id_test.cpp
     unit/common/utf8_test.cpp
