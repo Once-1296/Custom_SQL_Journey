@@ -31,6 +31,7 @@ add_executable(mapsql_unit_tests
     unit/common/interner_test.cpp
     unit/common/status_test.cpp
     unit/common/strong_id_test.cpp
+    unit/common/utf8_test.cpp
     unit/common/version_test.cpp
 )
 # Shared test helpers are included as "support/...".

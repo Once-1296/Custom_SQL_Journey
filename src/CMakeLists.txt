@@ -2,6 +2,7 @@ add_library(mapsql_core
     common/arena.cpp
     common/interner.cpp
     common/status.cpp
+    common/utf8.cpp
     common/version.cpp
 )
 add_library(mapsql::core ALIAS mapsql_core)
