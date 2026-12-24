@@ -16,7 +16,10 @@ function(mapsql_configure_target target)
     mapsql_disable_rtti(${target})
 
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
+        # /Zc:preprocessor: the conforming preprocessor, which reads raw string literals in macro
+        # arguments (EXPECT_EQ(x, R"(...)")) correctly.
+        target_compile_options(${target} PRIVATE
+            /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor)
         # Allow portable C functions such as std::getenv without MSVC's "unsafe" deprecations.
         target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
         if(MAPSQL_WARNINGS_AS_ERRORS)

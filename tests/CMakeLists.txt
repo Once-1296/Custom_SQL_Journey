@@ -31,6 +31,7 @@ add_executable(mapsql_unit_tests
     unit/common/casting_test.cpp
     unit/common/crc32c_test.cpp
     unit/common/diagnostic_test.cpp
+    unit/common/float_text_test.cpp
     unit/common/endian_test.cpp
     unit/common/interner_test.cpp
     unit/common/json_test.cpp

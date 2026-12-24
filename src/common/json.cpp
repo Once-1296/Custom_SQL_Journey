@@ -1,5 +1,6 @@
 #include "common/json.h"
 
+#include "common/float_text.h"
 #include "common/utf8.h"
 
 #include <algorithm>
@@ -566,9 +567,9 @@ private:
                 return JsonValue::Integer(value);
             }
         }
-        double value = 0;
-        const auto [end, error] = std::from_chars(first, last, value);
-        if (error != std::errc() || end != last || !std::isfinite(value))
+        const double value =
+            ParseFloatText(std::string_view(first, static_cast<std::size_t>(last - first)));
+        if (!std::isfinite(value))
         {
             pos_ = start;
             return Error("this number is too large");
