@@ -32,12 +32,27 @@
         "MAPSQL_WARNINGS_AS_ERRORS": "ON",
         "MAPSQL_SANITIZERS": "address;undefined"
       }
+    },
+    {
+      "name": "fuzz",
+      "displayName": "libFuzzer targets (Clang, ASan + UBSan, -O1, assertions on)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_FLAGS": "-O1",
+        "MAPSQL_SANITIZERS": "address;undefined",
+        "MAPSQL_BUILD_FUZZERS": "ON",
+        "MAPSQL_BUILD_TESTS": "OFF",
+        "MAPSQL_BUILD_CLI": "OFF"
+      }
     }
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "asan", "configurePreset": "asan" }
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "fuzz", "configurePreset": "fuzz" }
   ],
   "testPresets": [
     {

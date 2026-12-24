@@ -32,6 +32,11 @@ function(mapsql_configure_target target)
         endif()
     endif()
 
+    if(MAPSQL_BUILD_FUZZERS)
+        # Coverage instrumentation, so libFuzzer can steer toward unexplored code.
+        target_compile_options(${target} PRIVATE -fsanitize=fuzzer-no-link)
+    endif()
+
     if(MAPSQL_SANITIZERS)
         if(MSVC)
             message(FATAL_ERROR "MAPSQL_SANITIZERS is only supported with GCC and Clang")

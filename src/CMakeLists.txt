@@ -1,5 +1,6 @@
 add_library(mapsql_core
     common/arena.cpp
+    common/diagnostic.cpp
     common/interner.cpp
     common/source_text.cpp
     common/status.cpp

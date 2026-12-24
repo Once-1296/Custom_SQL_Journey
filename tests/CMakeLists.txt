@@ -28,6 +28,7 @@ include(GoogleTest)
 add_executable(mapsql_unit_tests
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
+    unit/common/diagnostic_test.cpp
     unit/common/interner_test.cpp
     unit/common/source_text_test.cpp
     unit/common/status_test.cpp
@@ -41,12 +42,13 @@ add_executable(mapsql_unit_tests
     unit/parser/parser_test.cpp
     unit/parser/syntax_tree_test.cpp
     unit/parser/token_test.cpp
+    unit/shell/shell_test.cpp
 )
 # Shared test helpers are included as "support/...".
 target_include_directories(mapsql_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # Some tests read files from the repository, such as the spec in docs/.
 target_compile_definitions(mapsql_unit_tests PRIVATE MAPSQL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core GTest::gtest_main)
+target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core mapsql_shell GTest::gtest_main)
 mapsql_configure_target(mapsql_unit_tests)
 # Discover tests when CTest runs, so a case added to tests/lexer/ shows up without a rebuild.
 gtest_discover_tests(mapsql_unit_tests DISCOVERY_MODE PRE_TEST)
