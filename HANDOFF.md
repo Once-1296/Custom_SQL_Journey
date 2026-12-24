@@ -11,11 +11,16 @@ Written 2026-12-24, at the end of Part 3 (branch `v2/part_3`).
 ## 0. First steps
 
 1. `git switch v2/part_3` and read this whole file.
-2. **Check CI.** The branches were pushed on 2026-12-24, which ran CI for the first time. macOS
-   and Windows (MSVC) had never built this code, so expect failures there:
-   `gh run list --branch v2/part_3 --limit 3`, then `gh run view <run-id> --log-failed`. Fix them on
-   `v2/part_3` (run `tools/verify.sh` locally first), commit, push, and repeat until every job is
-   green.
+2. **Check CI.** The branches were pushed on 2026-12-24, but **no CI run started**, even after
+   two more pushes. GitHub never registered the workflow (`gh api
+   repos/Once-1296/Custom_SQL_Journey/actions/workflows` listed only Pages), although Actions is
+   enabled for the repository, the repository is public and not a fork, the YAML is valid, no
+   commit says `[skip ci]`, and githubstatus.com showed no incident. Ask the user whether the
+   Actions tab shows a notice explaining why (an account-level setting, for example). Once runs
+   start: `gh api "repos/Once-1296/Custom_SQL_Journey/actions/runs?branch=v2/part_3"` lists them
+   (`gh run list --workflow` fails until `ci.yml` is on `main`), and `gh run view <run-id>
+   --log-failed` shows errors. macOS and Windows (MSVC) have never built this code, so expect
+   fixes there; make them on `v2/part_3`, run `tools/verify.sh`, commit, push, repeat until green.
 3. Check in with the user: summarize the state and ask the questions in section 9.
 4. `git switch -c v2/part_4` and follow the plan in section 7.
 
@@ -127,8 +132,8 @@ Clang) and Release. Fuzzing: the parser fuzzer ran 417,000 inputs clean; the JSO
 found one bug (fixed, with a regression test) and then ran 17.8 million inputs clean. The storage
 model tests ran about 6.4 million operations at `MAPSQL_TEST_SCALE=40`.
 
-**CI** (`.github/workflows/ci.yml`) first ran when the branches were pushed on 2026-12-24; check
-its results before anything else (section 0). The Windows `File` code (`src/storage/file.cpp`) had
+**CI** (`.github/workflows/ci.yml`) has **not run yet**: pushing the branches on 2026-12-24
+didn't start it (section 0). The Windows `File` code (`src/storage/file.cpp`) had
 never been compiled, and MSVC's `/W4 /WX` may flag conversions that GCC and Clang accept.
 
 ### Repository map
@@ -353,7 +358,7 @@ are the model tests under ASan.
 - **Row IDs aren't stable**: an update and `ChangeLayout` give rows new IDs. Indexes (Part 8)
   must account for this.
 - **Deleted rows' space is never reclaimed** (no vacuum), and the file never shrinks.
-- **Windows file code was untested** until the first CI run (section 0).
+- **Windows file code is untested**, and CI hasn't run yet (section 0).
 - **Docs site**: `docs/` is plain Markdown; MkDocs Material and `mike` versioning are planned
   (ROADMAP "Documentation"), not set up.
 
