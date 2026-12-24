@@ -184,4 +184,5 @@ The order after Part 4 can change.
 
 - **Part 1: in progress.**
   - Done: repository skeleton (CMake presets, CI, conventions).
-  - Next: core utilities, then the lexer.
+  - Done: core utilities (`Status`/`Result<T>`, `StrongId`, `isa`/`cast`/`dyn_cast`, `Arena`, `Interner`), with 71 unit tests.
+  - Next: language spec v0 (lexical structure first), then the lexer.
