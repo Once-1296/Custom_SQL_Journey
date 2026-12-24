@@ -4,7 +4,20 @@ This guide is for an agent starting **Part 4 (the query engine)** with no memory
 Read it in full before touching code. It covers who you work with and how, what exists, how it
 fits together, how to build and test it, what is unfinished, and a plan for Part 4.
 
-Written 2026-12-24, at the end of Part 3 (branch `v2/part_3`, commit `7061a844` plus this file).
+Written 2026-12-24, at the end of Part 3 (branch `v2/part_3`).
+
+---
+
+## 0. First steps
+
+1. `git switch v2/part_3` and read this whole file.
+2. **Check CI.** The branches were pushed on 2026-12-24, which ran CI for the first time. macOS
+   and Windows (MSVC) had never built this code, so expect failures there:
+   `gh run list --branch v2/part_3 --limit 3`, then `gh run view <run-id> --log-failed`. Fix them on
+   `v2/part_3` (run `tools/verify.sh` locally first), commit, push, and repeat until every job is
+   green.
+3. Check in with the user: summarize the state and ask the questions in section 9.
+4. `git switch -c v2/part_4` and follow the plan in section 7.
 
 ---
 
@@ -27,8 +40,10 @@ large-scale randomized testing.
   understand trade-offs, so explain *why*, not only *what*. Use **they/them**.
 - **Never edit `documentation/`.** It is the user's LaTeX book, carried over from v1; they write
   its chapters themselves.
-- **Never push** to the remote and never open pull requests unless asked. Branches `v2/part_1`,
-  `v2/part_2` and `v2/part_3` exist only locally; each part branches from the previous one.
+- **Pushing**: the user allowed pushing the Part 1–3 branches, and `v2/part_1`, `v2/part_2` and
+  `v2/part_3` are on GitHub (`origin`); pushing CI fixes to them is fine. Ask before pushing a new
+  branch such as `v2/part_4`, and never open pull requests or change `main` unless asked. Each
+  part branches from the previous one.
 - The user's email is for identifying them only (e.g. git authorship). Never put it in requests to
   outside services (an earlier attempt to use it in a crates.io User-Agent was rightly blocked).
 - Commit messages: a short imperative subject, a body explaining what and why, then exactly:
@@ -67,6 +82,9 @@ large-scale randomized testing.
 | Language | Standard SQL plus a scripting layer (variables, IF, WHILE, FOR, functions, procedures). |
 | Layout JSON | Physical layout only. Columns, types and constraints stay in SQL. The JSON is validated and copied into the catalog, so the database file is self-contained. (A live map re-read on open gives no speedup.) |
 | Lexical structure | `docs/reference/lexical-structure.md` in full, including: `^` is bitwise XOR and `**` is power (Python style, with a `POWER()` function too). |
+| CRTP | "CRTP (for uptr)" means the Curiously Recurring Template Pattern for class hierarchies owned through `std::unique_ptr`: a CRTP base gives each derived class its boilerplate, such as a `Clone()` that returns a `std::unique_ptr` and the `Kind` constant behind `classof`. Use it in Part 4 (section 8). |
+| SQLite in tests | Approved: the test build may build SQLite for differential testing. The core library stays dependency-free. |
+| CI | `.github/workflows/ci.yml` runs on every pushed branch and on pull requests: Linux GCC (Debug, ASan), Linux Clang (ASan), macOS and Windows MSVC. `main` has no workflow. |
 | Engineering wish list | Pratt parser, CRTP, lexer lookahead, cache testing, negative tests, a delimiter-based CLI (instead of v1's vim-style one), `switch` over if/else chains, `.h` + `.cpp` instead of `.hpp`, string interning, red-green tree, struct tagging, LLVM-style RTTI. See section 8 for what is done. |
 
 ### Pending review (made without a review stop)
@@ -109,10 +127,9 @@ Clang) and Release. Fuzzing: the parser fuzzer ran 417,000 inputs clean; the JSO
 found one bug (fixed, with a regression test) and then ran 17.8 million inputs clean. The storage
 model tests ran about 6.4 million operations at `MAPSQL_TEST_SCALE=40`.
 
-**CI** (`.github/workflows/ci.yml`: Linux GCC dev and asan, Linux Clang asan, macOS, Windows
-MSVC) has **never run**, because nothing has been pushed. Expect fixes the first time it runs:
-the Windows `File` code (`src/storage/file.cpp`) has never been compiled, and MSVC `/W4 /WX` may
-flag conversions that GCC and Clang accept.
+**CI** (`.github/workflows/ci.yml`) first ran when the branches were pushed on 2026-12-24; check
+its results before anything else (section 0). The Windows `File` code (`src/storage/file.cpp`) had
+never been compiled, and MSVC's `/W4 /WX` may flag conversions that GCC and Clang accept.
 
 ### Repository map
 
@@ -336,7 +353,7 @@ are the model tests under ASan.
 - **Row IDs aren't stable**: an update and `ChangeLayout` give rows new IDs. Indexes (Part 8)
   must account for this.
 - **Deleted rows' space is never reclaimed** (no vacuum), and the file never shrinks.
-- **Windows file code is untested**, and CI has never run.
+- **Windows file code was untested** until the first CI run (section 0).
 - **Docs site**: `docs/` is plain Markdown; MkDocs Material and `mike` versioning are planned
   (ROADMAP "Documentation"), not set up.
 
@@ -387,8 +404,10 @@ Suggested order, each step committed with its tests:
 9. **Differential testing against SQLite**: a generator of random schemas, data and queries in
    the subset where semantics match (STRICT tables, careful with integer division, NULL ordering
    and text ↔ number comparisons), run against MapSQL and SQLite, comparing results as sorted
-   multisets unless ORDER BY. Make the SQLite side optional in CMake (`find_package(SQLite3)`),
-   so the core keeps no dependencies. Also add **TLP** metamorphic tests (`p`, `NOT p`, `p IS
+   multisets unless ORDER BY. The user approved building SQLite for this. The simplest way that
+   works on every CI platform is to FetchContent the official amalgamation (`sqlite3.c` from
+   sqlite.org, pinned with `URL_HASH`) into a static library that only the test binary links, so
+   the core keeps no dependencies. Also add **TLP** metamorphic tests (`p`, `NOT p`, `p IS
    NULL` partitions) and run every generated query in every layout (layout equivalence at the SQL
    level).
 10. **sqllogictest** `.test` files for SQL behavior (ROADMAP "Testing"), with a small runner in
@@ -414,7 +433,7 @@ Update `docs/reference/` as behavior lands (each chapter has a "Status" note to 
 | Cache testing | Buffer pool tests, including CLOCK behavior and fault injection |
 | Delimiter-based CLI | Done: statements end at `;` as the lexer and parser see it |
 | String interning | `common/interner.h` exists and is tested, **not yet used**: use it in the binder |
-| CRTP (the user wrote "for uptr") | **Not used yet**: good fits in Part 4 are a CRTP visitor over bound expressions or plans, or CRTP operator bases in the executor. Ask the user what "for uptr" meant. |
+| CRTP for `unique_ptr` | **Not used yet.** The user means CRTP for hierarchies owned through `std::unique_ptr` (section 2). A natural fit in Part 4: `template <typename Derived, BoundKind K> class BoundExprBase : public BoundExpr` supplying `classof` and a `Clone()` that returns `std::unique_ptr<BoundExpr>` for every bound expression; the same for plan nodes and executor operators. |
 
 ---
 
@@ -422,16 +441,13 @@ Update `docs/reference/` as behavior lands (each chapter has a "Status" note to 
 
 1. Have they reviewed the pending-review decisions (section 2)? Any changes before Part 4 builds
    on the types and expressions chapters?
-2. What does "CRTP (for uptr)" refer to? Something specific to v1, or a wish to see CRTP used
-   with `std::unique_ptr` ownership (for example in plan nodes)?
-3. SQLite for differential testing: is installing `libsqlite3-dev` (Linux) acceptable for the
-   test build, given that the core library stays dependency-free?
-4. Query result formatting in the shell: the current psql-like table, or something else as the
+2. Query result formatting in the shell: the current psql-like table, or something else as the
    default? How should NULL print?
-5. Row IDs: is it acceptable that UPDATE gives rows new IDs, or should rows keep stable IDs (more
+3. Row IDs: is it acceptable that UPDATE gives rows new IDs, or should rows keep stable IDs (more
    complex storage)?
-6. Should the CI workflow be pushed soon to find Windows and macOS problems early? That requires
-   their go-ahead to push.
+
+(Already answered: CRTP means CRTP for `unique_ptr` hierarchies; building SQLite for tests is
+approved; the Part 1–3 branches may be pushed.)
 
 ---
 
