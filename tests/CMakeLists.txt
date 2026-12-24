@@ -29,6 +29,7 @@ add_executable(mapsql_unit_tests
     unit/catalog/database_test.cpp
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
+    unit/common/checked_math_test.cpp
     unit/common/crc32c_test.cpp
     unit/common/diagnostic_test.cpp
     unit/common/float_text_test.cpp
@@ -36,6 +37,7 @@ add_executable(mapsql_unit_tests
     unit/common/interner_test.cpp
     unit/common/json_test.cpp
     unit/common/source_text_test.cpp
+    unit/common/sql_text_test.cpp
     unit/common/status_test.cpp
     unit/common/strong_id_test.cpp
     unit/common/utf8_test.cpp
@@ -60,6 +62,7 @@ add_executable(mapsql_unit_tests
     unit/table/column_page_test.cpp
     unit/table/table_store_test.cpp
     unit/types/datetime_test.cpp
+    unit/types/number_test.cpp
     unit/types/type_test.cpp
     unit/types/value_test.cpp
 )

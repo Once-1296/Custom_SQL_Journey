@@ -7,6 +7,7 @@ add_library(mapsql_core
     common/interner.cpp
     common/json.cpp
     common/source_text.cpp
+    common/sql_text.cpp
     common/status.cpp
     common/utf8.cpp
     common/version.cpp
@@ -28,6 +29,7 @@ add_library(mapsql_core
     table/column_page.cpp
     table/table_store.cpp
     types/datetime.cpp
+    types/number.cpp
     types/type.cpp
     types/value.cpp
 )

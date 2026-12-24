@@ -1,7 +1,8 @@
 # Types and values
 
-> **Status: v0, accepted on 2026-12-24.** Part 2 stores values exactly as described here, and
-> Part 4's binder and executor implement the rules for operators, conversions and NULL.
+> **Status: v0, accepted on 2026-12-24**, with later decisions pending review at the end. Part 2
+> stores values exactly as described here, and Part 4's binder and executor implement the rules for
+> operators, conversions and NULL.
 
 Every value in MapSQL has a type, and MapSQL checks types strictly: it won't silently turn text into
 a number or a number into text. When a conversion is needed, you write it with `CAST`.
@@ -31,7 +32,7 @@ a number or a number into text. When a conversion is needed, you write it with `
 - `DATE` is stored as days since 1970-01-01, `TIME` as microseconds since midnight, and `TIMESTAMP`
   as microseconds since 1970-01-01 00:00:00.
 - `REAL` and `DOUBLE` hold finite numbers only: an operation whose result would be infinite or not a
-  number is an error.
+  number is an error. There is no negative zero: a result of −0.0 is 0.
 - Type names are ordinary names, matched case-insensitively: `bigint`, `BigInt` and `BIGINT` are the
   same type.
 
@@ -66,8 +67,8 @@ form one group.
 | Literal | Type |
 |---|---|
 | An integer (`42`, `0xFF`, `1_000`) | `BIGINT`. One that doesn't fit is an error. `-9223372036854775808` works, because the minus is folded first. |
-| A decimal without an exponent (`3.14`) | `DECIMAL(p, s)`, with `p` its digit count and `s` the digits after the point. One with more than 18 digits becomes `DOUBLE`. |
-| A decimal with an exponent (`1e6`, `2.5E-3`) | `DOUBLE` |
+| A decimal without an exponent (`3.14`) | `DECIMAL(p, s)`, with `p` its digit count and `s` the digits after the point. Leading zeros don't count: `0.05` is `DECIMAL(2, 2)`. One with more than 18 digits becomes `DOUBLE`. |
+| A decimal with an exponent (`1e6`, `2.5E-3`) | `DOUBLE`. One too large for `DOUBLE` is an error; one too small becomes 0. |
 | A string (`'abc'`) | `TEXT` |
 | A blob (`X'CAFE'`) | `BLOB` |
 | `TRUE`, `FALSE` | `BOOLEAN` |
@@ -122,11 +123,11 @@ character that turns a following `%`, `_` or `c` into an ordinary character.
 | From → to | Rule |
 |---|---|
 | number → number | Allowed. A value out of the target's range is an error. Converting to an integer or to a `DECIMAL` with fewer digits rounds half away from zero. |
-| number → `TEXT` | Integers in plain decimal; `DECIMAL` with exactly `s` digits after the point; `REAL`/`DOUBLE` as the shortest text that reads back exactly. |
-| `TEXT` → number | The text must be a number in literal syntax (no underscores), optionally surrounded by spaces. Anything else is an error. |
+| number → `TEXT` | Integers in plain decimal; `DECIMAL` with exactly `s` digits after the point; `REAL`/`DOUBLE` as the shortest text that reads back exactly, in plain notation from 0.0001 to below 10¹⁶ with `.0` on whole numbers (`1000000.0`, `0.0025`) and with an exponent beyond (`1e+16`, `1e-05`). |
+| `TEXT` → number | The text must be a number in literal syntax (no underscores) with an optional sign, optionally surrounded by whitespace: `' -12.5 '`, `'0xFF'`, `'1e3'`. It then converts as a number would, so `CAST('2.5' AS INTEGER)` is 3. Anything else is an error. |
 | `BOOLEAN` ↔ `TEXT` | `'true'` and `'false'`, in any letter case |
 | `BOOLEAN` ↔ integer | `TRUE` is 1 and `FALSE` is 0; any non-zero integer is `TRUE` |
-| `TEXT` ↔ `DATE`/`TIME`/`TIMESTAMP` | ISO 8601: `'2026-12-24'`, `'13:45:00'` or `'13:45:00.25'`, `'2026-12-24 13:45:00'` (a `T` may replace the space) |
+| `TEXT` ↔ `DATE`/`TIME`/`TIMESTAMP` | ISO 8601: `'2026-12-24'`, `'13:45:00'` or `'13:45:00.25'`, `'2026-12-24 13:45:00'` (a `T` may replace the space), optionally surrounded by whitespace. Every part has its full number of digits (`'2026-1-5'` is an error), a time has at most 6 digits after the point, and a timestamp needs its time. |
 | `DATE` ↔ `TIMESTAMP` | a date becomes midnight; a timestamp keeps its date |
 | `TIMESTAMP` → `TIME` | the time of day |
 | `TEXT` ↔ `BLOB` | the UTF-8 bytes; a blob that isn't valid UTF-8 can't become `TEXT` |
@@ -149,3 +150,15 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | Binary (code point) text ordering | Locale-aware collation | Results are the same on every machine. Collations can come later. |
 | No infinities or NaN | IEEE special values | Every stored number can be compared and printed |
 | `NULL` sorts as the smallest value | `NULL` as the largest (PostgreSQL, Oracle) | What SQLite, MySQL and SQL Server do. Either way some query surprises someone, and matching SQLite suits a project whose C API and test oracle are SQLite's |
+
+## Decisions pending review
+
+Made while building Part 4.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| `REAL`/`DOUBLE` print in plain notation from 0.0001 to below 10¹⁶, with `.0` on whole numbers, and with an exponent beyond (`1000000.0`, `1e+16`), as Python's `repr` does | Always the shortest text, which turns one million into `1e+06`; PostgreSQL's style without `.0` | Readable numbers, and a `DOUBLE` never looks like an integer (SQLite and DuckDB also print `3.0`) |
+| No negative zero: −0.0 becomes 0 | Keep IEEE's −0.0, which prints as `-0.0` | `0.0` and `-0.0` compare equal, so keeping both would only surprise `GROUP BY`, `DISTINCT` and the shell |
+| A `DOUBLE` literal too small to represent, such as `1e-400`, is 0 | An error, as in PostgreSQL | Arithmetic rounds tiny results to 0 too, so a literal behaves like the same number computed |
+| `CAST(text AS number)` accepts a sign, hexadecimal, octal and binary, and rounds like a number conversion (`'2.5'` → 3) | Only plain decimal digits; an error for `'2.5'` as an integer | One rule: the text means the number it spells, and then converts like any number |
+| Date and time text must use every digit (`2026-01-05`), at most 6 digits after the point, and a timestamp needs a time | Accept `2026-1-5`, round extra digits, or read a date alone as midnight | One exact form per value, so a typo is an error rather than a guess. `CAST(CAST(d AS DATE) AS TIMESTAMP)` turns a date into midnight |

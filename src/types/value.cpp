@@ -1,47 +1,15 @@
 #include "types/value.h"
 
 #include "types/datetime.h"
+#include "types/number.h"
 
 #include <bit>
 #include <cassert>
-#include <charconv>
 #include <ostream>
 #include <utility>
 
 namespace mapsql
 {
-namespace
-{
-
-template <typename Number>
-std::string ShortestText(Number value)
-{
-    char text[64];
-    const auto [end, error] = std::to_chars(text, text + sizeof(text), value);
-    assert(error == std::errc());
-    return std::string(text, end);
-}
-
-std::string DecimalText(std::int64_t unscaled, int scale)
-{
-    // Work with the magnitude as unsigned, so the most negative number has one too.
-    const bool negative = unscaled < 0;
-    const std::uint64_t magnitude =
-        negative ? ~static_cast<std::uint64_t>(unscaled) + 1 : static_cast<std::uint64_t>(unscaled);
-    std::string digits = std::to_string(magnitude);
-    const auto scale_digits = static_cast<std::size_t>(scale);
-    if (digits.size() <= scale_digits)
-    {
-        digits.insert(0, scale_digits + 1 - digits.size(), '0');
-    }
-    if (scale_digits > 0)
-    {
-        digits.insert(digits.size() - scale_digits, 1, '.');
-    }
-    return negative ? "-" + digits : digits;
-}
-
-} // namespace
 
 Value Value::Null(LogicalType type) noexcept
 {
@@ -158,11 +126,11 @@ std::string Value::ToString() const
     case TypeId::kBigInt:
         return std::to_string(bits_);
     case TypeId::kReal:
-        return ShortestText(static_cast<float>(GetDouble()));
+        return FormatReal(static_cast<float>(GetDouble()));
     case TypeId::kDouble:
-        return ShortestText(GetDouble());
+        return FormatDouble(GetDouble());
     case TypeId::kDecimal:
-        return DecimalText(bits_, type_.Scale());
+        return FormatDecimal(bits_, type_.Scale());
     case TypeId::kText:
     case TypeId::kVarchar:
         return bytes_;
