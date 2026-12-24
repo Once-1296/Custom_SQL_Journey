@@ -14,3 +14,9 @@ it.
 
 - [Lexical structure](reference/lexical-structure.md): how text is split into keywords, names,
   literals, operators and punctuation.
+- [Expressions](reference/expressions.md): expression forms and operator precedence. *(Pending
+  review.)*
+- [Types and values](reference/types.md): the types, NULL, conversions and what operators do.
+  *(Pending review.)*
+- [Statements](reference/statements.md): the grammar of every statement, scripting included.
+  *(Pending review.)*

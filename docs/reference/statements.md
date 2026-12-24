@@ -1,0 +1,233 @@
+# Statements
+
+> **Status: v0 draft, written without a review stop.** The decisions at the end are *pending
+> review*. The parser accepts exactly this grammar (`tests/parser/` pins it down). Most statements
+> only *run* from Part 4 on; the roadmap says when each part arrives.
+
+A MapSQL script is a sequence of statements separated by `;`. At the top level the final `;` may
+be left out; inside a block (the body of `IF`, `WHILE`, `FOR`, `TRY` or a function) every statement
+ends with `;`.
+
+```sql
+CREATE TABLE orders (id BIGINT PRIMARY KEY, amount DECIMAL(10, 2), note TEXT)
+  USING COLUMN;
+INSERT INTO orders VALUES (1, 9.99, 'first'), (2, 120.00, NULL);
+SELECT note, amount FROM orders WHERE amount > 10 ORDER BY amount DESC;
+```
+
+Grammar notation: `{ … }` repeats zero or more times, `[ … ]` is optional and `|` separates
+alternatives. Words in capitals are keywords. Words that aren't
+[reserved](lexical-structure.md#keywords), such as `LAYOUT`, `KEY` or `IF`, are keywords only in the
+positions shown here and ordinary names everywhere else. `expression`, `name_chain` and `type_name`
+come from [Expressions](expressions.md#grammar).
+
+```ebnf
+script        = [ statement { ";" statement } [ ";" ] ] ;
+block         = { statement ";" } ;
+name          = unquoted_name | quoted_name ;
+column_list   = "(" name { "," name } ")" ;
+```
+
+## Queries
+
+```ebnf
+query         = [ with_clause ] compound [ order_by ] [ limit ] [ offset ] ;
+with_clause   = "WITH" [ "RECURSIVE" ] cte { "," cte } ;
+cte           = name [ column_list ] "AS" "(" query ")" ;
+compound      = intersection { ( "UNION" [ "ALL" ] | "EXCEPT" ) intersection } ;
+intersection  = select_core { "INTERSECT" select_core } ;
+select_core   = "SELECT" [ "DISTINCT" | "ALL" ] select_item { "," select_item }
+                [ "FROM" table_ref { "," table_ref } ]
+                [ "WHERE" expression ]
+                [ "GROUP" "BY" expression { "," expression } ]
+                [ "HAVING" expression ]
+              | "VALUES" row { "," row }
+              | "(" query ")" ;
+row           = "(" expression { "," expression } ")" ;
+select_item   = "*" | name "." "*" | expression [ [ "AS" ] name ] ;
+table_ref     = table_primary { join } ;
+table_primary = name_chain [ [ "AS" ] name ]
+              | "(" query ")" [ "AS" ] name
+              | "(" table_ref ")" ;
+join          = [ "INNER" | "LEFT" [ "OUTER" ] | "RIGHT" [ "OUTER" ] | "FULL" [ "OUTER" ] ] "JOIN"
+                table_primary ( "ON" expression | "USING" column_list )
+              | "CROSS" "JOIN" table_primary ;
+order_by      = "ORDER" "BY" order_item { "," order_item } ;
+order_item    = expression [ "ASC" | "DESC" ] [ "NULLS" ( "FIRST" | "LAST" ) ] ;
+limit         = "LIMIT" expression ;
+offset        = "OFFSET" expression ;
+```
+
+- `INTERSECT` binds tighter than `UNION` and `EXCEPT`, which group left to right.
+- `SELECT *` selects every column, and `o.*` every column of `o`.
+- An alias may be written without `AS`: `SELECT count(*) total FROM orders o`.
+- A query is a statement on its own, and also appears inside `INSERT`, `CREATE VIEW`, `FOR` loops,
+  subqueries and `EXISTS`.
+
+## Changing data
+
+```ebnf
+insert        = "INSERT" "INTO" name_chain [ column_list ] ( query | "DEFAULT" "VALUES" ) [ returning ] ;
+update        = "UPDATE" name_chain [ [ "AS" ] name ] "SET" assignment { "," assignment }
+                [ "WHERE" expression ] [ returning ] ;
+assignment    = name "=" expression ;
+delete        = "DELETE" "FROM" name_chain [ [ "AS" ] name ] [ "WHERE" expression ] [ returning ] ;
+truncate      = "TRUNCATE" [ "TABLE" ] name_chain ;
+returning     = "RETURNING" select_item { "," select_item } ;
+```
+
+```sql
+INSERT INTO orders (id, amount) VALUES (3, 5.00) RETURNING id;
+UPDATE orders SET amount = amount * 1.1 WHERE note IS NULL;
+DELETE FROM orders WHERE amount < 1;
+```
+
+## Defining tables, indexes and views
+
+```ebnf
+create_table  = "CREATE" "TABLE" [ "IF" "NOT" "EXISTS" ] name_chain
+                "(" table_element { "," table_element } ")" [ layout_clause ] ;
+table_element = column_def | table_constraint ;
+column_def    = name type_name { column_constraint } ;
+column_constraint = [ "CONSTRAINT" name ]
+                ( "NOT" "NULL" | "NULL" | "PRIMARY" "KEY" | "UNIQUE" | "DEFAULT" expression
+                | "CHECK" "(" expression ")" | references ) ;
+table_constraint = [ "CONSTRAINT" name ]
+                ( "PRIMARY" "KEY" column_list | "UNIQUE" column_list | "CHECK" "(" expression ")"
+                | "FOREIGN" "KEY" column_list references ) ;
+references    = "REFERENCES" name_chain [ column_list ] { referential_action } ;
+referential_action = "ON" ( "DELETE" | "UPDATE" )
+                ( "CASCADE" | "RESTRICT" | "SET" "NULL" | "SET" "DEFAULT" | "NO" "ACTION" ) ;
+layout_clause = "WITH" "LAYOUT" string | "USING" name ;
+
+drop_table    = "DROP" "TABLE" [ "IF" "EXISTS" ] name_chain { "," name_chain } ;
+alter_table   = "ALTER" "TABLE" name_chain alter_action ;
+alter_action  = "ADD" [ "COLUMN" ] column_def
+              | "ADD" table_constraint
+              | "DROP" [ "COLUMN" ] name
+              | "RENAME" [ "COLUMN" ] name "TO" name
+              | "RENAME" "TO" name
+              | "ALTER" [ "COLUMN" ] name ( "SET" "DEFAULT" expression | "DROP" "DEFAULT"
+                | "SET" "NOT" "NULL" | "DROP" "NOT" "NULL" | "TYPE" type_name )
+              | "SET" "LAYOUT" ( string | "USING" name ) ;
+
+create_index  = "CREATE" [ "UNIQUE" ] "INDEX" [ "IF" "NOT" "EXISTS" ] name "ON" name_chain
+                [ "USING" name ] "(" index_column { "," index_column } ")" ;
+index_column  = name [ "ASC" | "DESC" ] ;
+drop_index    = "DROP" "INDEX" [ "IF" "EXISTS" ] name ;
+
+create_view   = "CREATE" [ "OR" "REPLACE" ] "VIEW" [ "IF" "NOT" "EXISTS" ] name_chain [ column_list ]
+                "AS" query ;
+drop_view     = "DROP" "VIEW" [ "IF" "EXISTS" ] name_chain { "," name_chain } ;
+```
+
+**Layouts.** `USING ROW`, `USING COLUMN` and `USING PAX` pick a built-in layout. `WITH LAYOUT`
+takes a string: if it starts with `{` it is the layout JSON itself, otherwise it is the path of a
+JSON file. The JSON format is described in [Layout maps](layouts.md).
+
+```sql
+CREATE TABLE events (id BIGINT PRIMARY KEY, kind TEXT, payload TEXT)
+  WITH LAYOUT '{"layout": "hybrid", "groups": [{"columns": ["id", "kind"]}, {"columns": ["payload"]}]}';
+ALTER TABLE events SET LAYOUT USING COLUMN;
+```
+
+## Transactions
+
+```ebnf
+begin         = "BEGIN" [ "TRANSACTION" ] ;
+commit        = "COMMIT" [ "TRANSACTION" ] ;
+rollback      = "ROLLBACK" [ "TRANSACTION" ] [ "TO" [ "SAVEPOINT" ] name ] ;
+savepoint     = "SAVEPOINT" name ;
+release       = "RELEASE" [ "SAVEPOINT" ] name ;
+```
+
+## Users, roles and privileges
+
+```ebnf
+create_user   = "CREATE" "USER" [ "IF" "NOT" "EXISTS" ] name [ "WITH" "PASSWORD" string ] ;
+alter_user    = "ALTER" "USER" name "WITH" "PASSWORD" string ;
+drop_user     = "DROP" "USER" [ "IF" "EXISTS" ] name ;
+create_role   = "CREATE" "ROLE" [ "IF" "NOT" "EXISTS" ] name ;
+drop_role     = "DROP" "ROLE" [ "IF" "EXISTS" ] name ;
+grant         = "GRANT" privileges "ON" [ "TABLE" ] name_chain { "," name_chain }
+                "TO" name { "," name } [ "WITH" "GRANT" "OPTION" ]
+              | "GRANT" name { "," name } "TO" name { "," name } ;
+revoke        = "REVOKE" privileges "ON" [ "TABLE" ] name_chain { "," name_chain }
+                "FROM" name { "," name }
+              | "REVOKE" name { "," name } "FROM" name { "," name } ;
+privileges    = "ALL" [ "PRIVILEGES" ] | privilege { "," privilege } ;
+privilege     = "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "CREATE" | "ALTER" | "DROP"
+              | "REFERENCES" | "TRUNCATE" ;
+```
+
+The second forms of `GRANT` and `REVOKE` give or take away membership of roles: `GRANT analyst TO
+ada`.
+
+## Scripting
+
+```ebnf
+let           = "LET" name [ type_name ] "=" expression ;
+set_variable  = "SET" name "=" expression ;
+if            = "IF" expression "THEN" block { "ELSEIF" expression "THEN" block } [ "ELSE" block ]
+                "END" "IF" ;
+while         = "WHILE" expression "DO" block "END" "WHILE" ;
+for           = "FOR" name "IN" ( "(" query ")" | expression "TO" expression ) "DO" block "END" "FOR" ;
+break         = "BREAK" ;
+continue      = "CONTINUE" ;
+return        = "RETURN" [ expression ] ;
+raise         = "RAISE" expression ;
+try           = "TRY" block "CATCH" block "END" "TRY" ;
+call          = "CALL" name_chain "(" [ expression { "," expression } ] ")" ;
+create_function = "CREATE" [ "OR" "REPLACE" ] "FUNCTION" name_chain "(" [ parameter { "," parameter } ] ")"
+                "RETURNS" type_name "AS" "BEGIN" block "END" ;
+create_procedure = "CREATE" [ "OR" "REPLACE" ] "PROCEDURE" name_chain "(" [ parameter { "," parameter } ] ")"
+                "AS" "BEGIN" block "END" ;
+parameter     = name type_name ;
+drop_function = "DROP" ( "FUNCTION" | "PROCEDURE" ) [ "IF" "EXISTS" ] name_chain ;
+```
+
+```sql
+LET total DECIMAL(12, 2) = 0;
+FOR o IN (SELECT amount FROM orders) DO
+  IF o.amount > 100 THEN
+    SET total = total + o.amount;
+  END IF;
+END FOR;
+
+CREATE FUNCTION tax(amount DECIMAL(10, 2)) RETURNS DECIMAL(10, 2) AS BEGIN
+  RETURN amount * 0.2;
+END;
+```
+
+`LET` declares a variable (its type comes from the value if none is written) and `SET` assigns to
+one. `FOR` loops over the rows of a query, or over the integers from one bound to the other,
+inclusive. Inside `CATCH`, the error that was raised can be inspected with functions defined in a
+later chapter.
+
+## Utility statements
+
+```ebnf
+show          = "SHOW" "TABLES" | "SHOW" "COLUMNS" "FROM" name_chain | "SHOW" "LAYOUT" name_chain ;
+explain       = "EXPLAIN" statement ;
+```
+
+## Statement keywords
+
+A statement is recognized by its first word. These words start statements: `SELECT`, `WITH`,
+`VALUES`, `(`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `CREATE`, `DROP`, `ALTER`, `BEGIN`,
+`COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `GRANT`, `REVOKE`, `LET`, `SET`, `IF`, `WHILE`, `FOR`,
+`BREAK`, `CONTINUE`, `RETURN`, `RAISE`, `TRY`, `CALL`, `SHOW` and `EXPLAIN`.
+
+## Decisions pending review
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| `BEGIN` always starts a transaction; function bodies are `AS BEGIN … END` | `BEGIN … END` blocks anywhere (SQL/PSM); `START TRANSACTION` | One meaning for a top-level `BEGIN`, as in PostgreSQL and SQLite |
+| `LET` declares and `SET` assigns | `DECLARE` (SQL/PSM, BigQuery); assignment with `:=` | Short, and `SET` already means "assign" in `UPDATE` |
+| Blocks end with `END IF`, `END WHILE`, `END FOR`, `END TRY` | A bare `END` | Mismatched blocks are easy to spot and give clear errors |
+| `FOR i IN 1 TO 10` loops over integers | Only query loops | Counting loops are common in scripts |
+| `TRY … CATCH … END TRY` for error handling | `EXCEPTION WHEN` handlers (PL/pgSQL) | Familiar from many languages, and simple to read |
+| `WITH LAYOUT` takes inline JSON when the string starts with `{` | Always a file path | Lets tests, bindings and the shell define layouts without writing files |
+| `INTERSECT` binds tighter than `UNION`/`EXCEPT` | All equal (SQLite) | Standard SQL and PostgreSQL |
+| No `NATURAL JOIN` in v0 | Support it | It silently depends on column names matching; `USING` is explicit |
+| The last top-level `;` is optional | Always required | Convenient for one-line queries in bindings |
