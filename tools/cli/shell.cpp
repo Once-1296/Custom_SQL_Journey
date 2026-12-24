@@ -1,12 +1,17 @@
 #include "shell.h"
 
+#include "catalog/database.h"
 #include "common/diagnostic.h"
+#include "common/utf8.h"
 #include "common/version.h"
+#include "engine/session.h"
 #include "parser/ast.h"
 #include "parser/lexer.h"
 #include "parser/parser.h"
 
+#include <algorithm>
 #include <istream>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -20,12 +25,13 @@ namespace
 constexpr std::string_view kPrompt = "mapsql> ";
 constexpr std::string_view kContinuation = "   ...> ";
 
-constexpr std::string_view kHelp = "Statements end with ';' and may span several lines.\n"
-                                   "Commands:\n"
-                                   "  .help          show this help\n"
-                                   "  .ast [on|off]  show each statement's syntax tree\n"
-                                   "  .version       show the MapSQL version\n"
-                                   "  .quit, .exit   leave the shell\n";
+constexpr std::string_view kHelp =
+    "Statements end with ';' and may span several lines.\n"
+    "Commands:\n"
+    "  .help          show this help\n"
+    "  .ast [on|off]  show each statement's syntax tree before running it\n"
+    "  .version       show the MapSQL version\n"
+    "  .quit, .exit   leave the shell\n";
 
 bool IsBlank(std::string_view text)
 {
@@ -68,10 +74,25 @@ public:
 
     int Run()
     {
+        Result<std::unique_ptr<Database>> database =
+            options_.database_path.empty() ? Database::InMemory()
+                                           : Database::OpenPath(options_.database_path);
+        if (!database.IsOk())
+        {
+            err_ << "error: " << database.GetStatus().Message() << '\n';
+            return 1;
+        }
+        database_ = std::move(database).Value();
+        session_ = std::make_unique<Session>(*database_);
         if (options_.interactive)
         {
             out_ << "MapSQL " << VersionString()
                  << ". Statements end with ';'. Type .help for help.\n";
+            if (options_.database_path.empty())
+            {
+                out_ << "This database is in memory and disappears on exit; "
+                        "run `mapsql FILE` to keep one.\n";
+            }
         }
         std::string buffer;
         std::string line;
@@ -192,18 +213,91 @@ private:
             {
                 out_ << DumpTree(statement);
             }
-            else
+            const Result<StatementResult> result = session_->Execute(statement);
+            if (!result.IsOk())
             {
-                out_ << "parsed " << NodeKindName(statement->Kind())
-                     << " (statements run from Part 4 of the roadmap)\n";
+                err_ << "error: " << result.GetStatus().Message() << '\n';
+                failed_ = true;
+                continue;
+            }
+            Print(*result);
+        }
+    }
+
+    // A result with rows becomes a table:
+    //
+    //      name   | layout | rows
+    //     --------+--------+------
+    //      orders | column | 3
+    //     (1 row)
+    void Print(const StatementResult &result)
+    {
+        if (!result.text.empty())
+        {
+            out_ << result.text << '\n';
+        }
+        if (result.columns.empty())
+        {
+            return;
+        }
+        const auto width = [](std::string_view text)
+        {
+            std::size_t characters = 0;
+            for (std::size_t i = 0; i < text.size(); i += DecodeUtf8(text, i).length)
+            {
+                ++characters;
+            }
+            return characters;
+        };
+        std::vector<std::size_t> widths;
+        for (const std::string &heading : result.columns)
+        {
+            widths.push_back(width(heading));
+        }
+        for (const std::vector<std::string> &row : result.rows)
+        {
+            for (std::size_t i = 0; i < row.size(); ++i)
+            {
+                widths[i] = std::max(widths[i], width(row[i]));
             }
         }
+        const auto line = [&](const std::vector<std::string> &cells)
+        {
+            std::string text;
+            for (std::size_t i = 0; i < cells.size(); ++i)
+            {
+                text += (i == 0 ? " " : " | ") + cells[i];
+                if (i + 1 < cells.size())
+                {
+                    text.append(widths[i] - width(cells[i]), ' ');
+                }
+            }
+            while (text.ends_with(' '))
+            {
+                text.pop_back();
+            }
+            out_ << text << '\n';
+        };
+        line(result.columns);
+        std::string rule;
+        for (std::size_t i = 0; i < widths.size(); ++i)
+        {
+            rule += (i == 0 ? "" : "+") + std::string(widths[i] + 2, '-');
+        }
+        out_ << rule << '\n';
+        for (const std::vector<std::string> &row : result.rows)
+        {
+            line(row);
+        }
+        out_ << '(' << result.rows.size() << (result.rows.size() == 1 ? " row)\n" : " rows)\n");
     }
 
     std::istream &in_;
     std::ostream &out_;
     std::ostream &err_;
     ShellOptions options_;
+    std::unique_ptr<Database> database_;
+    std::unique_ptr<Session> session_;
     bool failed_ = false;
 };
 

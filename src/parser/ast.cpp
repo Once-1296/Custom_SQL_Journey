@@ -624,6 +624,84 @@ std::optional<ast::Name> LayoutClause::BuiltIn() const
     return ViewOfKind<ast::Name>(syntax_, NodeKind::kName);
 }
 
+std::optional<std::string> SetLayout::LayoutText() const
+{
+    const SyntaxToken *text = syntax_->TokenOfKind(TokenKind::kString);
+    if (text == nullptr)
+    {
+        return std::nullopt;
+    }
+    return UnquoteString(text->Text());
+}
+
+std::optional<ast::Name> SetLayout::BuiltIn() const
+{
+    return ViewOfKind<ast::Name>(syntax_, NodeKind::kName);
+}
+
+bool DropTableStmt::IfExists() const noexcept
+{
+    return syntax_->ChildOfKind(NodeKind::kIfExists) != nullptr;
+}
+
+std::vector<NameChain> DropTableStmt::Tables() const
+{
+    return ViewsOfKind<NameChain>(syntax_, NodeKind::kNameChain);
+}
+
+std::optional<NameChain> AlterTableStmt::Table() const
+{
+    return ViewOfKind<NameChain>(syntax_, NodeKind::kNameChain);
+}
+
+const SyntaxNode *AlterTableStmt::Action() const
+{
+    for (const SyntaxNode *child : syntax_->ChildNodes())
+    {
+        if (child->Kind() != NodeKind::kNameChain)
+        {
+            return child;
+        }
+    }
+    return nullptr;
+}
+
+std::optional<ShowStmt::What> ShowStmt::GetWhat() const
+{
+    int seen = 0;
+    for (const SyntaxElement &child : syntax_->Children())
+    {
+        if (child.token == nullptr || IsTrivia(child.token->Kind()) || ++seen < 2)
+        {
+            continue;
+        }
+        std::string word(child.token->Text());
+        for (char &c : word)
+        {
+            c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        }
+        if (word == "TABLES")
+        {
+            return What::kTables;
+        }
+        if (word == "COLUMNS")
+        {
+            return What::kColumns;
+        }
+        if (word == "LAYOUT")
+        {
+            return What::kLayout;
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::optional<NameChain> ShowStmt::Table() const
+{
+    return ViewOfKind<NameChain>(syntax_, NodeKind::kNameChain);
+}
+
 bool CreateTableStmt::IfNotExists() const noexcept
 {
     return syntax_->ChildOfKind(NodeKind::kIfNotExists) != nullptr;

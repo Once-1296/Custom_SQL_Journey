@@ -1,0 +1,106 @@
+#pragma once
+
+#include "common/status.h"
+#include "layout/layout.h"
+#include "storage/pager.h"
+#include "types/type.h"
+#include "types/value.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace mapsql
+{
+
+// One value as a column page stores it: NULL, a fixed-size value's bytes, or a variable-size
+// value's bytes (inline, or the 12 bytes of an overflow reference).
+struct StoredValue
+{
+    bool null = true;
+    std::array<std::byte, 8> fixed{};
+    std::string bytes;
+    bool overflow = false;
+
+    bool operator==(const StoredValue &) const = default;
+};
+
+// A page of a column-format block: a run of rows, with one mini-page per column.
+//
+//     offset  size   field
+//         16     4   next page of the block (0xFFFFFFFF on the last)
+//         20     4   rows in this page
+//         24  8 × C  for each of the C columns: u32 offset of its mini-page, u32 size
+//                    the mini-pages
+//
+// A mini-page starts with its encoding (one byte: 0 plain, 1 dict) and a null bitmap
+// ((rows + 7) / 8 bytes, bit set for NULL). Then:
+//   - plain, fixed-size type: rows × size bytes (zeros for NULLs)
+//   - plain, variable-size type: an 8-byte entry per row (u32 offset from the mini-page's start,
+//     u32 length whose top bit marks an overflow reference), then the bytes
+//   - dict: a u32 dictionary size D, the D distinct values stored as plain values are, then a
+//     code per row: 1 byte wide if D <= 256, 2 if D <= 65,536, otherwise 4 (0 for NULLs)
+//
+// The class builds pages (Add, then Encode) and reads them (Decode, then Read).
+class ColumnPage
+{
+public:
+    ColumnPage(std::vector<LogicalType> types, std::vector<Encoding> encodings);
+
+    // Reads a page that Encode() wrote, checking it: kCorruption if it doesn't make sense.
+    static Result<ColumnPage> Decode(std::span<const std::byte> page,
+                                     std::vector<LogicalType> types);
+
+    // The size of a page holding one row of these columns, every value present and every
+    // variable-size one moved to an overflow chain: the least a page must hold.
+    static std::size_t OneRowSize(std::span<const LogicalType> types,
+                                  std::span<const Encoding> encodings);
+
+    std::uint32_t RowCount() const noexcept { return rows_; }
+    PageId Next() const noexcept { return next_; }
+    void SetNext(PageId next) noexcept { next_ = next; }
+
+    // The bytes Encode() writes, the page header included.
+    std::size_t EncodedSize() const noexcept;
+    // What EncodedSize() would be after Add(row).
+    std::size_t SizeWith(std::span<const StoredValue> row) const;
+    // Adds a row: one value per column.
+    void Add(std::span<const StoredValue> row);
+    // Writes the page after its page header. The page must be big enough.
+    void Encode(std::span<std::byte> page) const;
+
+    // The column's values in every row, appended to `out`.
+    Status Read(std::uint32_t column, Pager &pager, std::vector<Value> &out) const;
+    Result<Value> ReadOne(std::uint32_t column, std::uint32_t row, Pager &pager) const;
+
+    // The first page of every overflow chain the page refers to.
+    std::vector<PageId> OverflowChains() const;
+
+private:
+    struct Column
+    {
+        LogicalType type;
+        Encoding encoding = Encoding::kPlain;
+        std::vector<bool> nulls;          // per row
+        std::vector<StoredValue> values;  // per row (plain) or per dictionary entry (dict)
+        std::size_t variable_bytes = 0;   // bytes of the variable-size values in `values`
+        std::vector<std::uint32_t> codes; // per row (dict)
+        std::unordered_map<std::string, std::uint32_t> index; // dictionary lookup (dict)
+    };
+
+    static std::string DictKey(const LogicalType &type, const StoredValue &value);
+    static std::size_t ColumnSize(const Column &column, std::size_t rows, std::size_t entries,
+                                  std::size_t variable_bytes);
+    void EncodeColumn(const Column &column, std::byte *out) const;
+    Result<Value> Materialize(const Column &column, const StoredValue &value, Pager &pager) const;
+
+    std::vector<Column> columns_;
+    std::uint32_t rows_ = 0;
+    PageId next_;
+};
+
+} // namespace mapsql

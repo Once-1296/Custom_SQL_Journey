@@ -1,0 +1,239 @@
+#include "catalog/database.h"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <memory>
+#include <random>
+
+namespace mapsql
+{
+namespace
+{
+
+class DatabaseTest : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        database_ = Database::Create(std::make_unique<MemoryFile>(bytes_)).Value();
+    }
+
+    void Reopen()
+    {
+        ASSERT_TRUE(database_->Flush().IsOk());
+        database_.reset();
+        Result<std::unique_ptr<Database>> database =
+            Database::Open(std::make_unique<MemoryFile>(bytes_));
+        ASSERT_TRUE(database.IsOk()) << database.GetStatus();
+        database_ = std::move(database).Value();
+    }
+
+    static TableSchema Orders()
+    {
+        return {"orders",
+                {{"id", LogicalType::BigInt(), true, std::nullopt},
+                 {"status", LogicalType::Varchar(8), false, "'new'"},
+                 {"amount", LogicalType::Decimal(6, 2), false, std::nullopt}}};
+    }
+
+    static std::vector<Value> Order(std::int64_t id, std::string status, std::int64_t cents)
+    {
+        return {Value::BigInt(id), Value::Text(std::move(status), LogicalType::Varchar(8)),
+                Value::Decimal(cents, LogicalType::Decimal(6, 2))};
+    }
+
+    Table &MustCreate(TableSchema schema, Layout layout)
+    {
+        Result<Table *> table = database_->CreateTable(std::move(schema), std::move(layout));
+        EXPECT_TRUE(table.IsOk()) << table.GetStatus();
+        return **table;
+    }
+
+    std::vector<std::vector<Value>> Rows(Table &table)
+    {
+        std::vector<std::vector<Value>> rows;
+        EXPECT_TRUE(table
+                        .Scan(
+                            [&](RowId, std::span<const Value> row)
+                            {
+                                rows.emplace_back(row.begin(), row.end());
+                                return Status::Ok();
+                            })
+                        .IsOk());
+        return rows;
+    }
+
+    std::shared_ptr<MemoryFile::Bytes> bytes_ = std::make_shared<MemoryFile::Bytes>();
+    std::unique_ptr<Database> database_;
+};
+
+TEST_F(DatabaseTest, TablesAndRowsSurviveReopening)
+{
+    Table &orders = MustCreate(Orders(), BuiltInLayout("column", 3).Value());
+    ASSERT_TRUE(orders.Insert(Order(1, "new", 999)).IsOk());
+    ASSERT_TRUE(orders.Insert(Order(2, "shipped", -5)).IsOk());
+    MustCreate({"notes", {{"text", LogicalType::Text(), false, std::nullopt}}}, RowLayout(1));
+    Reopen();
+    ASSERT_EQ(database_->Tables().size(), 2u);
+    Table *reopened = database_->FindTable("orders");
+    ASSERT_NE(reopened, nullptr);
+    EXPECT_EQ(reopened->Columns(), Orders().columns);
+    EXPECT_EQ(reopened->GetLayout(), BuiltInLayout("column", 3).Value());
+    EXPECT_EQ(Rows(*reopened),
+              (std::vector<std::vector<Value>>{Order(1, "new", 999), Order(2, "shipped", -5)}));
+    EXPECT_NE(database_->FindTable("notes"), nullptr);
+    EXPECT_EQ(database_->FindTable("mapsql_tables"),
+              nullptr); // the catalog's own tables are hidden
+}
+
+TEST_F(DatabaseTest, RowsAreCheckedAgainstTheColumns)
+{
+    Table &orders = MustCreate(Orders(), RowLayout(3));
+    EXPECT_EQ(orders.Insert(std::vector<Value>{Value::BigInt(1)}).GetStatus().Message(),
+              "the table orders has 3 columns, but the row has 1 values");
+    std::vector<Value> row = Order(1, "new", 1);
+    row[0] = Value::Null(LogicalType::BigInt());
+    EXPECT_EQ(orders.Insert(row).GetStatus().Code(), ErrorCode::kConstraintViolation);
+    EXPECT_EQ(orders.Insert(row).GetStatus().Message(), "the column orders.id can't be NULL");
+    row = Order(1, "new", 1);
+    row[0] = Value::Integer(1);
+    EXPECT_EQ(orders.Insert(row).GetStatus().Message(),
+              "the column orders.id is BIGINT, but the value is INTEGER");
+    EXPECT_EQ(orders.Insert(Order(1, "cancelled", 1)).GetStatus().Message(),
+              "the column orders.status is VARCHAR(8), but the value has 9 characters");
+    EXPECT_TRUE(orders.Insert(Order(1, "\xC3\xA9t\xC3\xA9", 1)).IsOk()); // characters, not bytes
+    EXPECT_EQ(orders.Insert(Order(1, "\xFF", 1)).GetStatus().Message(),
+              "the column orders.status: text must be valid UTF-8");
+    EXPECT_EQ(orders.Insert(Order(1, "new", 1'000'000)).GetStatus().Message(),
+              "the column orders.amount is DECIMAL(6, 2), too small for 10000.00");
+    EXPECT_TRUE(orders.Insert(Order(1, "new", -999'999)).IsOk());
+    row = Order(1, "new", 1);
+    row[2] = Value::Decimal(1, LogicalType::Decimal(6, 3));
+    EXPECT_EQ(orders.Insert(row).GetStatus().Code(), ErrorCode::kTypeError); // a different scale
+}
+
+TEST_F(DatabaseTest, NamesAreChecked)
+{
+    MustCreate(Orders(), RowLayout(3));
+    EXPECT_EQ(database_->CreateTable(Orders(), RowLayout(3)).GetStatus().Message(),
+              "the table orders already exists");
+    TableSchema system = Orders();
+    system.name = "mapsql_tables";
+    EXPECT_EQ(database_->CreateTable(system, RowLayout(3)).GetStatus().Code(),
+              ErrorCode::kInvalidArgument);
+    TableSchema twice = {
+        "twice", {{"a", LogicalType::Integer(), false, {}}, {"a", LogicalType::Text(), false, {}}}};
+    EXPECT_EQ(database_->CreateTable(twice, RowLayout(2)).GetStatus().Message(),
+              "the column a appears twice in table twice");
+    TableSchema wide = {"wide", {}};
+    for (int i = 0; i <= 1000; ++i)
+    {
+        wide.columns.push_back({"c" + std::to_string(i), LogicalType::Boolean(), false, {}});
+    }
+    EXPECT_EQ(database_->CreateTable(wide, RowLayout(1001)).GetStatus().Message(),
+              "a table has from 1 to 1000 columns");
+    EXPECT_EQ(
+        database_->CreateTable({"t", {{"a", LogicalType::Integer(), false, {}}}}, RowLayout(2))
+            .GetStatus()
+            .Message(),
+        "the layout doesn't match the table's columns");
+}
+
+TEST_F(DatabaseTest, DroppingATableFreesItsPages)
+{
+    Table &orders = MustCreate(Orders(), BuiltInLayout("pax", 3).Value());
+    for (int i = 0; i < 500; ++i)
+    {
+        ASSERT_TRUE(orders.Insert(Order(i, "x", i)).IsOk());
+    }
+    const std::uint32_t free_before = database_->GetPager().FreePageCount();
+    ASSERT_TRUE(database_->DropTable("orders").IsOk());
+    EXPECT_GT(database_->GetPager().FreePageCount(), free_before + 3);
+    EXPECT_EQ(database_->DropTable("orders").Message(), "there is no table orders");
+    Reopen();
+    EXPECT_TRUE(database_->Tables().empty());
+    MustCreate(Orders(), RowLayout(3)); // the name is free again
+}
+
+TEST_F(DatabaseTest, ChangingTheLayoutKeepsTheRows)
+{
+    Table &orders = MustCreate(Orders(), RowLayout(3));
+    for (int i = 0; i < 300; ++i)
+    {
+        ASSERT_TRUE(orders.Insert(Order(i, i % 2 == 0 ? "even" : "odd", i)).IsOk());
+    }
+    ASSERT_TRUE(orders.Delete(RowId(7)).IsOk());
+    const std::vector<std::vector<Value>> before = Rows(orders);
+    Layout layout =
+        ParseLayout(
+            R"({"layout": "hybrid", "row_group_size": 64, "groups": [{"columns": ["id"]}, {"columns": ["status", "amount"], "format": "column"}], "encodings": {"status": "dict"}})",
+            orders.ColumnNames())
+            .Value();
+    ASSERT_TRUE(database_->ChangeLayout("orders", layout).IsOk());
+    EXPECT_EQ(Rows(orders), before);
+    EXPECT_EQ(orders.GetLayout(), layout);
+    Reopen();
+    Table *reopened = database_->FindTable("orders");
+    EXPECT_EQ(reopened->GetLayout(), layout);
+    EXPECT_EQ(Rows(*reopened), before);
+    EXPECT_EQ(reopened->RowCount(), 299u);
+}
+
+TEST_F(DatabaseTest, LayoutJsonRoundTrips)
+{
+    const Layout layout = BuiltInLayout("column", 3).Value();
+    MustCreate(Orders(), layout);
+    const std::string json = database_->LayoutJson("orders").Value();
+    EXPECT_EQ(json, "{\n  \"layout\": \"column\",\n  \"row_group_size\": 2048\n}");
+    EXPECT_EQ(ParseLayout(json, database_->FindTable("orders")->ColumnNames()).Value(), layout);
+    EXPECT_EQ(database_->LayoutJson("missing").GetStatus().Code(), ErrorCode::kNotFound);
+}
+
+TEST_F(DatabaseTest, UpdatingARowGivesItANewId)
+{
+    Table &orders = MustCreate(Orders(), RowLayout(3));
+    const RowId first = orders.Insert(Order(1, "new", 100)).Value();
+    const RowId updated = orders.Update(first, Order(1, "paid", 100)).Value();
+    EXPECT_NE(updated, first);
+    EXPECT_EQ(orders.Get(updated).Value(), Order(1, "paid", 100));
+    EXPECT_EQ(orders.Get(first).GetStatus().Code(), ErrorCode::kNotFound);
+    EXPECT_EQ(orders.Update(first, Order(1, "x", 1)).GetStatus().Code(), ErrorCode::kNotFound);
+    EXPECT_EQ(orders.RowCount(), 1u);
+}
+
+TEST_F(DatabaseTest, ALayoutMustFitThePageSize)
+{
+    database_.reset();
+    database_ = Database::Create(std::make_unique<MemoryFile>(), {.page_size = 512}).Value();
+    TableSchema wide = {"wide", {}};
+    for (int i = 0; i < 61; ++i)
+    {
+        wide.columns.push_back({"c" + std::to_string(i), LogicalType::Integer(), false, {}});
+    }
+    EXPECT_EQ(database_->CreateTable(wide, BuiltInLayout("column", 61).Value()).GetStatus().Code(),
+              ErrorCode::kInvalidArgument);
+    EXPECT_TRUE(database_->CreateTable(wide, RowLayout(61)).IsOk());
+}
+
+TEST(DatabaseFileTest, OpenPathCreatesTheFileAndOpensItLater)
+{
+    const std::string path = (std::filesystem::temp_directory_path() /
+                              ("mapsql_database_test_" + std::to_string(std::random_device{}())))
+                                 .string();
+    {
+        Result<std::unique_ptr<Database>> database = Database::OpenPath(path);
+        ASSERT_TRUE(database.IsOk()) << database.GetStatus();
+        ASSERT_TRUE(
+            (*database)
+                ->CreateTable({"t", {{"a", LogicalType::Integer(), false, {}}}}, RowLayout(1))
+                .IsOk());
+    }
+    Result<std::unique_ptr<Database>> database = Database::OpenPath(path);
+    std::filesystem::remove(path);
+    ASSERT_TRUE(database.IsOk()) << database.GetStatus();
+    EXPECT_NE((*database)->FindTable("t"), nullptr);
+}
+
+} // namespace
+} // namespace mapsql

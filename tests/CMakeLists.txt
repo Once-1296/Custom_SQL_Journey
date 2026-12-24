@@ -26,17 +26,22 @@ endforeach()
 include(GoogleTest)
 
 add_executable(mapsql_unit_tests
+    unit/catalog/database_test.cpp
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
     unit/common/crc32c_test.cpp
     unit/common/diagnostic_test.cpp
     unit/common/endian_test.cpp
     unit/common/interner_test.cpp
+    unit/common/json_test.cpp
     unit/common/source_text_test.cpp
     unit/common/status_test.cpp
     unit/common/strong_id_test.cpp
     unit/common/utf8_test.cpp
     unit/common/version_test.cpp
+    unit/engine/session_test.cpp
+    unit/layout/layout_docs_test.cpp
+    unit/layout/layout_test.cpp
     unit/parser/ast_test.cpp
     unit/parser/lexer_golden_test.cpp
     unit/parser/lexer_test.cpp
@@ -51,6 +56,8 @@ add_executable(mapsql_unit_tests
     unit/storage/pager_test.cpp
     unit/storage/record_test.cpp
     unit/storage/slotted_page_test.cpp
+    unit/table/column_page_test.cpp
+    unit/table/table_store_test.cpp
     unit/types/datetime_test.cpp
     unit/types/type_test.cpp
     unit/types/value_test.cpp

@@ -359,6 +359,49 @@ public:
     std::optional<Expr> Where() const;
 };
 
+class SetLayout : public Node
+{
+public:
+    MAPSQL_AST_VIEW(SetLayout)
+    // SET LAYOUT '...': the string's value (inline JSON or a file path).
+    std::optional<std::string> LayoutText() const;
+    // SET LAYOUT USING ROW|COLUMN|PAX: the layout's name.
+    std::optional<ast::Name> BuiltIn() const;
+};
+
+class DropTableStmt : public Node
+{
+public:
+    MAPSQL_AST_VIEW(DropTableStmt)
+    bool IfExists() const noexcept;
+    std::vector<NameChain> Tables() const;
+};
+
+class AlterTableStmt : public Node
+{
+public:
+    MAPSQL_AST_VIEW(AlterTableStmt)
+    std::optional<NameChain> Table() const;
+    // The action's node (add-column, set-layout, ...), or nullptr after a syntax error.
+    const SyntaxNode *Action() const;
+};
+
+class ShowStmt : public Node
+{
+public:
+    MAPSQL_AST_VIEW(ShowStmt)
+    enum class What : std::uint8_t
+    {
+        kTables,
+        kColumns,
+        kLayout,
+    };
+    // What is shown, from the word after SHOW; nullopt after a syntax error.
+    std::optional<What> GetWhat() const;
+    // The table of SHOW COLUMNS FROM t and SHOW LAYOUT t.
+    std::optional<NameChain> Table() const;
+};
+
 #undef MAPSQL_AST_VIEW
 
 // Renders an expression with every operation in parentheses, so its grouping is plain:

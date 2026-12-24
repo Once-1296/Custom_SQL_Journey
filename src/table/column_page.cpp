@@ -1,0 +1,417 @@
+#include "table/column_page.h"
+
+#include "common/endian.h"
+#include "storage/overflow.h"
+#include "storage/value_codec.h"
+
+#include <cassert>
+#include <cstring>
+
+namespace mapsql
+{
+namespace
+{
+
+constexpr std::size_t kNextOffset = 16;
+constexpr std::size_t kRowsOffset = 20;
+constexpr std::size_t kDirectoryOffset = 24;
+constexpr std::size_t kEntrySize = 8;
+constexpr std::uint32_t kOverflowFlag = 0x8000'0000;
+
+std::size_t BitmapSize(std::size_t rows)
+{
+    return (rows + 7) / 8;
+}
+
+std::size_t CodeWidth(std::size_t entries)
+{
+    return entries <= 256 ? 1 : entries <= 65536 ? 2 : 4;
+}
+
+Status Damaged(const std::string &what)
+{
+    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
+}
+
+} // namespace
+
+ColumnPage::ColumnPage(std::vector<LogicalType> types, std::vector<Encoding> encodings)
+{
+    assert(types.size() == encodings.size());
+    for (std::size_t i = 0; i < types.size(); ++i)
+    {
+        Column column;
+        column.type = types[i];
+        column.encoding = encodings[i];
+        columns_.push_back(std::move(column));
+    }
+}
+
+std::string ColumnPage::DictKey(const LogicalType &type, const StoredValue &value)
+{
+    if (!type.IsVariableSize())
+    {
+        return std::string(reinterpret_cast<const char *>(value.fixed.data()), type.FixedSize());
+    }
+    // Overflow references are never equal to inline bytes, whatever they hold.
+    return (value.overflow ? "o" : "i") + value.bytes;
+}
+
+std::size_t ColumnPage::ColumnSize(const Column &column, std::size_t rows, std::size_t entries,
+                                   std::size_t variable_bytes)
+{
+    const std::size_t value_size =
+        column.type.IsVariableSize() ? kEntrySize : column.type.FixedSize();
+    const std::size_t base = 1 + BitmapSize(rows);
+    if (column.encoding == Encoding::kPlain)
+    {
+        return base + rows * value_size + variable_bytes;
+    }
+    return base + 4 + entries * value_size + variable_bytes + rows * CodeWidth(entries);
+}
+
+std::size_t ColumnPage::OneRowSize(std::span<const LogicalType> types,
+                                   std::span<const Encoding> encodings)
+{
+    std::size_t size = kDirectoryOffset + kEntrySize * types.size();
+    for (std::size_t i = 0; i < types.size(); ++i)
+    {
+        Column column;
+        column.type = types[i];
+        column.encoding = encodings[i];
+        size += ColumnSize(column, 1, 1, types[i].IsVariableSize() ? kOverflowRefSize : 0);
+    }
+    return size;
+}
+
+std::size_t ColumnPage::EncodedSize() const noexcept
+{
+    std::size_t size = kDirectoryOffset + kEntrySize * columns_.size();
+    for (const Column &column : columns_)
+    {
+        size += ColumnSize(column, rows_, column.values.size(), column.variable_bytes);
+    }
+    return size;
+}
+
+std::size_t ColumnPage::SizeWith(std::span<const StoredValue> row) const
+{
+    assert(row.size() == columns_.size());
+    std::size_t size = kDirectoryOffset + kEntrySize * columns_.size();
+    for (std::size_t i = 0; i < columns_.size(); ++i)
+    {
+        const Column &column = columns_[i];
+        std::size_t entries = column.values.size();
+        std::size_t bytes = column.variable_bytes;
+        const bool adds_value =
+            column.encoding == Encoding::kPlain ||
+            (!row[i].null && !column.index.contains(DictKey(column.type, row[i])));
+        if (adds_value)
+        {
+            ++entries;
+            bytes += row[i].null ? 0 : row[i].bytes.size();
+        }
+        size += ColumnSize(column, rows_ + 1, entries, bytes);
+    }
+    return size;
+}
+
+void ColumnPage::Add(std::span<const StoredValue> row)
+{
+    assert(row.size() == columns_.size());
+    for (std::size_t i = 0; i < columns_.size(); ++i)
+    {
+        Column &column = columns_[i];
+        const StoredValue &value = row[i];
+        column.nulls.push_back(value.null);
+        if (column.encoding == Encoding::kPlain)
+        {
+            column.values.push_back(value);
+            column.variable_bytes += value.null ? 0 : value.bytes.size();
+            continue;
+        }
+        if (value.null)
+        {
+            column.codes.push_back(0);
+            continue;
+        }
+        const auto [it, added] = column.index.emplace(
+            DictKey(column.type, value), static_cast<std::uint32_t>(column.values.size()));
+        if (added)
+        {
+            column.values.push_back(value);
+            column.variable_bytes += value.bytes.size();
+        }
+        column.codes.push_back(it->second);
+    }
+    ++rows_;
+}
+
+void ColumnPage::EncodeColumn(const Column &column, std::byte *out) const
+{
+    out[0] = static_cast<std::byte>(column.encoding);
+    std::byte *bitmap = out + 1;
+    std::memset(bitmap, 0, BitmapSize(rows_));
+    for (std::size_t row = 0; row < rows_; ++row)
+    {
+        if (column.nulls[row])
+        {
+            bitmap[row / 8] |= static_cast<std::byte>(1u << (row % 8));
+        }
+    }
+    std::size_t pos = 1 + BitmapSize(rows_);
+    if (column.encoding == Encoding::kDict)
+    {
+        StoreLe(out + pos, static_cast<std::uint32_t>(column.values.size()));
+        pos += 4;
+    }
+    // The values: one per row (plain) or per dictionary entry (dict).
+    const std::size_t count = column.values.size();
+    if (column.type.IsVariableSize())
+    {
+        std::size_t data = pos + count * kEntrySize;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const StoredValue &value = column.values[i];
+            const auto length = static_cast<std::uint32_t>(value.null ? 0 : value.bytes.size());
+            StoreLe(out + pos + i * kEntrySize, static_cast<std::uint32_t>(data));
+            StoreLe(out + pos + i * kEntrySize + 4, length | (value.overflow ? kOverflowFlag : 0));
+            if (length > 0)
+            {
+                std::memcpy(out + data, value.bytes.data(), length);
+            }
+            data += length;
+        }
+        pos = data;
+    }
+    else
+    {
+        const std::size_t size = column.type.FixedSize();
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            std::memcpy(out + pos + i * size, column.values[i].fixed.data(), size);
+        }
+        pos += count * size;
+    }
+    if (column.encoding == Encoding::kDict)
+    {
+        const std::size_t width = CodeWidth(count);
+        for (std::size_t row = 0; row < rows_; ++row)
+        {
+            const std::uint32_t code = column.codes[row];
+            switch (width)
+            {
+            case 1:
+                out[pos + row] = static_cast<std::byte>(code);
+                break;
+            case 2:
+                StoreLe(out + pos + 2 * row, static_cast<std::uint16_t>(code));
+                break;
+            default:
+                StoreLe(out + pos + 4 * row, code);
+                break;
+            }
+        }
+    }
+}
+
+void ColumnPage::Encode(std::span<std::byte> page) const
+{
+    assert(page.size() >= EncodedSize());
+    std::fill(page.begin() + kPageHeaderSize, page.end(), std::byte{0});
+    StorePageId(page.data() + kNextOffset, next_);
+    StoreLe(page.data() + kRowsOffset, rows_);
+    std::size_t offset = kDirectoryOffset + kEntrySize * columns_.size();
+    for (std::size_t i = 0; i < columns_.size(); ++i)
+    {
+        const Column &column = columns_[i];
+        const std::size_t size =
+            ColumnSize(column, rows_, column.values.size(), column.variable_bytes);
+        StoreLe(page.data() + kDirectoryOffset + kEntrySize * i,
+                static_cast<std::uint32_t>(offset));
+        StoreLe(page.data() + kDirectoryOffset + kEntrySize * i + 4,
+                static_cast<std::uint32_t>(size));
+        EncodeColumn(column, page.data() + offset);
+        offset += size;
+    }
+}
+
+Result<ColumnPage> ColumnPage::Decode(std::span<const std::byte> page,
+                                      std::vector<LogicalType> types)
+{
+    const std::size_t directory_end = kDirectoryOffset + kEntrySize * types.size();
+    if (directory_end > page.size())
+    {
+        return Damaged("a column page is too small for its columns");
+    }
+    ColumnPage result(types, std::vector<Encoding>(types.size(), Encoding::kPlain));
+    result.next_ = LoadPageId(page.data() + kNextOffset);
+    const std::uint32_t rows = LoadLe<std::uint32_t>(page.data() + kRowsOffset);
+    if (rows == 0 || rows > page.size() * 8)
+    {
+        return Damaged("a column page has an impossible row count");
+    }
+    result.rows_ = rows;
+    for (std::size_t c = 0; c < types.size(); ++c)
+    {
+        Column &column = result.columns_[c];
+        const std::uint32_t offset =
+            LoadLe<std::uint32_t>(page.data() + kDirectoryOffset + kEntrySize * c);
+        const std::uint32_t size =
+            LoadLe<std::uint32_t>(page.data() + kDirectoryOffset + kEntrySize * c + 4);
+        if (offset < directory_end || std::size_t{offset} + size > page.size() ||
+            size < 1 + BitmapSize(rows))
+        {
+            return Damaged("a column page's mini-page lies outside it");
+        }
+        const std::span<const std::byte> mini = page.subspan(offset, size);
+        const auto encoding = std::to_integer<std::uint8_t>(mini[0]);
+        if (encoding > 1)
+        {
+            return Damaged("a mini-page has an unknown encoding");
+        }
+        column.encoding = static_cast<Encoding>(encoding);
+        for (std::size_t row = 0; row < rows; ++row)
+        {
+            column.nulls.push_back(
+                (std::to_integer<unsigned>(mini[1 + row / 8]) >> (row % 8) & 1) != 0);
+        }
+        std::size_t pos = 1 + BitmapSize(rows);
+        std::size_t count = rows;
+        if (column.encoding == Encoding::kDict)
+        {
+            if (pos + 4 > size)
+            {
+                return Damaged("a mini-page is too short");
+            }
+            count = LoadLe<std::uint32_t>(mini.data() + pos);
+            pos += 4;
+            if (count > rows)
+            {
+                return Damaged("a mini-page's dictionary is bigger than its page");
+            }
+        }
+        const std::size_t value_size =
+            column.type.IsVariableSize() ? kEntrySize : column.type.FixedSize();
+        if (pos + count * value_size > size)
+        {
+            return Damaged("a mini-page is too short");
+        }
+        std::size_t end = pos + count * value_size;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            StoredValue value;
+            value.null = column.encoding == Encoding::kPlain && column.nulls[i];
+            if (column.type.IsVariableSize())
+            {
+                const std::uint32_t data =
+                    LoadLe<std::uint32_t>(mini.data() + pos + i * kEntrySize);
+                const std::uint32_t length =
+                    LoadLe<std::uint32_t>(mini.data() + pos + i * kEntrySize + 4);
+                value.overflow = (length & kOverflowFlag) != 0;
+                const std::uint32_t stored = length & ~kOverflowFlag;
+                if (data < pos + count * kEntrySize || std::size_t{data} + stored > size ||
+                    (value.overflow && stored != kOverflowRefSize))
+                {
+                    return Damaged("a mini-page's value lies outside it");
+                }
+                value.bytes.assign(reinterpret_cast<const char *>(mini.data() + data), stored);
+                end = std::max<std::size_t>(end, std::size_t{data} + stored);
+                column.variable_bytes += stored;
+            }
+            else
+            {
+                std::memcpy(value.fixed.data(), mini.data() + pos + i * value_size, value_size);
+            }
+            if (column.encoding == Encoding::kDict)
+            {
+                column.index.emplace(DictKey(column.type, value), static_cast<std::uint32_t>(i));
+            }
+            column.values.push_back(std::move(value));
+        }
+        if (column.encoding == Encoding::kDict)
+        {
+            const std::size_t width = CodeWidth(count);
+            if (end + rows * width > size)
+            {
+                return Damaged("a mini-page is too short");
+            }
+            for (std::size_t row = 0; row < rows; ++row)
+            {
+                const std::byte *code_at = mini.data() + end + row * width;
+                const std::uint32_t code = width == 1   ? std::to_integer<std::uint32_t>(code_at[0])
+                                           : width == 2 ? LoadLe<std::uint16_t>(code_at)
+                                                        : LoadLe<std::uint32_t>(code_at);
+                if (!column.nulls[row] && code >= count)
+                {
+                    return Damaged("a mini-page's code is past its dictionary");
+                }
+                column.codes.push_back(column.nulls[row] ? 0 : code);
+            }
+        }
+    }
+    return result;
+}
+
+Result<Value> ColumnPage::Materialize(const Column &column, const StoredValue &value,
+                                      Pager &pager) const
+{
+    if (!column.type.IsVariableSize())
+    {
+        return LoadFixedValue(column.type, value.fixed.data());
+    }
+    const auto *bytes = reinterpret_cast<const std::byte *>(value.bytes.data());
+    if (!value.overflow)
+    {
+        return MakeVariableValue(column.type, std::span(bytes, value.bytes.size()));
+    }
+    const OverflowRef ref = LoadOverflowRef(bytes);
+    if (ref.length > kMaxValueSize)
+    {
+        return Damaged("a value is larger than any MapSQL stores");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::byte> data,
+                            ReadOverflow(pager, ref.first, ref.length));
+    return MakeVariableValue(column.type, data);
+}
+
+Result<Value> ColumnPage::ReadOne(std::uint32_t column_index, std::uint32_t row, Pager &pager) const
+{
+    assert(column_index < columns_.size() && row < rows_);
+    const Column &column = columns_[column_index];
+    if (column.nulls[row])
+    {
+        return Value::Null(column.type);
+    }
+    const std::size_t value = column.encoding == Encoding::kDict ? column.codes[row] : row;
+    return Materialize(column, column.values[value], pager);
+}
+
+Status ColumnPage::Read(std::uint32_t column, Pager &pager, std::vector<Value> &out) const
+{
+    for (std::uint32_t row = 0; row < rows_; ++row)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(Value value, ReadOne(column, row, pager));
+        out.push_back(std::move(value));
+    }
+    return Status::Ok();
+}
+
+std::vector<PageId> ColumnPage::OverflowChains() const
+{
+    std::vector<PageId> chains;
+    for (const Column &column : columns_)
+    {
+        for (const StoredValue &value : column.values)
+        {
+            if (value.overflow)
+            {
+                chains.push_back(
+                    LoadOverflowRef(reinterpret_cast<const std::byte *>(value.bytes.data())).first);
+            }
+        }
+    }
+    return chains;
+}
+
+} // namespace mapsql

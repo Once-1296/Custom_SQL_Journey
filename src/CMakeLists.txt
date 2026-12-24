@@ -1,12 +1,16 @@
 add_library(mapsql_core
+    catalog/database.cpp
     common/arena.cpp
     common/crc32c.cpp
     common/diagnostic.cpp
     common/interner.cpp
+    common/json.cpp
     common/source_text.cpp
     common/status.cpp
     common/utf8.cpp
     common/version.cpp
+    engine/session.cpp
+    layout/layout.cpp
     parser/ast.cpp
     parser/lexer.cpp
     parser/parser.cpp
@@ -20,6 +24,8 @@ add_library(mapsql_core
     storage/record.cpp
     storage/slotted_page.cpp
     storage/value_codec.cpp
+    table/column_page.cpp
+    table/table_store.cpp
     types/datetime.cpp
     types/type.cpp
     types/value.cpp

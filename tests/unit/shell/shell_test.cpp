@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -27,43 +30,51 @@ Session RunSession(const std::string &input, ShellOptions options = {})
     return {exit_code, out.str(), err.str()};
 }
 
-constexpr const char *kRunsLater = " (statements run from Part 4 of the roadmap)\n";
+constexpr const char *kNoTables = " name | layout | rows\n"
+                                  "------+--------+------\n"
+                                  "(0 rows)\n";
 
 TEST(ShellTest, AStatementEndsAtItsSemicolon)
 {
-    const Session session = RunSession("SELECT 1; SELECT 2;\n");
+    const Session session = RunSession("CREATE TABLE a (x INT); CREATE TABLE b (y INT);\n");
     EXPECT_EQ(session.exit_code, 0);
-    EXPECT_EQ(session.out,
-              std::string("parsed query-stmt") + kRunsLater + "parsed query-stmt" + kRunsLater);
+    EXPECT_EQ(session.out, "CREATE TABLE\nCREATE TABLE\n");
     EXPECT_EQ(session.err, "");
 }
 
 TEST(ShellTest, AStatementMaySpanLines)
 {
-    const Session session = RunSession("SELECT a\nFROM t\nWHERE a > 1;\n");
-    EXPECT_EQ(session.out, std::string("parsed query-stmt") + kRunsLater);
+    const Session session = RunSession("CREATE TABLE a (\n  x INT\n);\nSHOW\nTABLES;\n");
+    EXPECT_EQ(session.out, "CREATE TABLE\n"
+                           " name | layout | rows\n"
+                           "------+--------+------\n"
+                           " a    | row    | 0\n"
+                           "(1 row)\n");
 }
 
 TEST(ShellTest, ASemicolonInsideAStringDoesNotEndTheStatement)
 {
-    // If the shell split at that `;`, the first half would be an unterminated string.
-    const Session session = RunSession("SELECT 'a;\nb';\n");
-    EXPECT_EQ(session.exit_code, 0);
-    EXPECT_EQ(session.out, std::string("parsed query-stmt") + kRunsLater);
+    // Split at that `;`, the first half would be an unterminated string. Whole, the string is a
+    // layout file name that doesn't exist.
+    const Session session = RunSession("CREATE TABLE t (a INT) WITH LAYOUT 'no;\nsuch.json';\n");
+    EXPECT_EQ(session.exit_code, 1);
+    EXPECT_NE(session.err.find("can't read the layout file"), std::string::npos) << session.err;
+    EXPECT_EQ(session.err.find("unterminated"), std::string::npos) << session.err;
 }
 
 TEST(ShellTest, ABlockEndsAtTheSemicolonAfterItsEnd)
 {
     const Session session = RunSession("FOR r IN (SELECT 1) DO\n  SELECT 2;\nEND FOR;\n");
-    EXPECT_EQ(session.exit_code, 0);
-    EXPECT_EQ(session.out, std::string("parsed for-stmt") + kRunsLater);
+    EXPECT_EQ(session.exit_code, 1);
+    EXPECT_EQ(session.err, "error: scripting statements (variables, control flow, functions and "
+                           "procedures) arrive in Part 5 of the roadmap\n");
 }
 
 TEST(ShellTest, TheLastStatementOfAScriptMayLeaveOutItsSemicolon)
 {
-    const Session session = RunSession("SELECT 1");
+    const Session session = RunSession("SHOW TABLES");
     EXPECT_EQ(session.exit_code, 0);
-    EXPECT_EQ(session.out, std::string("parsed query-stmt") + kRunsLater);
+    EXPECT_EQ(session.out, kNoTables);
 }
 
 TEST(ShellTest, SyntaxErrorsAreShownWithTheSourceLine)
@@ -80,28 +91,49 @@ TEST(ShellTest, SyntaxErrorsAreShownWithTheSourceLine)
 
 TEST(ShellTest, AStatementAfterAnErrorStillRuns)
 {
-    const Session session = RunSession("SELECT 1 FROM;\nSELECT 2;\n");
+    const Session session = RunSession("SELECT 1 FROM;\nSHOW TABLES;\n");
     EXPECT_EQ(session.exit_code, 1);
-    EXPECT_EQ(session.out, std::string("parsed query-stmt") + kRunsLater);
+    EXPECT_EQ(session.out, kNoTables);
+}
+
+TEST(ShellTest, StatementsThatArriveLaterSaySo)
+{
+    const Session session = RunSession("SELECT 1;\nINSERT INTO t VALUES (1);\nBEGIN;\n");
+    EXPECT_EQ(session.exit_code, 1);
+    EXPECT_EQ(session.err, "error: queries arrive in Part 4 of the roadmap\n"
+                           "error: INSERT, UPDATE, DELETE and TRUNCATE arrive in Part 4 of the "
+                           "roadmap\n"
+                           "error: transactions arrive in Part 9 of the roadmap\n");
+}
+
+TEST(ShellTest, LayoutsCanBeShownAndChanged)
+{
+    const Session session = RunSession("CREATE TABLE t (a INT, b TEXT) USING COLUMN;\n"
+                                       "ALTER TABLE t SET LAYOUT '{\"layout\": \"pax\"}';\n"
+                                       "SHOW LAYOUT t;\n");
+    EXPECT_EQ(session.exit_code, 0) << session.err;
+    EXPECT_EQ(session.out, "CREATE TABLE\n"
+                           "ALTER TABLE\n"
+                           "{\n"
+                           "  \"layout\": \"pax\",\n"
+                           "  \"row_group_size\": 2048\n"
+                           "}\n");
 }
 
 TEST(ShellTest, TheAstCommandShowsSyntaxTrees)
 {
-    const Session session = RunSession(".ast on\nSELECT 1;\n.ast off\nSELECT 2;\n");
-    EXPECT_EQ(session.out, "query-stmt\n"
-                           "  query\n"
-                           "    select-core\n"
-                           "      SELECT\n"
-                           "      select-item\n"
-                           "        literal 1\n"
-                           "  ;\n" +
-                               std::string("parsed query-stmt") + kRunsLater);
+    const Session session = RunSession(".ast on\nSHOW TABLES;\n.ast off\nSHOW TABLES;\n");
+    EXPECT_EQ(session.out, std::string("show-stmt\n"
+                                       "  SHOW\n"
+                                       "  TABLES\n"
+                                       "  ;\n") +
+                               kNoTables + kNoTables);
 }
 
 TEST(ShellTest, QuitStopsReading)
 {
-    const Session session = RunSession("SELECT 1;\n.quit\nSELECT 2;\n");
-    EXPECT_EQ(session.out, std::string("parsed query-stmt") + kRunsLater);
+    const Session session = RunSession("CREATE TABLE a (x INT);\n.quit\nCREATE TABLE b (x INT);\n");
+    EXPECT_EQ(session.out, "CREATE TABLE\n");
 }
 
 TEST(ShellTest, HelpListsTheCommands)
@@ -122,10 +154,44 @@ TEST(ShellTest, InteractiveShellsShowPromptsWhileAStatementIsUnfinished)
 {
     ShellOptions options;
     options.interactive = true;
-    const Session session = RunSession("SELECT\n1;\n", options);
+    const Session session = RunSession("SHOW\nTABLES;\n", options);
     EXPECT_NE(session.out.find("Type .help for help."), std::string::npos);
+    EXPECT_NE(session.out.find("disappears on exit"), std::string::npos);
     EXPECT_NE(session.out.find("mapsql> "), std::string::npos);
     EXPECT_NE(session.out.find("   ...> "), std::string::npos);
+}
+
+TEST(ShellTest, ADatabaseFileKeepsItsTables)
+{
+    const std::string path = (std::filesystem::temp_directory_path() /
+                              ("mapsql_shell_test_" + std::to_string(std::random_device{}())))
+                                 .string();
+    ShellOptions options;
+    options.database_path = path;
+    EXPECT_EQ(RunSession("CREATE TABLE kept (x INT) USING PAX;\n", options).exit_code, 0);
+    const Session second = RunSession("SHOW TABLES;\n", options);
+    std::filesystem::remove(path);
+    EXPECT_EQ(second.out, " name | layout | rows\n"
+                          "------+--------+------\n"
+                          " kept | pax    | 0\n"
+                          "(1 row)\n");
+}
+
+TEST(ShellTest, AFileThatIsntADatabaseIsRefused)
+{
+    const std::string path = (std::filesystem::temp_directory_path() /
+                              ("mapsql_shell_test_" + std::to_string(std::random_device{}())))
+                                 .string();
+    {
+        std::ofstream file(path);
+        file << std::string(1000, 'x');
+    }
+    ShellOptions options;
+    options.database_path = path;
+    const Session session = RunSession("SHOW TABLES;\n", options);
+    std::filesystem::remove(path);
+    EXPECT_EQ(session.exit_code, 1);
+    EXPECT_EQ(session.err, "error: the file is not a MapSQL database\n");
 }
 
 } // namespace

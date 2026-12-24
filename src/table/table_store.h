@@ -1,0 +1,150 @@
+#pragma once
+
+#include "common/status.h"
+#include "common/strong_id.h"
+#include "layout/layout.h"
+#include "storage/pager.h"
+#include "storage/record.h"
+#include "table/column_page.h"
+#include "types/type.h"
+#include "types/value.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace mapsql
+{
+
+struct RowIdTag
+{
+};
+// A row's place in its table: row group × row_group_size + position in the row group. Rows keep
+// their ID until they are deleted; an update deletes the old row and appends the new one.
+using RowId = StrongId<RowIdTag, std::uint64_t>;
+
+// The live rows of one row group, for some of the table's columns.
+struct RowBatch
+{
+    std::vector<RowId> row_ids;
+    std::vector<std::vector<Value>> columns; // one per requested column, a value per row
+};
+
+// A table's rows, stored as its layout map says.
+//
+// The rows are split into row groups of layout.row_group_size rows. Each row group has a page
+// (PageType::kRowGroup) recording its row count, its deleted rows and, for each column group,
+// the first and last page of that group's block: a chain of row-format pages (records in slotted
+// pages) or column-format pages (ColumnPage). The table's root page lists the row group pages,
+// continued in directory pages when it fills up. docs/internals/storage.md has the byte layouts.
+//
+// Rows are only ever appended: deleting one sets its bit in the row group's delete bitmap.
+//
+// Until the write-ahead log (Part 9), a failure in the middle of Append() leaves the table
+// half-changed; the store then refuses all further changes until the database is reopened.
+class TableStore
+{
+public:
+    // Starts empty storage for rows of `types`, stored as `layout` says.
+    static Result<std::unique_ptr<TableStore>> Create(Pager &pager, std::vector<LogicalType> types,
+                                                      Layout layout);
+    // Opens the storage whose root page is `root`.
+    static Result<std::unique_ptr<TableStore>> Open(Pager &pager, PageId root,
+                                                    std::vector<LogicalType> types, Layout layout);
+    // Checks that rows of `types` stored as `layout` fit in pages of `page_size` bytes:
+    // kInvalidArgument if they don't.
+    static Status CheckLayoutFits(std::span<const LogicalType> types, const Layout &layout,
+                                  std::uint32_t page_size);
+
+    TableStore(const TableStore &) = delete;
+    TableStore &operator=(const TableStore &) = delete;
+
+    PageId Root() const noexcept { return root_; }
+    const Layout &GetLayout() const noexcept { return layout_; }
+    const std::vector<LogicalType> &Types() const noexcept { return types_; }
+    std::uint64_t LiveRowCount() const noexcept { return live_rows_; }
+    std::uint32_t RowGroupCount() const noexcept
+    {
+        return static_cast<std::uint32_t>(row_groups_.size());
+    }
+
+    // Appends a row: one value per column, each IsStorableAs() its column's type.
+    Result<RowId> Append(std::span<const Value> row);
+    // Deletes a live row: kNotFound if there is none with that ID.
+    Status Delete(RowId id);
+    Result<bool> IsLive(RowId id);
+    // The listed columns of a live row, in the order listed.
+    Status Get(RowId id, std::span<const std::uint32_t> columns, std::vector<Value> &out);
+    // The listed columns of the live rows of row group `index`.
+    Status ReadRowGroup(std::uint32_t index, std::span<const std::uint32_t> columns, RowBatch &out);
+    // Calls `visit` with each live row's ID and listed columns, in ID order, stopping at the
+    // first error it returns.
+    Status Scan(std::span<const std::uint32_t> columns,
+                const std::function<Status(RowId, std::span<const Value>)> &visit);
+
+    // Deletes every row and frees their pages; the root page stays.
+    Status Truncate();
+    // Frees every page, the root included. The store must not be used afterwards.
+    Status Drop();
+
+private:
+    struct Place
+    {
+        std::uint32_t group;
+        std::uint32_t index; // within the group
+    };
+    struct RowGroupInfo
+    {
+        std::uint32_t rows = 0;
+        std::uint32_t deleted = 0;
+        PageId bitmap;
+        std::vector<PageId> first; // per column group
+        std::vector<PageId> last;
+    };
+
+    TableStore(Pager &pager, std::vector<LogicalType> types, Layout layout);
+
+    Result<RowGroupInfo> ReadInfo(PageId page);
+    Status WriteInfo(PageId page, const RowGroupInfo &info);
+    Status StartRowGroup();
+    Status AppendToGroups(std::span<const Value> row);
+    Status AppendRecord(std::uint32_t group, std::span<const Value> values, PageId &first,
+                        PageId &last);
+    Status AppendColumnRow(std::uint32_t group, std::span<const Value> values, PageId &first,
+                           PageId &last);
+    Result<StoredValue> Store(const Value &value, const LogicalType &type);
+    Status UpdateRoot(std::int64_t live_delta, bool count_row_group);
+    Result<std::vector<bool>> ReadDeleted(const RowGroupInfo &info);
+    // Calls visit(row in row group, page values) for each row of `group`'s block, decoding the
+    // group's columns listed in `indexes`.
+    Status ReadBlock(const RowGroupInfo &info, std::uint32_t group,
+                     std::span<const std::uint32_t> indexes,
+                     const std::function<void(std::uint32_t, std::vector<Value> &)> &visit);
+    Status FreeRowGroup(PageId page);
+    Status FreeDirectories(bool keep_root);
+    Status CheckUsable() const;
+    std::size_t MaxRecordSize(std::uint32_t group) const;
+
+    Pager &pager_;
+    std::vector<LogicalType> types_;
+    Layout layout_;
+    std::vector<Place> places_;                // per table column
+    std::vector<RecordFormat> record_formats_; // per column group
+    std::vector<std::vector<LogicalType>> group_types_;
+    std::vector<std::vector<Encoding>> group_encodings_;
+
+    PageId root_;
+    std::vector<PageId> row_groups_;
+    PageId last_directory_;
+    std::uint32_t last_directory_count_ = 0;
+    std::uint64_t live_rows_ = 0;
+    std::uint32_t last_rows_ = 0; // rows in the last row group
+    // The last page of each column-format group's block in the last row group, once loaded.
+    std::vector<std::optional<ColumnPage>> tails_;
+    Status broken_;
+};
+
+} // namespace mapsql
