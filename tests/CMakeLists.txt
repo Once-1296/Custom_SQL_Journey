@@ -34,9 +34,12 @@ add_executable(mapsql_unit_tests
     unit/common/strong_id_test.cpp
     unit/common/utf8_test.cpp
     unit/common/version_test.cpp
+    unit/parser/token_test.cpp
 )
 # Shared test helpers are included as "support/...".
 target_include_directories(mapsql_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# Some tests read files from the repository, such as the spec in docs/.
+target_compile_definitions(mapsql_unit_tests PRIVATE MAPSQL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core GTest::gtest_main)
 mapsql_configure_target(mapsql_unit_tests)
 gtest_discover_tests(mapsql_unit_tests)

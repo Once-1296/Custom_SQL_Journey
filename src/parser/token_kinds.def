@@ -1,0 +1,131 @@
+// Every kind of token, listed once. Each use defines the macros it needs and includes this file:
+//
+//     MAPSQL_TOKEN(Name, "display name")   any token
+//     MAPSQL_PUNCTUATOR(Name, "spelling")  an operator or punctuation mark
+//     MAPSQL_KEYWORD(Name, "SPELLING")     a reserved keyword; its kind is kKw<Name>
+//
+// MAPSQL_PUNCTUATOR and MAPSQL_KEYWORD default to MAPSQL_TOKEN, and MAPSQL_TOKEN defaults to
+// nothing. See docs/reference/lexical-structure.md for what each token means.
+
+#ifndef MAPSQL_TOKEN
+#define MAPSQL_TOKEN(name, display)
+#endif
+#ifndef MAPSQL_PUNCTUATOR
+#define MAPSQL_PUNCTUATOR(name, spelling) MAPSQL_TOKEN(name, spelling)
+#endif
+#ifndef MAPSQL_KEYWORD
+#define MAPSQL_KEYWORD(name, spelling) MAPSQL_TOKEN(Kw##name, spelling)
+#endif
+
+// Trivia: kept so tools can reproduce the text exactly; the parser skips it.
+MAPSQL_TOKEN(Whitespace, "whitespace")
+MAPSQL_TOKEN(LineComment, "line-comment")
+MAPSQL_TOKEN(BlockComment, "block-comment")
+
+// Names and literals.
+MAPSQL_TOKEN(Name, "name")
+MAPSQL_TOKEN(QuotedName, "quoted-name")
+MAPSQL_TOKEN(String, "string")
+MAPSQL_TOKEN(Integer, "integer")
+MAPSQL_TOKEN(Decimal, "decimal")
+MAPSQL_TOKEN(Blob, "blob")
+MAPSQL_TOKEN(Parameter, "parameter")            // ? and ?3
+MAPSQL_TOKEN(NamedParameter, "named-parameter") // :name
+
+// Operators and punctuation.
+MAPSQL_PUNCTUATOR(Plus, "+")
+MAPSQL_PUNCTUATOR(Minus, "-")
+MAPSQL_PUNCTUATOR(Star, "*")
+MAPSQL_PUNCTUATOR(StarStar, "**")
+MAPSQL_PUNCTUATOR(Slash, "/")
+MAPSQL_PUNCTUATOR(Percent, "%")
+MAPSQL_PUNCTUATOR(Equal, "=")
+MAPSQL_PUNCTUATOR(NotEqual, "<>") // also spelled !=
+MAPSQL_PUNCTUATOR(Less, "<")
+MAPSQL_PUNCTUATOR(LessEqual, "<=")
+MAPSQL_PUNCTUATOR(Greater, ">")
+MAPSQL_PUNCTUATOR(GreaterEqual, ">=")
+MAPSQL_PUNCTUATOR(Concat, "||")
+MAPSQL_PUNCTUATOR(Ampersand, "&")
+MAPSQL_PUNCTUATOR(Pipe, "|")
+MAPSQL_PUNCTUATOR(Caret, "^")
+MAPSQL_PUNCTUATOR(Tilde, "~")
+MAPSQL_PUNCTUATOR(ShiftLeft, "<<")
+MAPSQL_PUNCTUATOR(ShiftRight, ">>")
+MAPSQL_PUNCTUATOR(ColonColon, "::")
+MAPSQL_PUNCTUATOR(LeftParen, "(")
+MAPSQL_PUNCTUATOR(RightParen, ")")
+MAPSQL_PUNCTUATOR(Comma, ",")
+MAPSQL_PUNCTUATOR(Dot, ".")
+MAPSQL_PUNCTUATOR(Semicolon, ";")
+
+// Reserved keywords, in alphabetical order (the keyword lookup relies on it).
+MAPSQL_KEYWORD(All, "ALL")
+MAPSQL_KEYWORD(Alter, "ALTER")
+MAPSQL_KEYWORD(And, "AND")
+MAPSQL_KEYWORD(As, "AS")
+MAPSQL_KEYWORD(Asc, "ASC")
+MAPSQL_KEYWORD(Between, "BETWEEN")
+MAPSQL_KEYWORD(By, "BY")
+MAPSQL_KEYWORD(Case, "CASE")
+MAPSQL_KEYWORD(Cast, "CAST")
+MAPSQL_KEYWORD(Check, "CHECK")
+MAPSQL_KEYWORD(Constraint, "CONSTRAINT")
+MAPSQL_KEYWORD(Create, "CREATE")
+MAPSQL_KEYWORD(Cross, "CROSS")
+MAPSQL_KEYWORD(Default, "DEFAULT")
+MAPSQL_KEYWORD(Delete, "DELETE")
+MAPSQL_KEYWORD(Desc, "DESC")
+MAPSQL_KEYWORD(Distinct, "DISTINCT")
+MAPSQL_KEYWORD(Drop, "DROP")
+MAPSQL_KEYWORD(Else, "ELSE")
+MAPSQL_KEYWORD(End, "END")
+MAPSQL_KEYWORD(Except, "EXCEPT")
+MAPSQL_KEYWORD(Exists, "EXISTS")
+MAPSQL_KEYWORD(False, "FALSE")
+MAPSQL_KEYWORD(Foreign, "FOREIGN")
+MAPSQL_KEYWORD(From, "FROM")
+MAPSQL_KEYWORD(Full, "FULL")
+MAPSQL_KEYWORD(Group, "GROUP")
+MAPSQL_KEYWORD(Having, "HAVING")
+MAPSQL_KEYWORD(In, "IN")
+MAPSQL_KEYWORD(Inner, "INNER")
+MAPSQL_KEYWORD(Insert, "INSERT")
+MAPSQL_KEYWORD(Intersect, "INTERSECT")
+MAPSQL_KEYWORD(Into, "INTO")
+MAPSQL_KEYWORD(Is, "IS")
+MAPSQL_KEYWORD(Join, "JOIN")
+MAPSQL_KEYWORD(Left, "LEFT")
+MAPSQL_KEYWORD(Like, "LIKE")
+MAPSQL_KEYWORD(Limit, "LIMIT")
+MAPSQL_KEYWORD(Not, "NOT")
+MAPSQL_KEYWORD(Null, "NULL")
+MAPSQL_KEYWORD(Offset, "OFFSET")
+MAPSQL_KEYWORD(On, "ON")
+MAPSQL_KEYWORD(Or, "OR")
+MAPSQL_KEYWORD(Order, "ORDER")
+MAPSQL_KEYWORD(Outer, "OUTER")
+MAPSQL_KEYWORD(Primary, "PRIMARY")
+MAPSQL_KEYWORD(References, "REFERENCES")
+MAPSQL_KEYWORD(Right, "RIGHT")
+MAPSQL_KEYWORD(Select, "SELECT")
+MAPSQL_KEYWORD(Set, "SET")
+MAPSQL_KEYWORD(Table, "TABLE")
+MAPSQL_KEYWORD(Then, "THEN")
+MAPSQL_KEYWORD(True, "TRUE")
+MAPSQL_KEYWORD(Union, "UNION")
+MAPSQL_KEYWORD(Unique, "UNIQUE")
+MAPSQL_KEYWORD(Update, "UPDATE")
+MAPSQL_KEYWORD(Using, "USING")
+MAPSQL_KEYWORD(Values, "VALUES")
+MAPSQL_KEYWORD(When, "WHEN")
+MAPSQL_KEYWORD(Where, "WHERE")
+MAPSQL_KEYWORD(With, "WITH")
+
+// Special tokens. kEndOfInput must stay last: kTokenKindCount relies on it.
+MAPSQL_TOKEN(Error, "error") // text that is no token; a diagnostic says why
+MAPSQL_TOKEN(EndOfInput, "end")
+
+#undef MAPSQL_TOKEN
+#undef MAPSQL_PUNCTUATOR
+#undef MAPSQL_KEYWORD
