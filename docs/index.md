@@ -20,6 +20,8 @@ it.
   *(Pending review.)*
 - [Statements](reference/statements.md): the grammar of every statement, scripting included.
   *(Pending review.)*
+- [Layout maps](reference/layouts.md): choosing how a table is stored, and the JSON format.
+  *(Pending review.)*
 
 ## Internals
 

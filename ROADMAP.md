@@ -49,20 +49,17 @@ ALTER TABLE orders SET LAYOUT 'v2.json';   -- rewrites the table's data
 ```json
 {
   "layout": "hybrid",
-  "page_size": 8192,
+  "row_group_size": 2048,
   "groups": [
     { "columns": ["id", "customer_id", "status"] },
-    { "columns": ["amount"] },
-    { "columns": ["note"], "encoding": "dict" }
+    { "columns": ["amount"], "format": "column" },
+    { "columns": ["note"], "format": "column" }
   ],
-  "indexes": [
-    { "columns": ["customer_id"], "kind": "hash" },
-    { "columns": ["amount"], "kind": "zonemap" }
-  ]
+  "encodings": { "note": "dict" }
 }
 ```
 
-This syntax is a sketch: Part 1's language spec and Part 3 define the real one. A JSON Schema for layout files will be published so editors can validate and autocomplete them. Stretch options: clustered (index-organized) tables, partial and expression indexes, and RLE and bit-packed encodings.
+[Layout maps](docs/reference/layouts.md) defines the format, and [`docs/layout.schema.json`](docs/layout.schema.json) lets editors validate and complete layout files. Indexes in layout maps arrive with Part 8. Stretch options: clustered (index-organized) tables, partial and expression indexes, and RLE and bit-packed encodings.
 
 ## Architecture
 
@@ -201,4 +198,16 @@ The order after Part 4 can change.
     [the storage format chapter](docs/internals/storage.md) (pending review).
   - Done-when criteria met: buffer-pool tests pass, and the model-based random tests ran about
     6.4 million operations clean (`MAPSQL_TEST_SCALE=40`), including random I/O faults.
-- **Part 3: in progress** (branch `v2/part_3`).
+- **Part 3: done** (branch `v2/part_3`).
+  - A strict JSON parser and writer; layout maps (`row`, `column`, `pax`, `hybrid`, with `plain`
+    and `dict` encodings) with path-precise errors, normalized JSON and a JSON Schema.
+  - Table storage: row groups with delete bitmaps, row-format blocks (records in slotted pages)
+    and column-format blocks (PAX pages of mini-pages), overflow for big values.
+  - The catalog as system tables; `Database` (create, open, tables, `ChangeLayout`); a `Session`
+    that runs `CREATE TABLE … WITH LAYOUT | USING`, `DROP TABLE`, `ALTER TABLE … SET LAYOUT` and
+    `SHOW TABLES | COLUMNS | LAYOUT`; the shell opens database files.
+  - Done-when criteria met: the layout-equivalence test stores random tables in all four layouts
+    and reads back identical rows (and frees every page on drop), and `SHOW LAYOUT` output fed to
+    `SET LAYOUT` gives the same layout. The JSON fuzzer ran 17.8 million inputs clean after fixing
+    the one bug it found.
+- **Next: Part 4** (query engine). See [HANDOFF.md](HANDOFF.md).

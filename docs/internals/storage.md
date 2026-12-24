@@ -169,6 +169,73 @@ For example, `(INTEGER 5, TEXT 'ab', BIGINT NULL)` is 23 bytes:
 61 62                       'ab'
 ```
 
+## Tables
+
+A table's rows are stored as its [layout map](../reference/layouts.md) says (`src/table/`). The
+rows are cut into row groups; each row group has a page recording its counts and, for each column
+group, the first and last page of that group's **block**: the chain of pages holding the group's
+part of the row group.
+
+**Table root page** (type 5), the first page of the row group directory:
+
+| Offset | Size | Field |
+|---|---|---|
+| 16 | 4 | Next directory page (0xFFFFFFFF if none) |
+| 20 | 4 | Entries in this page |
+| 24 | 4 | Row groups in the table |
+| 28 | 4 | Last directory page (the root itself until it fills up) |
+| 32 | 8 | Live rows in the table |
+| 40 | 4 each | Entries: row group page numbers, in order |
+
+**Table directory pages** (type 6) continue the list: the next page (u32) and the entry count
+(u32) at 16 and 20, then the entries from 24.
+
+**Row group page** (type 7):
+
+| Offset | Size | Field |
+|---|---|---|
+| 16 | 4 | Rows in the row group |
+| 20 | 4 | Deleted rows |
+| 24 | 4 | First page of the delete bitmap's overflow chain (0xFFFFFFFF while nothing is deleted) |
+| 28 | 4 | Column groups (must match the layout) |
+| 32 | 8 per group | First and last page of each group's block |
+
+The delete bitmap has a bit per row of the row group (*row_group_size* bits, rounded up to bytes),
+set for deleted rows. Rows are only ever appended; an update deletes the old row and appends the
+new one. A row's ID is its row group's number × *row_group_size* + its position in the row group.
+
+**Row block pages** (type 8) are slotted pages chained through their next-page field. Each cell is
+the record of one row's values for the group's columns, in row order.
+
+**Column block pages** (type 9) each hold a run of rows of the row group:
+
+| Offset | Size | Field |
+|---|---|---|
+| 16 | 4 | Next page of the block (0xFFFFFFFF on the last) |
+| 20 | 4 | Rows in this page |
+| 24 | 8 per column | Offset and size (u32 each) of the column's mini-page |
+| | | The mini-pages |
+
+A mini-page starts with its encoding (one byte: 0 plain, 1 dict) and a null bitmap (one bit per
+row). For `plain`, a fixed-size type follows with its rows' values (zeros for NULLs), and a
+variable-size type with an 8-byte entry per row (u32 offset from the mini-page's start; u32 length,
+the top bit marking an overflow reference) and then the bytes. For `dict` follow the dictionary
+size *D* (u32), the *D* distinct values stored as plain values are, and a code per row: one byte
+wide when *D* ≤ 256, two when *D* ≤ 65,536, otherwise four (0 for NULLs).
+
+## The catalog
+
+The catalog is two system tables, stored with the row layout like any other table and found
+through the file header's root slots 0 and 1 (`src/catalog/database.h`):
+
+| Table | Columns |
+|---|---|
+| `mapsql_tables` | `id BIGINT, name TEXT, root BIGINT, layout TEXT` |
+| `mapsql_columns` | `table_id BIGINT, position INTEGER, name TEXT, type TEXT, not_null BOOLEAN, default_sql TEXT` |
+
+`layout` holds the normalized layout JSON, so a database file describes itself completely. Names
+starting with `mapsql_` are reserved.
+
 ## Decisions pending review
 
 | Decision | Alternatives | Why |
