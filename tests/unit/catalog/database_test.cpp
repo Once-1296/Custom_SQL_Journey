@@ -229,10 +229,15 @@ TEST(DatabaseFileTest, OpenPathCreatesTheFileAndOpensItLater)
                 ->CreateTable({"t", {{"a", LogicalType::Integer(), false, {}}}}, RowLayout(1))
                 .IsOk());
     }
-    Result<std::unique_ptr<Database>> database = Database::OpenPath(path);
+    bool found = false;
+    {
+        Result<std::unique_ptr<Database>> database = Database::OpenPath(path);
+        EXPECT_TRUE(database.IsOk()) << database.GetStatus();
+        found = database.IsOk() && (*database)->FindTable("t") != nullptr;
+    }
+    // Only now: Windows can't delete a file that is still open.
     std::filesystem::remove(path);
-    ASSERT_TRUE(database.IsOk()) << database.GetStatus();
-    EXPECT_NE((*database)->FindTable("t"), nullptr);
+    EXPECT_TRUE(found);
 }
 
 } // namespace
