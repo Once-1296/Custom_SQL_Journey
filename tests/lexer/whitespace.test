@@ -1,0 +1,58 @@
+# Whitespace and line breaks: docs/reference/lexical-structure.md#source-text
+
+=== whitespace becomes tokens of its own [whitespace]
+a  b
+---
+name            a
+whitespace      ··
+name            b
+
+=== tabs, form feeds and vertical tabs are whitespace [escapes, whitespace]
+a\t\f\vb
+---
+name            a
+whitespace      \t\f\v
+name            b
+
+=== line breaks are whitespace [escapes, whitespace]
+a\nb\r\nc\rd
+---
+name            a
+whitespace      \n
+name            b
+whitespace      \r\n
+name            c
+whitespace      \r
+name            d
+
+=== LF, CR LF and a lone CR each end a line [escapes]
+a\nb\r\nc\rd @
+---
+name            a
+name            b
+name            c
+name            d
+error           @
+! 4:3 unexpected character `@`
+
+=== a byte-order mark at the very start is ignored as whitespace [escapes, whitespace]
+\u{FEFF}SELECT
+---
+whitespace      \u{FEFF}
+SELECT          SELECT
+
+=== a byte-order mark anywhere else is an error [escapes]
+a\u{FEFF}b
+---
+name            a
+error           \u{FEFF}
+! 1:2 unexpected space-like character U+FEFF; use an ordinary space
+name            b
+
+=== a no-break space is an error [escapes]
+SELECT\u{A0}1
+---
+SELECT          SELECT
+error           \u{00A0}
+! 1:7 unexpected space-like character U+00A0; use an ordinary space
+integer         1

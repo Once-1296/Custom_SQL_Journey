@@ -1,0 +1,47 @@
+# Parameters: docs/reference/lexical-structure.md#parameters
+
+=== ? is the next positional parameter, and ?N gives its number
+? ?1 ?12 ?65535
+---
+parameter       ?
+parameter       ?1                → 1
+parameter       ?12               → 12
+parameter       ?65535            → 65535
+
+=== a named parameter keeps its letter case
+:region :Region :_x1
+---
+named-parameter :region           → region
+named-parameter :Region           → Region
+named-parameter :_x1              → _x1
+
+=== :: is the cast operator, not a parameter
+price::BIGINT ?::INT :a::INT
+---
+name            price
+::              ::
+name            BIGINT            → bigint
+parameter       ?
+::              ::
+name            INT               → int
+named-parameter :a                → a
+::              ::
+name            INT               → int
+
+=== parameter numbers run from 1 to 65535
+?0 ?65536 ?99999999999999999999
+---
+parameter       ?0
+! 1:1-2 parameter numbers run from 1 to 65535
+parameter       ?65536
+! 1:4-9 parameter numbers run from 1 to 65535
+parameter       ?99999999999999999999
+! 1:11-31 parameter numbers run from 1 to 65535
+
+=== a colon on its own is an error
+a : b
+---
+name            a
+error           :
+! 1:3 unexpected character `:`
+name            b

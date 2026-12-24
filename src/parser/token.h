@@ -3,6 +3,7 @@
 #include "common/source_text.h"
 
 #include <cstdint>
+#include <iosfwd>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +43,10 @@ struct Token
     }
     bool operator==(const Token &) const = default;
 };
+
+// Print a kind by its name, and a token as kind@offset+length, e.g. "SELECT@0+6".
+std::ostream &operator<<(std::ostream &out, TokenKind kind);
+std::ostream &operator<<(std::ostream &out, const Token &token);
 
 // The values that tokens stand for. Each function takes the text of a well-formed token of the
 // right kind; for a malformed token (which always comes with a diagnostic) it does its best.

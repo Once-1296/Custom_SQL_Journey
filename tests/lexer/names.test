@@ -1,0 +1,62 @@
+# Names: docs/reference/lexical-structure.md#names
+# The 255-byte limit is tested in tests/unit/parser/lexer_test.cpp.
+
+=== unquoted names fold to lowercase
+Users USERS users
+---
+name            Users             → users
+name            USERS             → users
+name            users
+
+=== names may hold digits and underscores
+_tmp1 order_items2 _
+---
+name            _tmp1
+name            order_items2
+name            _
+
+=== a name can't start with a digit
+2fast
+---
+integer         2fast
+! 1:1-5 invalid number `2fast`
+
+=== quoted names keep their exact spelling
+"Users" "users" "two words"
+---
+quoted-name     "Users"           → Users
+quoted-name     "users"           → users
+quoted-name     "two words"       → two words
+
+=== a keyword in quotes is a name
+"select" "FROM"
+---
+quoted-name     "select"          → select
+quoted-name     "FROM"            → FROM
+
+=== two double quotes in a quoted name stand for one
+"say ""hi""" """"
+---
+quoted-name     "say ""hi"""      → say "hi"
+quoted-name     """"              → "
+
+=== quoted names may hold spaces, punctuation and non-ASCII letters
+"order date" "a.b-c" "café" "名前"
+---
+quoted-name     "order date"      → order date
+quoted-name     "a.b-c"           → a.b-c
+quoted-name     "café"            → café
+quoted-name     "名前"              → 名前
+
+=== an empty quoted name is an error
+""
+---
+quoted-name     ""
+! 1:1-2 empty quoted name
+
+=== an unterminated quoted name runs to the end of the input
+SELECT "users
+---
+SELECT          SELECT
+quoted-name     "users
+! 1:8 unterminated quoted name

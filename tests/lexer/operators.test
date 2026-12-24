@@ -1,0 +1,89 @@
+# Operators and punctuation: docs/reference/lexical-structure.md#operators-and-punctuation
+
+=== arithmetic operators
++ - * / % **
+---
++               +
+-               -
+*               *
+/               /
+%               %
+**              **
+
+=== comparison operators, with both spellings of "not equal"
+= <> != < <= > >=
+---
+=               =
+<>              <>
+<>              !=
+<               <
+<=              <=
+>               >
+>=              >=
+
+=== string and bitwise operators
+|| & | ^ ~ << >>
+---
+||              ||
+&               &
+|               |
+^               ^
+~               ~
+<<              <<
+>>              >>
+
+=== punctuation and the cast operator
+( ) , . ; ::
+---
+(               (
+)               )
+,               ,
+.               .
+;               ;
+::              ::
+
+=== the longest match wins
+a<=b a<>b a<-1 2***3
+---
+name            a
+<=              <=
+name            b
+name            a
+<>              <>
+name            b
+name            a
+<               <
+-               -
+integer         1
+integer         2
+**              **
+*               *
+integer         3
+
+=== operators need no spaces around them
+SELECT a+b*2 FROM t;
+---
+SELECT          SELECT
+name            a
++               +
+name            b
+*               *
+integer         2
+FROM            FROM
+name            t
+;               ;
+
+=== == is two equals signs
+a == b
+---
+name            a
+=               =
+=               =
+name            b
+
+=== a lone ! is an error
+!x
+---
+error           !
+! 1:1 unexpected character `!` (use NOT to negate, or != for "not equal")
+name            x

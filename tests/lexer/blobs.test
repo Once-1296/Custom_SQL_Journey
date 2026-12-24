@@ -1,0 +1,36 @@
+# Blob literals: docs/reference/lexical-structure.md#blobs
+
+=== a blob is pairs of hex digits between X' and '
+X'CAFE' x'00ff' X''
+---
+blob            X'CAFE'           → CA FE
+blob            x'00ff'           → 00 FF
+blob            X''               → (empty)
+
+=== the quote must follow the X directly
+x 'ab' max'ab'
+---
+name            x
+string          'ab'              → ab
+name            max
+string          'ab'              → ab
+
+=== a blob needs two hex digits per byte
+X'ABC'
+---
+blob            X'ABC'
+! 1:1-6 a blob needs two hex digits per byte
+
+=== only hex digits may appear in a blob
+X'GG' X'A B'
+---
+blob            X'GG'
+! 1:3 invalid character `G` in blob literal
+blob            X'A B'
+! 1:10 invalid character U+0020 in blob literal
+
+=== an unterminated blob runs to the end of the input
+X'AB
+---
+blob            X'AB
+! 1:1-2 unterminated blob literal

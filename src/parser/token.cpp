@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <ostream>
 
 namespace mapsql
 {
@@ -97,6 +98,16 @@ std::string_view TokenKindName(TokenKind kind) noexcept
 #include "parser/token_kinds.def"
     }
     return "unknown";
+}
+
+std::ostream &operator<<(std::ostream &out, TokenKind kind)
+{
+    return out << TokenKindName(kind);
+}
+
+std::ostream &operator<<(std::ostream &out, const Token &token)
+{
+    return out << token.kind << '@' << token.span.offset << '+' << token.span.length;
 }
 
 bool IsTrivia(TokenKind kind) noexcept

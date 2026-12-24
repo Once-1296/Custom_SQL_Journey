@@ -1,0 +1,68 @@
+# Errors that aren't about one kind of token: docs/reference/lexical-structure.md#lexical-errors
+
+=== characters kept free for later syntax are errors
+@ # $ ` [ ] { } \
+---
+error           @
+! 1:1 unexpected character `@`
+error           #
+! 1:3 unexpected character `#`
+error           $
+! 1:5 unexpected character `$`
+error           `
+! 1:7 unexpected character U+0060
+error           [
+! 1:9 unexpected character `[`
+error           ]
+! 1:11 unexpected character `]`
+error           {
+! 1:13 unexpected character `{`
+error           }
+! 1:15 unexpected character `}`
+error           \
+! 1:17 unexpected character `\`
+
+=== non-ASCII letters outside quotes are errors
+café 名前
+---
+name            caf
+error           é
+! 1:4 unexpected character `é` (U+00E9); quote names that use non-ASCII letters
+error           名前
+! 1:6-7 unexpected characters `名前`; quote names that use non-ASCII letters
+
+=== control characters and NUL are errors [escapes]
+a\x01b\0\0c
+---
+name            a
+error           \x01
+! 1:2 unexpected character U+0001
+name            b
+error           \x00\x00
+! 1:4-5 NUL characters are not allowed
+name            c
+
+=== invalid UTF-8 outside a literal is an error [escapes]
+a\xC3(b\xFF\xFE
+---
+name            a
+error           \xC3
+! 1:2 invalid UTF-8
+(               (
+name            b
+error           \xFF\xFE
+! 1:5-6 invalid UTF-8
+
+=== the lexer reports every error and keeps going
+SELECT @, 'ok', # FROM t
+---
+SELECT          SELECT
+error           @
+! 1:8 unexpected character `@`
+,               ,
+string          'ok'              → ok
+,               ,
+error           #
+! 1:17 unexpected character `#`
+FROM            FROM
+name            t

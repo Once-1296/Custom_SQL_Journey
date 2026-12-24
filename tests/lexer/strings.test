@@ -1,0 +1,56 @@
+# String literals: docs/reference/lexical-structure.md#strings
+
+=== a string is the text between single quotes
+'hello' ''
+---
+string          'hello'           → hello
+string          ''                → (empty)
+
+=== two single quotes in a string stand for one
+'it''s' ''''
+---
+string          'it''s'           → it's
+string          ''''              → '
+
+=== a backslash is an ordinary character
+'C:\temp' '\'
+---
+string          'C:\temp'         → C:\temp
+string          '\'               → \
+
+=== a string may span lines
+'first
+second'
+---
+string          'first\nsecond'   → first\nsecond
+
+=== comment markers inside a string are just text
+'-- not a comment' '/* nor this */'
+---
+string          '-- not a comment' → -- not a comment
+string          '/* nor this */'  → /* nor this */
+
+=== strings keep non-ASCII text
+'café ☕'
+---
+string          'café ☕'          → café ☕
+
+=== an unterminated string runs to the end of the input
+SELECT 'abc
+FROM t
+---
+SELECT          SELECT
+string          'abc\nFROM t
+! 1:8 unterminated string literal
+
+=== a NUL inside a string is an error [escapes]
+'a\0b'
+---
+string          'a\x00b'
+! 1:3 NUL characters are not allowed
+
+=== invalid UTF-8 inside a string is an error [escapes]
+'a\xFF\xFEb'
+---
+string          'a\xFF\xFEb'
+! 1:3-4 invalid UTF-8

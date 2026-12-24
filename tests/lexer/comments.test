@@ -1,0 +1,61 @@
+# Comments: docs/reference/lexical-structure.md#whitespace-and-comments
+
+=== a line comment runs to the end of the line
+SELECT 1 -- the answer
+FROM t
+---
+SELECT          SELECT
+integer         1
+line-comment    -- the answer
+FROM            FROM
+name            t
+
+=== a line comment can end the input
+x --
+---
+name            x
+line-comment    --
+
+=== a block comment can span lines
+a /* one
+two */ b
+---
+name            a
+block-comment   /* one\ntwo */
+name            b
+
+=== block comments nest
+/* outer /* inner */ still a comment */ x
+---
+block-comment   /* outer /* inner */ still a comment */
+name            x
+
+=== empty and starry block comments
+/**/ /***/ /* ** */
+---
+block-comment   /**/
+block-comment   /***/
+block-comment   /* ** */
+
+=== watch out: -- always starts a comment
+x--1
+x - -1
+---
+name            x
+line-comment    --1
+name            x
+-               -
+-               -
+integer         1
+
+=== an unterminated block comment runs to the end of the input
+a /* never /* closed */
+---
+name            a
+block-comment   /* never /* closed */
+! 1:3-4 unterminated block comment
+
+=== a comment may hold any text
+-- café 'quotes' "too" @#$
+---
+line-comment    -- café 'quotes' "too" @#$

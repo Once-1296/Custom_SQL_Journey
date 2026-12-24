@@ -1,0 +1,2 @@
+# The lexer test files compare text byte for byte, so keep their line endings LF everywhere.
+tests/lexer/*.test text eol=lf

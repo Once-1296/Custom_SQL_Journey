@@ -1,0 +1,100 @@
+# Keywords: docs/reference/lexical-structure.md#keywords
+
+=== keywords match in any letter case
+SELECT select SeLeCt
+---
+SELECT          SELECT
+SELECT          select
+SELECT          SeLeCt
+
+=== all 61 reserved keywords
+all alter and as asc between by case cast check constraint create cross default
+delete desc distinct drop else end except exists false foreign from full group
+having in inner insert intersect into is join left like limit not null offset on
+or order outer primary references right select set table then true union unique
+update using values when where with
+---
+ALL             all
+ALTER           alter
+AND             and
+AS              as
+ASC             asc
+BETWEEN         between
+BY              by
+CASE            case
+CAST            cast
+CHECK           check
+CONSTRAINT      constraint
+CREATE          create
+CROSS           cross
+DEFAULT         default
+DELETE          delete
+DESC            desc
+DISTINCT        distinct
+DROP            drop
+ELSE            else
+END             end
+EXCEPT          except
+EXISTS          exists
+FALSE           false
+FOREIGN         foreign
+FROM            from
+FULL            full
+GROUP           group
+HAVING          having
+IN              in
+INNER           inner
+INSERT          insert
+INTERSECT       intersect
+INTO            into
+IS              is
+JOIN            join
+LEFT            left
+LIKE            like
+LIMIT           limit
+NOT             not
+NULL            null
+OFFSET          offset
+ON              on
+OR              or
+ORDER           order
+OUTER           outer
+PRIMARY         primary
+REFERENCES      references
+RIGHT           right
+SELECT          select
+SET             set
+TABLE           table
+THEN            then
+TRUE            true
+UNION           union
+UNIQUE          unique
+UPDATE          update
+USING           using
+VALUES          values
+WHEN            when
+WHERE           where
+WITH            with
+
+=== words that aren't reserved keywords are names
+key user type value layout show begin commit let if for while
+---
+name            key
+name            user
+name            type
+name            value
+name            layout
+name            show
+name            begin
+name            commit
+name            let
+name            if
+name            for
+name            while
+
+=== a keyword with more letters or digits is a name
+selected from1 tables
+---
+name            selected
+name            from1
+name            tables

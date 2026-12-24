@@ -1,0 +1,85 @@
+# Whole statements, to show how ordinary MapSQL text splits into tokens.
+
+=== the example at the top of the spec
+-- A line comment.
+SELECT o.id, "Customer Name", amount * 2.5e-1 AS quarter /* block comments /* nest */ */
+FROM orders AS o
+WHERE status = 'it''s shipped' AND id > ? AND region = :region;
+---
+line-comment    -- A line comment.
+SELECT          SELECT
+name            o
+.               .
+name            id
+,               ,
+quoted-name     "Customer Name"   → Customer Name
+,               ,
+name            amount
+*               *
+decimal         2.5e-1
+AS              AS
+name            quarter
+block-comment   /* block comments /* nest */ */
+FROM            FROM
+name            orders
+AS              AS
+name            o
+WHERE           WHERE
+name            status
+=               =
+string          'it''s shipped'   → it's shipped
+AND             AND
+name            id
+>               >
+parameter       ?
+AND             AND
+name            region
+=               =
+named-parameter :region           → region
+;               ;
+
+=== a table with a layout file; type names and LAYOUT are ordinary names
+CREATE TABLE orders (id BIGINT PRIMARY KEY, note TEXT) WITH LAYOUT 'orders.json';
+---
+CREATE          CREATE
+TABLE           TABLE
+name            orders
+(               (
+name            id
+name            BIGINT            → bigint
+PRIMARY         PRIMARY
+name            KEY               → key
+,               ,
+name            note
+name            TEXT              → text
+)               )
+WITH            WITH
+name            LAYOUT            → layout
+string          'orders.json'     → orders.json
+;               ;
+
+=== a scripting block; FOR, DO and LET are keywords only to the parser
+FOR r IN (SELECT id FROM t) DO
+  LET n = n + 1;
+END FOR;
+---
+name            FOR               → for
+name            r
+IN              IN
+(               (
+SELECT          SELECT
+name            id
+FROM            FROM
+name            t
+)               )
+name            DO                → do
+name            LET               → let
+name            n
+=               =
+name            n
++               +
+integer         1
+;               ;
+END             END
+name            FOR               → for
+;               ;
