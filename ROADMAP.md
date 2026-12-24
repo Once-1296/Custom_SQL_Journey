@@ -192,4 +192,13 @@ The order after Part 4 can change.
     with typed AST views, Rust-style diagnostics, the delimiter-based shell, and a parser fuzzer.
   - Done-when criteria met: the whole grammar parses (100 readable parser cases), golden and
     negative tests pass (340 tests in all), and the fuzzer ran 417,000 inputs clean under ASan.
-- **Part 2: in progress** (branch `v2/part_2`).
+- **Part 2: done** (branch `v2/part_2`).
+  - File layer (POSIX, Windows, in-memory) and a fault-injecting file for tests, with a sector-level
+    crash model ready for Part 9.
+  - Pager: file header, CRC-32C page checksums, free list, 16 root slots; buffer pool with CLOCK
+    eviction, pin counts and read/write guards.
+  - Slotted pages, overflow chains, `LogicalType`/`Value`, and the record format, all described in
+    [the storage format chapter](docs/internals/storage.md) (pending review).
+  - Done-when criteria met: buffer-pool tests pass, and the model-based random tests ran about
+    6.4 million operations clean (`MAPSQL_TEST_SCALE=40`), including random I/O faults.
+- **Part 3: in progress** (branch `v2/part_3`).
