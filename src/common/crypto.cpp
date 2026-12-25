@@ -86,6 +86,10 @@ void Sha256::Compress(const std::uint8_t *block) noexcept
 
 void Sha256::Update(std::span<const std::uint8_t> bytes) noexcept
 {
+    if (bytes.empty())
+    {
+        return; // its data() may be null, which memcpy mustn't get even for no bytes
+    }
     length_ += bytes.size();
     std::size_t at = 0;
     if (buffered_ > 0)

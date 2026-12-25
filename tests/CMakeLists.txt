@@ -57,6 +57,7 @@ add_executable(mapsql_unit_tests
     unit/common/casting_test.cpp
     unit/common/checked_math_test.cpp
     unit/common/crc32c_test.cpp
+    unit/common/chacha20_poly1305_test.cpp
     unit/common/crypto_test.cpp
     unit/common/scram_test.cpp
     unit/common/diagnostic_test.cpp
@@ -69,6 +70,7 @@ add_executable(mapsql_unit_tests
     unit/common/status_test.cpp
     unit/common/strong_id_test.cpp
     unit/common/utf8_test.cpp
+    unit/common/x25519_test.cpp
     unit/common/version_test.cpp
     unit/differential/sqlite_differential_test.cpp
     unit/engine/parameters_test.cpp
