@@ -27,7 +27,8 @@ include(GoogleTest)
 
 # SQLite, the reference the differential tests compare MapSQL with. Only the test binary links it:
 # the core library stays free of dependencies. It is the official amalgamation, built as C with
-# its own defaults (no warnings: third-party code), optimized so long campaigns run fast.
+# its own defaults (no warnings: third-party code), optimized with GCC and Clang so long campaigns
+# run fast. (MSVC's Debug flags include /RTC1, which /O2 can't be combined with.)
 enable_language(C)
 FetchContent_Declare(sqlite
     URL https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
@@ -39,7 +40,7 @@ target_include_directories(mapsql_test_sqlite SYSTEM PUBLIC ${sqlite_SOURCE_DIR}
 target_compile_definitions(mapsql_test_sqlite PRIVATE
     SQLITE_THREADSAFE=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0)
 if(MSVC)
-    target_compile_options(mapsql_test_sqlite PRIVATE /w /O2)
+    target_compile_options(mapsql_test_sqlite PRIVATE /w)
 else()
     target_compile_options(mapsql_test_sqlite PRIVATE -w -O2)
     find_library(MATH_LIBRARY m)
