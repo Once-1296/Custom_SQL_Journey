@@ -1,0 +1,149 @@
+# ALTER TABLE: columns, names, defaults, NOT NULL, types and constraints.
+
+statement ok
+CREATE TABLE t (id INTEGER, name TEXT)
+
+statement ok
+INSERT INTO t VALUES (1, 'a'), (2, 'b')
+
+# A new column gets its DEFAULT in every existing row (or NULL).
+statement ok
+ALTER TABLE t ADD COLUMN score INTEGER DEFAULT 5
+
+statement ok
+ALTER TABLE t ADD note TEXT
+
+query ITIT
+SELECT * FROM t ORDER BY id
+----
+1	a	5	NULL
+2	b	5	NULL
+
+statement error the column t.flag can't be NULL
+ALTER TABLE t ADD COLUMN flag BOOLEAN NOT NULL
+
+statement ok
+ALTER TABLE t DROP COLUMN note
+
+statement ok
+ALTER TABLE t RENAME COLUMN score TO points
+
+query TTTT
+SHOW COLUMNS FROM t
+----
+id	INTEGER	yes	NULL
+name	TEXT	yes	NULL
+points	INTEGER	yes	5
+
+statement ok
+ALTER TABLE t ALTER COLUMN points SET DEFAULT 9
+
+statement ok
+INSERT INTO t (id, name) VALUES (3, 'c')
+
+statement ok
+ALTER TABLE t ALTER points DROP DEFAULT
+
+statement ok
+INSERT INTO t (id, name) VALUES (4, 'd')
+
+query II
+SELECT id, points FROM t ORDER BY id
+----
+1	5
+2	5
+3	9
+4	NULL
+
+statement error the column t.points can't be NULL
+ALTER TABLE t ALTER COLUMN points SET NOT NULL
+
+statement ok
+UPDATE t SET points = 0 WHERE points IS NULL
+
+statement ok
+ALTER TABLE t ALTER COLUMN points SET NOT NULL
+
+statement error the column t.points can't be NULL
+INSERT INTO t (id, name) VALUES (5, 'e')
+
+# A column's type can change when CAST can convert every value.
+statement ok
+ALTER TABLE t ALTER COLUMN points TYPE DECIMAL(5, 1)
+
+query D
+SELECT points FROM t ORDER BY id
+----
+5.0
+5.0
+9.0
+0.0
+
+statement error `'a'` isn't a number
+ALTER TABLE t ALTER COLUMN name TYPE INTEGER
+
+statement error `'a'` isn't a date; write dates as YYYY-MM-DD, such as `'2026-12-24'`
+ALTER TABLE t ALTER COLUMN name TYPE DATE
+
+statement error the column points can't change from DECIMAL(5, 1) to BOOLEAN
+ALTER TABLE t ALTER COLUMN points TYPE BOOLEAN
+
+# Constraints can be added when the rows already meet them.
+statement ok
+ALTER TABLE t ADD PRIMARY KEY (id)
+
+statement error rows of t would share (id) = (1), which the PRIMARY KEY t_pkey forbids
+INSERT INTO t VALUES (1, 'z', 1)
+
+statement ok
+INSERT INTO t VALUES (10, 'a', 1)
+
+# When the rows already break a new constraint, the table stays as it was.
+statement error rows of t would share (name) = ('a'), which the UNIQUE t_name_key forbids
+ALTER TABLE t ADD UNIQUE (name)
+
+statement ok
+INSERT INTO t VALUES (11, 'a', 2)
+
+statement ok
+ALTER TABLE t ADD CHECK (points >= 0)
+
+statement error a row of t breaks the CHECK constraint t_check: points >= 0
+UPDATE t SET points = -1
+
+statement error the column points can't be dropped: the CHECK t_check uses it
+ALTER TABLE t DROP COLUMN points
+
+statement error the column points can't be renamed: the CHECK t_check uses it
+ALTER TABLE t RENAME COLUMN points TO p
+
+statement error the column id is part of the PRIMARY KEY, so it stays NOT NULL
+ALTER TABLE t ALTER COLUMN id DROP NOT NULL
+
+# A table can be renamed; foreign keys that refer to it follow.
+statement ok
+CREATE TABLE u (t_id INTEGER REFERENCES t)
+
+statement ok
+ALTER TABLE t RENAME TO things
+
+statement error the FOREIGN KEY u_t_id_fkey of u needs a row of things for (t_id) = (99)
+INSERT INTO u VALUES (99)
+
+statement ok
+INSERT INTO u VALUES (1)
+
+statement error the type of id can't change: the FOREIGN KEY u_t_id_fkey uses it
+ALTER TABLE things ALTER COLUMN id TYPE BIGINT
+
+statement error the table things has no column nope
+ALTER TABLE things DROP COLUMN nope
+
+statement error there is no table t
+ALTER TABLE t ADD COLUMN x INTEGER
+
+statement ok
+CREATE TABLE single (only INTEGER)
+
+statement error the column only can't be dropped: a table needs at least one column
+ALTER TABLE single DROP COLUMN only

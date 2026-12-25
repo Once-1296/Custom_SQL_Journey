@@ -169,9 +169,6 @@ TEST_F(SessionTest, MistakesInDefinitions)
     EXPECT_EQ(RunStatus("CREATE TABLE s.t (a INT)").Message(),
               "qualified names such as s.t aren't supported yet; MapSQL has no schemas");
     EXPECT_EQ(RunStatus("ALTER TABLE missing SET LAYOUT USING ROW").Code(), ErrorCode::kNotFound);
-    MustRun("CREATE TABLE t (a INT)");
-    EXPECT_EQ(RunStatus("ALTER TABLE t ADD COLUMN b INT").Message(),
-              "ALTER TABLE actions other than SET LAYOUT arrive in Part 4 of the roadmap");
     EXPECT_EQ(RunStatus("SHOW COLUMNS FROM missing").Message(), "there is no table missing");
 }
 

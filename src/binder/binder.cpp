@@ -271,6 +271,50 @@ private:
                            QueryScope *outer, std::size_t level, const CteScope *ctes);
     Status BindLimit(BoundQuery &query, const ast::Query &syntax);
 
+    // A view's query, bound on its own (it can't see the query that uses it), with the view's
+    // column names.
+    Result<BoundQuery> BindView(const ViewSchema &view, std::size_t level)
+    {
+        if (view_depth_ > 32)
+        {
+            return Status(ErrorCode::kInvalidArgument,
+                          "the view " + view.name + " refers to views too deeply (a cycle?)");
+        }
+        const auto in_view = [&](const Status &status)
+        { return Status(status.Code(), "in the view " + view.name + ": " + status.Message()); };
+        MAPSQL_ASSIGN_OR_RETURN(const SyntaxTree tree, ParseScript(view.sql));
+        std::optional<ast::Query> query;
+        for (const SyntaxNode *statement : ast::Script(tree.Root()).Statements())
+        {
+            query = ast::Query::Cast(statement->ChildOfKind(NodeKind::kQuery));
+        }
+        if (tree.HasErrors() || !query)
+        {
+            return Status(ErrorCode::kCorruption,
+                          "the view " + view.name + "'s query doesn't parse");
+        }
+        ++view_depth_;
+        Result<BoundQuery> bound = BindQuery(*query, nullptr, level, nullptr);
+        --view_depth_;
+        if (!bound.IsOk())
+        {
+            return in_view(bound.GetStatus());
+        }
+        if (!view.columns.empty())
+        {
+            if (view.columns.size() != bound->names.size())
+            {
+                return Status(ErrorCode::kInvalidArgument,
+                              "the view " + view.name + " names " +
+                                  std::to_string(view.columns.size()) +
+                                  " columns, but its query now returns " +
+                                  std::to_string(bound->names.size()));
+            }
+            bound->names = view.columns;
+        }
+        return bound;
+    }
+
     // A plan whose output columns get a fresh table index (and possibly new names), so that two
     // uses of one CTE, say, never share bindings.
     BoundRelation Rename(PlanPtr plan, const std::vector<std::string> &names, std::string alias);
@@ -278,6 +322,7 @@ private:
     Database &database_;
     std::vector<bool> correlated_; // for each subquery level being bound
     std::uint32_t next_index_ = 0;
+    int view_depth_ = 0;
 };
 
 // ----- Name resolution ----------------------------------------------------------------------
@@ -541,6 +586,11 @@ Result<BoundRelation> QueryBinder::BindFromItem(const SyntaxNode *item, QuerySco
         if (const CteDefinition *cte = ctes != nullptr ? ctes->Find(name) : nullptr)
         {
             return Rename(cte->plan->Clone(), cte->names, alias);
+        }
+        if (const ViewSchema *view = database_.FindView(name))
+        {
+            MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindView(*view, level));
+            return Rename(std::move(bound.plan), bound.names, alias);
         }
         Table *table = database_.FindTable(name);
         if (table == nullptr)
@@ -1382,6 +1432,12 @@ Result<Table *> FindTargetTable(Database &database, const std::optional<ast::Nam
             .WithSpan(chain->Span());
     }
     Table *table = database.FindTable(parts[0].Value());
+    if (table == nullptr && database.FindView(parts[0].Value()) != nullptr)
+    {
+        return Status(ErrorCode::kNotSupported,
+                      parts[0].Value() + " is a view; INSERT, UPDATE and DELETE change tables only")
+            .WithSpan(chain->Span());
+    }
     if (table == nullptr)
     {
         return NotFound("there is no table " + parts[0].Value(), chain->Span());

@@ -1,9 +1,11 @@
 #include "engine/session.h"
 
 #include "binder/binder.h"
+#include "binder/expression_binder.h"
 #include "common/casting.h"
 #include "common/source_text.h"
 #include "engine/changes.h"
+#include "execution/cast.h"
 #include "execution/executor.h"
 #include "parser/ast.h"
 #include "parser/parser.h"
@@ -31,9 +33,6 @@ Status NotSupported(const SyntaxNode *statement)
 {
     switch (statement->Kind())
     {
-    case NodeKind::kCreateViewStmt:
-    case NodeKind::kDropViewStmt:
-        return NotYet("views", 4);
     case NodeKind::kCreateIndexStmt:
     case NodeKind::kDropIndexStmt:
         return NotYet("indexes", 8);
@@ -358,6 +357,56 @@ Result<ConstraintSchema> ReadConstraint(Database &database, const TableSchema &s
     return constraint;
 }
 
+// A column definition's name, type, NULL or NOT NULL and DEFAULT (its other constraints are
+// read with the table's).
+Result<ColumnSchema> ReadColumn(const ast::ColumnDef &definition)
+{
+    ColumnSchema column;
+    if (!definition.Name() || !definition.Type() || !definition.Type()->BaseName())
+    {
+        return Status(ErrorCode::kSyntaxError, "a column definition is incomplete");
+    }
+    column.name = definition.Name()->Value();
+    const ast::Name type_name = *definition.Type()->BaseName();
+    const std::string written =
+        type_name.IsQuoted() ? type_name.Value() : std::string(type_name.Syntax()->Text());
+    MAPSQL_ASSIGN_OR_RETURN(column.type,
+                            LogicalType::FromSql(written, definition.Type()->Arguments()));
+    bool said_null = false;
+    for (const SyntaxNode *constraint : definition.Constraints())
+    {
+        switch (constraint->Kind())
+        {
+        case NodeKind::kNotNullConstraint:
+            column.not_null = true;
+            break;
+        case NodeKind::kNullConstraint:
+            said_null = true;
+            break;
+        case NodeKind::kDefaultConstraint:
+        {
+            const std::vector<const SyntaxNode *> parts = constraint->ChildNodes();
+            const auto expression = std::ranges::find_if(parts, [](const SyntaxNode *node)
+                                                         { return isa<ast::Expr>(node); });
+            if (expression == parts.end())
+            {
+                return Status(ErrorCode::kSyntaxError, "DEFAULT needs a value");
+            }
+            column.default_sql = Trim((*expression)->Text());
+            break;
+        }
+        default:
+            break; // the others, once every column is known
+        }
+    }
+    if (said_null && column.not_null)
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "the column " + column.name + " can't be both NULL and NOT NULL");
+    }
+    return column;
+}
+
 Result<StatementResult> CreateTable(Database &database, const ast::CreateTableStmt &statement,
                                     std::string_view default_layout)
 {
@@ -371,49 +420,7 @@ Result<StatementResult> CreateTable(Database &database, const ast::CreateTableSt
     schema.name = name;
     for (const ast::ColumnDef &definition : statement.Columns())
     {
-        ColumnSchema column;
-        if (!definition.Name() || !definition.Type() || !definition.Type()->BaseName())
-        {
-            return Status(ErrorCode::kSyntaxError, "a column definition is incomplete");
-        }
-        column.name = definition.Name()->Value();
-        const ast::Name type_name = *definition.Type()->BaseName();
-        const std::string written =
-            type_name.IsQuoted() ? type_name.Value() : std::string(type_name.Syntax()->Text());
-        MAPSQL_ASSIGN_OR_RETURN(column.type,
-                                LogicalType::FromSql(written, definition.Type()->Arguments()));
-        bool said_null = false;
-        for (const SyntaxNode *constraint : definition.Constraints())
-        {
-            switch (constraint->Kind())
-            {
-            case NodeKind::kNotNullConstraint:
-                column.not_null = true;
-                break;
-            case NodeKind::kNullConstraint:
-                said_null = true;
-                break;
-            case NodeKind::kDefaultConstraint:
-            {
-                const std::vector<const SyntaxNode *> parts = constraint->ChildNodes();
-                const auto expression = std::ranges::find_if(parts, [](const SyntaxNode *node)
-                                                             { return isa<ast::Expr>(node); });
-                if (expression == parts.end())
-                {
-                    return Status(ErrorCode::kSyntaxError, "DEFAULT needs a value");
-                }
-                column.default_sql = Trim((*expression)->Text());
-                break;
-            }
-            default:
-                break; // the others, once every column is known
-            }
-        }
-        if (said_null && column.not_null)
-        {
-            return Status(ErrorCode::kInvalidArgument,
-                          "the column " + column.name + " can't be both NULL and NOT NULL");
-        }
+        MAPSQL_ASSIGN_OR_RETURN(ColumnSchema column, ReadColumn(definition));
         schema.columns.push_back(std::move(column));
     }
     // Constraints: the table's own first (so a column's REFERENCES to this table can find its
@@ -484,7 +491,9 @@ Result<StatementResult> DropTable(Database &database, const ast::DropTableStmt &
             {
                 continue;
             }
-            return Status(ErrorCode::kNotFound, "there is no table " + name);
+            return Status(ErrorCode::kNotFound, database.FindView(name) != nullptr
+                                                    ? name + " is a view; use DROP VIEW"
+                                                    : "there is no table " + name);
         }
         names.push_back(std::move(name));
     }
@@ -495,24 +504,487 @@ Result<StatementResult> DropTable(Database &database, const ast::DropTableStmt &
     return StatementResult{{}, {}, {}, std::nullopt, "DROP TABLE"};
 }
 
+// The value of a column's DEFAULT (or NULL), for filling a column ALTER TABLE adds.
+Result<Value> DefaultValue(const ColumnSchema &column)
+{
+    if (!column.default_sql)
+    {
+        return Value::Null(column.type);
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const SyntaxTree tree, ParseExpression(*column.default_sql));
+    for (const SyntaxNode *child : tree.Root()->ChildNodes())
+    {
+        if (ast::Expr::classof(child))
+        {
+            ExpressionBinder binder;
+            binder.ForbidAggregates("DEFAULT");
+            Result<ExprPtr> bound = binder.Bind(ast::Expr(child));
+            if (!bound.IsOk())
+            {
+                return Status(bound.GetStatus().Code(), "DEFAULT " + *column.default_sql + ": " +
+                                                            bound.GetStatus().Message());
+            }
+            ExecutionContext context;
+            MAPSQL_ASSIGN_OR_RETURN(const Value value, EvaluateConstant(**bound, context));
+            if (!value.IsNull() && !CanCast(value.Type(), column.type))
+            {
+                return Status(ErrorCode::kTypeError,
+                              "DEFAULT " + *column.default_sql + " is " + value.Type().ToString() +
+                                  ", which the column " + column.name + " (" +
+                                  column.type.ToString() + ") can't take");
+            }
+            return CastValue(value, column.type);
+        }
+    }
+    return Status(ErrorCode::kSyntaxError, "DEFAULT needs a value");
+}
+
+// Checks every row of a table against its constraints, by updating each row to itself.
+Status CheckExistingRows(Database &database, Table &table)
+{
+    std::vector<RowId> ids;
+    std::vector<std::vector<Value>> rows;
+    MAPSQL_RETURN_IF_ERROR(table.Scan(
+        [&](RowId id, std::span<const Value> row)
+        {
+            ids.push_back(id);
+            rows.emplace_back(row.begin(), row.end());
+            return Status::Ok();
+        }));
+    ChangeApplier applier(database);
+    return applier.Apply(PlanKind::kUpdate, table, ids, rows);
+}
+
+std::vector<ColumnSource> Unchanged(std::size_t count)
+{
+    std::vector<ColumnSource> sources;
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        sources.push_back({i, {}});
+    }
+    return sources;
+}
+
+// The columns a CHECK constraint uses.
+Result<std::vector<std::uint32_t>> CheckColumns(Database &database, const Table &table,
+                                                const ConstraintSchema &check)
+{
+    MAPSQL_ASSIGN_OR_RETURN(
+        ExprPtr condition,
+        BindRowExpression(database, table.Name(), table.Columns(), check.check_sql, 0, "CHECK"));
+    std::vector<ColumnBinding> bindings;
+    CollectBindings(*condition, bindings);
+    std::vector<std::uint32_t> columns;
+    for (const ColumnBinding &binding : bindings)
+    {
+        columns.push_back(binding.column);
+    }
+    return columns;
+}
+
+// The first constraint of the table that uses the column, if any.
+Result<const ConstraintSchema *> ConstraintUsing(Database &database, const Table &table,
+                                                 std::uint32_t column, bool checks_too)
+{
+    for (const ConstraintSchema &constraint : table.Constraints())
+    {
+        std::vector<std::uint32_t> columns = constraint.columns;
+        if (constraint.kind == ConstraintKind::kCheck)
+        {
+            if (!checks_too)
+            {
+                continue;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(columns, CheckColumns(database, table, constraint));
+        }
+        if (std::find(columns.begin(), columns.end(), column) != columns.end())
+        {
+            return &constraint;
+        }
+    }
+    return static_cast<const ConstraintSchema *>(nullptr);
+}
+
+Result<std::uint32_t> ColumnOf(const Table &table, const SyntaxNode *action, std::size_t nth = 0)
+{
+    const std::vector<const SyntaxNode *> names = action->ChildrenOfKind(NodeKind::kName);
+    if (names.size() <= nth)
+    {
+        return Status(ErrorCode::kSyntaxError, "a column name is missing");
+    }
+    const std::string name = ast::Name(names[nth]).Value();
+    const std::optional<std::uint32_t> column = table.FindColumn(name);
+    if (!column)
+    {
+        return Status(ErrorCode::kNotFound, "the table " + table.Name() + " has no column " + name);
+    }
+    return *column;
+}
+
 Result<StatementResult> AlterTable(Database &database, const ast::AlterTableStmt &statement)
 {
     MAPSQL_ASSIGN_OR_RETURN(const std::string name, TableName(statement.Table()));
-    const std::optional<ast::SetLayout> set_layout = ast::SetLayout::Cast(statement.Action());
-    if (!set_layout)
-    {
-        return NotYet("ALTER TABLE actions other than SET LAYOUT", 4);
-    }
-    const Table *table = database.FindTable(name);
+    Table *table = database.FindTable(name);
     if (table == nullptr)
     {
         return Status(ErrorCode::kNotFound, "there is no table " + name);
     }
+    const SyntaxNode *action = statement.Action();
+    if (action == nullptr)
+    {
+        return Status(ErrorCode::kSyntaxError, "ALTER TABLE needs an action");
+    }
+    const Database::Converter convert = [](const Value &value, const LogicalType &type)
+    { return CastValue(value, type); };
+    const StatementResult done{{}, {}, {}, std::nullopt, "ALTER TABLE"};
+    std::vector<ColumnSchema> columns = table->Columns();
+    std::vector<ConstraintSchema> constraints = table->Constraints();
+    switch (action->Kind())
+    {
+    case NodeKind::kSetLayout:
+    {
+        const ast::SetLayout set_layout(action);
+        MAPSQL_ASSIGN_OR_RETURN(
+            Layout layout,
+            ResolveLayout(set_layout.LayoutText(), set_layout.BuiltIn(), table->ColumnNames()));
+        MAPSQL_RETURN_IF_ERROR(database.ChangeLayout(name, std::move(layout)));
+        return done;
+    }
+    case NodeKind::kAddColumn:
+    case NodeKind::kAddConstraint:
+    {
+        TableSchema schema{name, columns, constraints};
+        std::vector<ColumnSource> sources = Unchanged(columns.size());
+        if (action->Kind() == NodeKind::kAddColumn)
+        {
+            const std::optional<ast::ColumnDef> definition =
+                ast::ColumnDef::Cast(action->ChildOfKind(NodeKind::kColumnDef));
+            if (!definition)
+            {
+                return Status(ErrorCode::kSyntaxError, "ADD COLUMN needs a column definition");
+            }
+            MAPSQL_ASSIGN_OR_RETURN(ColumnSchema column, ReadColumn(*definition));
+            MAPSQL_ASSIGN_OR_RETURN(Value fill, DefaultValue(column));
+            const std::string column_name = column.name;
+            schema.columns.push_back(std::move(column));
+            sources.push_back({std::nullopt, std::move(fill)});
+            for (const SyntaxNode *node : definition->Constraints())
+            {
+                switch (node->Kind())
+                {
+                case NodeKind::kPrimaryKeyConstraint:
+                case NodeKind::kUniqueConstraint:
+                case NodeKind::kCheckConstraint:
+                case NodeKind::kForeignKeyConstraint:
+                {
+                    MAPSQL_ASSIGN_OR_RETURN(ConstraintSchema constraint,
+                                            ReadConstraint(database, schema, node, &column_name));
+                    schema.constraints.push_back(std::move(constraint));
+                    break;
+                }
+                default:
+                    break;
+                }
+            }
+        }
+        else
+        {
+            for (const SyntaxNode *node : action->ChildNodes())
+            {
+                MAPSQL_ASSIGN_OR_RETURN(ConstraintSchema constraint,
+                                        ReadConstraint(database, schema, node, nullptr));
+                schema.constraints.push_back(std::move(constraint));
+            }
+        }
+        // The new schema must hold together (RewriteTable checks it like CREATE TABLE), and the
+        // existing rows must meet the new constraints; if they don't, the table goes back to how
+        // it was.
+        for (const ConstraintSchema &constraint : schema.constraints)
+        {
+            if (constraint.kind == ConstraintKind::kCheck)
+            {
+                MAPSQL_RETURN_IF_ERROR(BindRowExpression(database, name, schema.columns,
+                                                         constraint.check_sql, 0, "CHECK")
+                                           .GetStatus());
+            }
+        }
+        MAPSQL_RETURN_IF_ERROR(database.RewriteTable(name, schema.columns, schema.constraints,
+                                                     std::move(sources), convert));
+        if (Status checked = CheckExistingRows(database, *table); !checked.IsOk())
+        {
+            std::vector<ColumnSource> back = Unchanged(columns.size());
+            static_cast<void>(
+                database.RewriteTable(name, columns, constraints, std::move(back), convert));
+            return checked;
+        }
+        return done;
+    }
+    case NodeKind::kDropColumn:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t column, ColumnOf(*table, action));
+        if (columns.size() == 1)
+        {
+            return Status(ErrorCode::kInvalidArgument,
+                          "the column " + columns[column].name +
+                              " can't be dropped: a table needs at least one column");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const ConstraintSchema *used,
+                                ConstraintUsing(database, *table, column, true));
+        if (used != nullptr)
+        {
+            return Status(ErrorCode::kConstraintViolation,
+                          "the column " + columns[column].name + " can't be dropped: the " +
+                              std::string(ConstraintKindName(used->kind)) + " " + used->name +
+                              " uses it");
+        }
+        std::vector<ColumnSource> sources;
+        std::vector<ColumnSchema> kept;
+        for (std::uint32_t i = 0; i < columns.size(); ++i)
+        {
+            if (i != column)
+            {
+                sources.push_back({i, {}});
+                kept.push_back(columns[i]);
+            }
+        }
+        for (ConstraintSchema &constraint : constraints)
+        {
+            for (std::uint32_t &position : constraint.columns)
+            {
+                position -= position > column ? 1 : 0;
+            }
+            if (constraint.kind == ConstraintKind::kForeignKey && constraint.references == name)
+            {
+                for (std::uint32_t &position : constraint.referenced_columns)
+                {
+                    position -= position > column ? 1 : 0;
+                }
+            }
+        }
+        MAPSQL_RETURN_IF_ERROR(database.RewriteTable(name, std::move(kept), std::move(constraints),
+                                                     std::move(sources), convert));
+        return done;
+    }
+    case NodeKind::kRenameColumn:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t column, ColumnOf(*table, action));
+        const std::vector<const SyntaxNode *> names = action->ChildrenOfKind(NodeKind::kName);
+        if (names.size() < 2)
+        {
+            return Status(ErrorCode::kSyntaxError, "RENAME COLUMN needs a new name");
+        }
+        const std::string new_name = ast::Name(names[1]).Value();
+        if (table->FindColumn(new_name))
+        {
+            return Status(ErrorCode::kAlreadyExists,
+                          "the table " + name + " already has a column " + new_name);
+        }
+        // A CHECK names columns in its SQL text, which the rename would break.
+        for (const ConstraintSchema &constraint : constraints)
+        {
+            if (constraint.kind != ConstraintKind::kCheck)
+            {
+                continue;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::uint32_t> used,
+                                    CheckColumns(database, *table, constraint));
+            if (std::find(used.begin(), used.end(), column) != used.end())
+            {
+                return Status(ErrorCode::kNotSupported, "the column " + columns[column].name +
+                                                            " can't be renamed: the CHECK " +
+                                                            constraint.name + " uses it");
+            }
+        }
+        columns[column].name = new_name;
+        MAPSQL_RETURN_IF_ERROR(database.RewriteTable(name, std::move(columns),
+                                                     std::move(constraints),
+                                                     Unchanged(table->Columns().size()), convert));
+        return done;
+    }
+    case NodeKind::kRenameTable:
+    {
+        const std::optional<ast::Name> new_name =
+            ast::Name::Cast(action->ChildOfKind(NodeKind::kName));
+        if (!new_name)
+        {
+            return Status(ErrorCode::kSyntaxError, "RENAME TO needs a name");
+        }
+        MAPSQL_RETURN_IF_ERROR(database.RenameTable(name, new_name->Value()));
+        return done;
+    }
+    case NodeKind::kAlterColumn:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t column, ColumnOf(*table, action));
+        const std::string words = WordsOf(action);
+        ColumnSchema &changed = columns[column];
+        if (words.ends_with("SET NOT NULL"))
+        {
+            changed.not_null = true;
+        }
+        else if (words.ends_with("DROP NOT NULL"))
+        {
+            for (const ConstraintSchema &constraint : constraints)
+            {
+                if (constraint.kind == ConstraintKind::kPrimaryKey &&
+                    std::find(constraint.columns.begin(), constraint.columns.end(), column) !=
+                        constraint.columns.end())
+                {
+                    return Status(ErrorCode::kConstraintViolation,
+                                  "the column " + changed.name +
+                                      " is part of the PRIMARY KEY, so it stays NOT NULL");
+                }
+            }
+            changed.not_null = false;
+        }
+        else if (words.ends_with("DROP DEFAULT"))
+        {
+            changed.default_sql.reset();
+        }
+        else if (words.ends_with("SET DEFAULT"))
+        {
+            const std::vector<const SyntaxNode *> parts = action->ChildNodes();
+            const auto expression = std::ranges::find_if(parts, [](const SyntaxNode *node)
+                                                         { return isa<ast::Expr>(node); });
+            if (expression == parts.end())
+            {
+                return Status(ErrorCode::kSyntaxError, "SET DEFAULT needs a value");
+            }
+            changed.default_sql = Trim((*expression)->Text());
+            MAPSQL_RETURN_IF_ERROR(DefaultValue(changed).GetStatus());
+        }
+        else if (const std::optional<ast::TypeName> type =
+                     ast::TypeName::Cast(action->ChildOfKind(NodeKind::kTypeName)))
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ConstraintSchema *used,
+                                    ConstraintUsing(database, *table, column, false));
+            if (used != nullptr || !database.ReferencingTables(*table).empty())
+            {
+                for (const Table *other : database.ReferencingTables(*table))
+                {
+                    for (const ConstraintSchema &constraint : other->Constraints())
+                    {
+                        if (constraint.references == name &&
+                            std::find(constraint.referenced_columns.begin(),
+                                      constraint.referenced_columns.end(),
+                                      column) != constraint.referenced_columns.end())
+                        {
+                            used = &constraint;
+                        }
+                    }
+                }
+            }
+            if (used != nullptr)
+            {
+                return Status(ErrorCode::kNotSupported,
+                              "the type of " + changed.name + " can't change: the " +
+                                  std::string(ConstraintKindName(used->kind)) + " " + used->name +
+                                  " uses it");
+            }
+            const std::optional<ast::Name> base = type->BaseName();
+            if (!base)
+            {
+                return Status(ErrorCode::kSyntaxError, "TYPE needs a type");
+            }
+            const std::string written =
+                base->IsQuoted() ? base->Value() : std::string(base->Syntax()->Text());
+            MAPSQL_ASSIGN_OR_RETURN(const LogicalType new_type,
+                                    LogicalType::FromSql(written, type->Arguments()));
+            if (!CanCast(changed.type, new_type))
+            {
+                return Status(ErrorCode::kTypeError,
+                              "the column " + changed.name + " can't change from " +
+                                  changed.type.ToString() + " to " + new_type.ToString());
+            }
+            changed.type = new_type;
+        }
+        else
+        {
+            return Status(ErrorCode::kSyntaxError, "ALTER COLUMN needs an action");
+        }
+        MAPSQL_RETURN_IF_ERROR(database.RewriteTable(name, std::move(columns),
+                                                     std::move(constraints),
+                                                     Unchanged(table->Columns().size()), convert));
+        return done;
+    }
+    default:
+        return Status(ErrorCode::kSyntaxError, "ALTER TABLE needs an action");
+    }
+}
+
+Result<StatementResult> CreateView(Database &database, const SyntaxNode *statement)
+{
     MAPSQL_ASSIGN_OR_RETURN(
-        Layout layout,
-        ResolveLayout(set_layout->LayoutText(), set_layout->BuiltIn(), table->ColumnNames()));
-    MAPSQL_RETURN_IF_ERROR(database.ChangeLayout(name, std::move(layout)));
-    return StatementResult{{}, {}, {}, std::nullopt, "ALTER TABLE"};
+        const std::string name,
+        TableName(ast::NameChain::Cast(statement->ChildOfKind(NodeKind::kNameChain))));
+    const std::optional<ast::Query> query =
+        ast::Query::Cast(statement->ChildOfKind(NodeKind::kQuery));
+    if (!query)
+    {
+        return Status(ErrorCode::kSyntaxError, "CREATE VIEW needs a query");
+    }
+    const bool replace = statement->ChildOfKind(NodeKind::kOrReplace) != nullptr;
+    const bool if_not_exists = statement->ChildOfKind(NodeKind::kIfNotExists) != nullptr;
+    if (database.FindView(name) != nullptr && !replace)
+    {
+        if (if_not_exists)
+        {
+            return StatementResult{
+                {}, {}, {}, std::nullopt, "the view " + name + " already exists; nothing to do"};
+        }
+        return Status(ErrorCode::kAlreadyExists, "the view " + name + " already exists");
+    }
+    // Binding the query checks it and gives its columns.
+    Binder binder(database);
+    MAPSQL_ASSIGN_OR_RETURN(const BoundQuery bound, binder.BindQuery(*query));
+    ViewSchema view{name, ColumnListOf(statement), Trim(query->Text())};
+    if (!view.columns.empty() && view.columns.size() != bound.names.size())
+    {
+        return Status(ErrorCode::kTypeError,
+                      "the view " + name + " names " + std::to_string(view.columns.size()) +
+                          " columns, but its query returns " + std::to_string(bound.names.size()));
+    }
+    std::set<std::string> names;
+    for (const std::string &column : view.columns.empty() ? bound.names : view.columns)
+    {
+        if (!names.insert(column).second)
+        {
+            return Status(ErrorCode::kAlreadyExists,
+                          "the view " + name + " would have two columns named " + column +
+                              "; name them with a column list or aliases");
+        }
+    }
+    if (database.FindView(name) != nullptr)
+    {
+        MAPSQL_RETURN_IF_ERROR(database.DropView(name));
+    }
+    MAPSQL_RETURN_IF_ERROR(database.CreateView(std::move(view)));
+    return StatementResult{{}, {}, {}, std::nullopt, "CREATE VIEW"};
+}
+
+Result<StatementResult> DropView(Database &database, const SyntaxNode *statement)
+{
+    const bool if_exists = statement->ChildOfKind(NodeKind::kIfExists) != nullptr;
+    std::vector<std::string> names;
+    for (const SyntaxNode *chain : statement->ChildrenOfKind(NodeKind::kNameChain))
+    {
+        MAPSQL_ASSIGN_OR_RETURN(std::string name, TableName(ast::NameChain::Cast(chain)));
+        if (database.FindView(name) == nullptr)
+        {
+            if (if_exists)
+            {
+                continue;
+            }
+            return Status(ErrorCode::kNotFound, database.FindTable(name) != nullptr
+                                                    ? name + " is a table; use DROP TABLE"
+                                                    : "there is no view " + name);
+        }
+        names.push_back(std::move(name));
+    }
+    for (const std::string &name : std::set<std::string>(names.begin(), names.end()))
+    {
+        MAPSQL_RETURN_IF_ERROR(database.DropView(name));
+    }
+    return StatementResult{{}, {}, {}, std::nullopt, "DROP VIEW"};
 }
 
 Result<StatementResult> Show(Database &database, const ast::ShowStmt &statement)
@@ -699,6 +1171,10 @@ Result<StatementResult> Session::Execute(const SyntaxNode *statement)
             return Truncate(database_, ast::TruncateStmt(statement));
         case NodeKind::kExplainStmt:
             return Explain(database_, ast::ExplainStmt(statement));
+        case NodeKind::kCreateViewStmt:
+            return CreateView(database_, statement);
+        case NodeKind::kDropViewStmt:
+            return DropView(database_, statement);
         default:
             return NotSupported(statement);
         }

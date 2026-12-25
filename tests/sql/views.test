@@ -1,0 +1,77 @@
+# Views: named queries, bound whenever a query uses them.
+
+statement ok
+CREATE TABLE sales (region TEXT, amount INTEGER)
+
+statement ok
+INSERT INTO sales VALUES ('north', 10), ('north', 5), ('south', 7)
+
+statement ok
+CREATE VIEW totals AS SELECT region, sum(amount) AS total FROM sales GROUP BY region
+
+query TI rowsort
+SELECT * FROM totals
+----
+north	15
+south	7
+
+# A view sees the table as it is when the query runs.
+statement ok
+INSERT INTO sales VALUES ('east', 1)
+
+query TI rowsort
+SELECT region, total FROM totals WHERE total < 10
+----
+east	1
+south	7
+
+# A view can have its own column names, join, and be used by other views.
+statement ok
+CREATE VIEW big (place, money) AS SELECT region, total FROM totals WHERE total > 5
+
+query TI rowsort
+SELECT b.place, b.money FROM big b JOIN totals t ON t.region = b.place
+----
+north	15
+south	7
+
+statement ok
+CREATE OR REPLACE VIEW big AS SELECT region FROM totals WHERE total > 10
+
+query T
+SELECT * FROM big
+----
+north
+
+statement ok
+CREATE VIEW IF NOT EXISTS big AS SELECT 1
+
+statement error the view big already exists
+CREATE VIEW big AS SELECT 1
+
+statement error a table named sales already exists
+CREATE VIEW sales AS SELECT 1
+
+statement error the view twice would have two columns named x; name them with a column list or aliases
+CREATE VIEW twice AS SELECT 1 AS x, 2 AS x
+
+statement error the view short names 1 columns, but its query returns 2
+CREATE VIEW short (a) AS SELECT 1, 2
+
+statement error big is a view; INSERT, UPDATE and DELETE change tables only
+INSERT INTO big VALUES ('west')
+
+statement error big is a view; use DROP VIEW
+DROP TABLE big
+
+statement error sales is a table; use DROP TABLE
+DROP VIEW sales
+
+statement ok
+DROP VIEW big, totals
+
+statement error there is no table totals
+SELECT * FROM totals
+
+statement ok
+DROP VIEW IF EXISTS totals

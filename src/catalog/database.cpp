@@ -17,6 +17,80 @@ constexpr std::size_t kTablesSlot = 0;
 constexpr std::size_t kColumnsSlot = 1;
 constexpr std::size_t kConstraintsSlot = 2;
 constexpr std::size_t kConstraintFields = 9;
+constexpr std::size_t kViewsSlot = 3;
+constexpr char kNameSeparator = '\x1F';
+
+std::vector<LogicalType> ViewsTypes()
+{
+    return {LogicalType::Text(), LogicalType::Text(), LogicalType::Text()};
+}
+
+std::vector<Value> ViewRow(const ViewSchema &view)
+{
+    std::string columns;
+    for (std::size_t i = 0; i < view.columns.size(); ++i)
+    {
+        columns += (i > 0 ? std::string(1, kNameSeparator) : std::string()) + view.columns[i];
+    }
+    return {Value::Text(view.name), Value::Text(columns), Value::Text(view.sql)};
+}
+
+// The layout of a table whose columns change as `sources` says: the same kind, the encodings of
+// the columns kept, and for a hybrid layout the old groups (without dropped columns) plus one
+// group for the new columns.
+Result<Layout> AdjustLayout(const Layout &old, const std::vector<ColumnSource> &sources)
+{
+    const std::size_t count = sources.size();
+    Layout layout;
+    if (old.kind == LayoutKind::kHybrid)
+    {
+        layout.kind = LayoutKind::kHybrid;
+        for (const ColumnGroup &group : old.groups)
+        {
+            ColumnGroup adjusted{{}, group.format};
+            for (const std::uint32_t column : group.columns)
+            {
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    if (sources[i].from == column)
+                    {
+                        adjusted.columns.push_back(static_cast<std::uint32_t>(i));
+                    }
+                }
+            }
+            if (!adjusted.columns.empty())
+            {
+                layout.groups.push_back(std::move(adjusted));
+            }
+        }
+        ColumnGroup added{{}, GroupFormat::kRow};
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!sources[i].from)
+            {
+                added.columns.push_back(static_cast<std::uint32_t>(i));
+            }
+        }
+        if (!added.columns.empty())
+        {
+            layout.groups.push_back(std::move(added));
+        }
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(layout, BuiltInLayout(LayoutKindName(old.kind), count));
+    }
+    layout.row_group_size = old.row_group_size;
+    layout.encodings.assign(count, Encoding::kPlain);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (sources[i].from)
+        {
+            layout.encodings[i] = old.encodings[*sources[i].from];
+        }
+    }
+    return layout;
+}
 
 std::vector<LogicalType> ConstraintsTypes()
 {
@@ -373,6 +447,8 @@ Status Database::Bootstrap()
     pager_->SetRoot(kTablesSlot, tables_->Root());
     pager_->SetRoot(kColumnsSlot, columns_->Root());
     pager_->SetRoot(kConstraintsSlot, constraints_->Root());
+    MAPSQL_ASSIGN_OR_RETURN(views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3)));
+    pager_->SetRoot(kViewsSlot, views_->Root());
     return pager_->Flush();
 }
 
@@ -437,6 +513,39 @@ Status Database::Load()
     {
         std::map<std::int64_t, std::pair<ColumnSchema, RowId>> by_position;
     };
+    if (const PageId views_root = pager_->Root(kViewsSlot); views_root.IsValid())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(views_,
+                                TableStore::Open(*pager_, views_root, ViewsTypes(), RowLayout(3)));
+        MAPSQL_RETURN_IF_ERROR(views_->Scan(
+            AllColumns(3),
+            [&](RowId row, std::span<const Value> values) -> Status
+            {
+                if (values[0].IsNull() || values[1].IsNull() || values[2].IsNull())
+                {
+                    return Damaged("the catalog has a view with missing fields");
+                }
+                ViewSchema view;
+                view.name = std::string(values[0].GetBytes());
+                view.sql = std::string(values[2].GetBytes());
+                const std::string_view columns = values[1].GetBytes();
+                for (std::size_t start = 0; start < columns.size();)
+                {
+                    const std::size_t end =
+                        std::min(columns.find(kNameSeparator, start), columns.size());
+                    view.columns.emplace_back(columns.substr(start, end - start));
+                    start = end + 1;
+                }
+                std::string name = view.name;
+                views_by_name_.emplace(std::move(name), StoredView{std::move(view), row});
+                return Status::Ok();
+            }));
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3)));
+        pager_->SetRoot(kViewsSlot, views_->Root());
+    }
     std::map<std::uint64_t, Columns> columns_of;
     MAPSQL_RETURN_IF_ERROR(columns_->Scan(
         AllColumns(6),
@@ -719,9 +828,12 @@ Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
         return Status(ErrorCode::kInvalidArgument,
                       "table names starting with mapsql_ are reserved for the catalog");
     }
-    if (by_name_.contains(schema.name))
+    if (by_name_.contains(schema.name) || views_by_name_.contains(schema.name))
     {
-        return Status(ErrorCode::kAlreadyExists, "the table " + schema.name + " already exists");
+        return Status(
+            ErrorCode::kAlreadyExists,
+            std::string(views_by_name_.contains(schema.name) ? "a view named " : "the table ") +
+                schema.name + " already exists");
     }
     if (schema.columns.empty() || schema.columns.size() > kMaxColumns)
     {
@@ -847,6 +959,230 @@ Result<std::string> Database::LayoutJson(std::string_view name, bool pretty) con
         return Status(ErrorCode::kNotFound, "there is no table " + std::string(name));
     }
     return LayoutToJsonText(table->GetLayout(), table->ColumnNames(), pretty);
+}
+
+Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> columns,
+                              std::vector<ConstraintSchema> constraints,
+                              std::vector<ColumnSource> sources, const Converter &convert)
+{
+    Table *table = FindTable(name);
+    if (table == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no table " + std::string(name));
+    }
+    if (columns.empty() || columns.size() > kMaxColumns || sources.size() != columns.size())
+    {
+        return Status(ErrorCode::kInvalidArgument, "a table has from 1 to 1000 columns");
+    }
+    std::set<std::string_view> names;
+    for (const ColumnSchema &column : columns)
+    {
+        if (!names.insert(column.name).second)
+        {
+            return Status(ErrorCode::kAlreadyExists,
+                          "the column " + column.name + " appears twice in table " + table->name_);
+        }
+    }
+    MAPSQL_RETURN_IF_ERROR(CheckConstraints(TableSchema{table->name_, columns, constraints}));
+    for (const ConstraintSchema &constraint : constraints)
+    {
+        if (constraint.kind == ConstraintKind::kPrimaryKey)
+        {
+            for (const std::uint32_t column : constraint.columns)
+            {
+                columns[column].not_null = true;
+            }
+        }
+    }
+    // Where each old column goes, for the foreign keys that refer to this table.
+    std::map<std::uint32_t, std::uint32_t> moved;
+    for (std::size_t i = 0; i < sources.size(); ++i)
+    {
+        if (sources[i].from)
+        {
+            moved[*sources[i].from] = static_cast<std::uint32_t>(i);
+        }
+    }
+    std::vector<Table *> referencing = ReferencingTables(*table);
+    for (const Table *other : referencing)
+    {
+        for (const ConstraintSchema &constraint : other->constraints_)
+        {
+            if (constraint.kind != ConstraintKind::kForeignKey ||
+                constraint.references != table->name_ || other == table)
+            {
+                continue;
+            }
+            for (const std::uint32_t column : constraint.referenced_columns)
+            {
+                if (!moved.contains(column))
+                {
+                    return Status(ErrorCode::kConstraintViolation,
+                                  "the FOREIGN KEY " + constraint.name + " of " + other->name_ +
+                                      " refers to the column " + table->columns_[column].name);
+                }
+            }
+        }
+    }
+    MAPSQL_ASSIGN_OR_RETURN(Layout layout, AdjustLayout(table->GetLayout(), sources));
+    std::vector<LogicalType> types;
+    for (const ColumnSchema &column : columns)
+    {
+        types.push_back(column.type);
+    }
+    MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<TableStore> rewritten,
+                            TableStore::Create(*pager_, types, std::move(layout)));
+    // Copy the rows, checking each against the new columns.
+    std::unique_ptr<Table> check(new Table());
+    check->name_ = table->name_;
+    check->columns_ = columns;
+    const Status copied = table->Scan(
+        [&](RowId, std::span<const Value> old_row) -> Status
+        {
+            std::vector<Value> row;
+            for (std::size_t i = 0; i < sources.size(); ++i)
+            {
+                if (!sources[i].from)
+                {
+                    row.push_back(sources[i].fill);
+                    continue;
+                }
+                const Value &value = old_row[*sources[i].from];
+                if (value.IsNull() || value.Type() == columns[i].type)
+                {
+                    row.push_back(value.IsNull() ? Value::Null(columns[i].type) : value);
+                    continue;
+                }
+                MAPSQL_ASSIGN_OR_RETURN(Value converted, convert(value, columns[i].type));
+                row.push_back(std::move(converted));
+            }
+            MAPSQL_RETURN_IF_ERROR(check->CheckRow(row));
+            return rewritten->Append(row).GetStatus();
+        });
+    if (!copied.IsOk())
+    {
+        static_cast<void>(rewritten->Drop());
+        return copied;
+    }
+    MAPSQL_RETURN_IF_ERROR(RemoveFromCatalog(*table));
+    std::unique_ptr<TableStore> old = std::exchange(table->store_, std::move(rewritten));
+    table->columns_ = std::move(columns);
+    table->constraints_ = std::move(constraints);
+    MAPSQL_RETURN_IF_ERROR(AddToCatalog(*table));
+    for (Table *other : referencing)
+    {
+        if (other == table)
+        {
+            continue;
+        }
+        for (ConstraintSchema &constraint : other->constraints_)
+        {
+            if (constraint.kind == ConstraintKind::kForeignKey &&
+                constraint.references == table->name_)
+            {
+                for (std::uint32_t &column : constraint.referenced_columns)
+                {
+                    column = moved.at(column);
+                }
+            }
+        }
+        MAPSQL_RETURN_IF_ERROR(RemoveFromCatalog(*other));
+        MAPSQL_RETURN_IF_ERROR(AddToCatalog(*other));
+    }
+    return old->Drop();
+}
+
+Status Database::RenameTable(std::string_view name, std::string new_name)
+{
+    const auto it = by_name_.find(name);
+    if (it == by_name_.end())
+    {
+        return Status(ErrorCode::kNotFound, "there is no table " + std::string(name));
+    }
+    if (new_name.starts_with(kSystemPrefix))
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "table names starting with mapsql_ are reserved for the catalog");
+    }
+    if (by_name_.contains(new_name) || views_by_name_.contains(new_name))
+    {
+        return Status(ErrorCode::kAlreadyExists, "the name " + new_name + " is taken");
+    }
+    std::unique_ptr<Table> table = std::move(it->second);
+    by_name_.erase(it);
+    const std::string old_name = table->name_;
+    std::vector<Table *> referencing = ReferencingTables(*table);
+    MAPSQL_RETURN_IF_ERROR(RemoveFromCatalog(*table));
+    table->name_ = new_name;
+    for (ConstraintSchema &constraint : table->constraints_)
+    {
+        if (constraint.kind == ConstraintKind::kForeignKey && constraint.references == old_name)
+        {
+            constraint.references = new_name; // it refers to itself
+        }
+    }
+    MAPSQL_RETURN_IF_ERROR(AddToCatalog(*table));
+    by_name_.emplace(new_name, std::move(table));
+    for (Table *other : referencing)
+    {
+        for (ConstraintSchema &constraint : other->constraints_)
+        {
+            if (constraint.kind == ConstraintKind::kForeignKey && constraint.references == old_name)
+            {
+                constraint.references = new_name;
+            }
+        }
+        MAPSQL_RETURN_IF_ERROR(RemoveFromCatalog(*other));
+        MAPSQL_RETURN_IF_ERROR(AddToCatalog(*other));
+    }
+    return Status::Ok();
+}
+
+Status Database::CreateView(ViewSchema view)
+{
+    if (view.name.starts_with(kSystemPrefix))
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "names starting with mapsql_ are reserved for the catalog");
+    }
+    if (by_name_.contains(view.name) || views_by_name_.contains(view.name))
+    {
+        return Status(ErrorCode::kAlreadyExists,
+                      std::string(by_name_.contains(view.name) ? "a table named " : "the view ") +
+                          view.name + " already exists");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row, views_->Append(ViewRow(view)));
+    std::string name = view.name;
+    views_by_name_.emplace(std::move(name), StoredView{std::move(view), row});
+    return Status::Ok();
+}
+
+Status Database::DropView(std::string_view name)
+{
+    const auto it = views_by_name_.find(name);
+    if (it == views_by_name_.end())
+    {
+        return Status(ErrorCode::kNotFound, "there is no view " + std::string(name));
+    }
+    MAPSQL_RETURN_IF_ERROR(views_->Delete(it->second.row));
+    views_by_name_.erase(it);
+    return Status::Ok();
+}
+
+const ViewSchema *Database::FindView(std::string_view name) const
+{
+    const auto it = views_by_name_.find(name);
+    return it == views_by_name_.end() ? nullptr : &it->second.schema;
+}
+
+std::vector<const ViewSchema *> Database::Views() const
+{
+    std::vector<const ViewSchema *> views;
+    for (const auto &[name, view] : views_by_name_)
+    {
+        views.push_back(&view.schema);
+    }
+    return views;
 }
 
 Status Database::Flush()

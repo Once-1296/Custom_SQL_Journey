@@ -78,6 +78,24 @@ struct TableSchema
     std::vector<ConstraintSchema> constraints = {};
 };
 
+// A view: a named query, stored as its SQL and bound whenever a query uses it.
+struct ViewSchema
+{
+    std::string name;
+    std::vector<std::string> columns; // the names the CREATE VIEW gave, or none
+    std::string sql;                  // the query
+
+    bool operator==(const ViewSchema &) const = default;
+};
+
+// Where a column of a rewritten table (ALTER TABLE) gets its values: an old column (converted to
+// the new type if it changed), or `fill` for every row.
+struct ColumnSource
+{
+    std::optional<std::uint32_t> from;
+    Value fill = {};
+};
+
 inline constexpr std::size_t kMaxColumns = 1000;
 // Table names starting with this are reserved for the catalog's own tables.
 inline constexpr std::string_view kSystemPrefix = "mapsql_";
@@ -144,8 +162,9 @@ struct DatabaseOptions
 //                   not_null BOOLEAN, default_sql TEXT)
 //   mapsql_constraints (table_id BIGINT, kind TEXT, name TEXT, columns TEXT, check_sql TEXT,
 //                       references TEXT, referenced_columns TEXT, on_delete TEXT, on_update TEXT)
-// (column lists as positions: "0,2"). A file from before constraints gets the third table when
-// it is opened.
+//   mapsql_views (name TEXT, columns TEXT, sql TEXT)
+// (column lists as positions: "0,2"; a view's column names separated by U+001F). A file from
+// before constraints or views gets those tables when it is opened.
 // `layout` holds the normalized layout JSON, so the file describes itself completely.
 //
 // Changes reach the file at Flush() (and when the buffer pool evicts pages). Without the
@@ -179,6 +198,25 @@ public:
     Status DropTable(std::string_view name);
     // The tables with a foreign key that refers to `table` (which may include itself).
     std::vector<Table *> ReferencingTables(const Table &table) const;
+
+    // ALTER TABLE: gives a table new columns and constraints, copying its rows as `sources`
+    // says (one per new column), converting values whose column's type changed and checking
+    // each row (NOT NULL, types). The layout keeps its kind; for a hybrid layout, new columns
+    // get a group of their own. Other tables' foreign keys to the table follow its columns,
+    // which must not include a dropped one. Constraints are not checked against the rows.
+    // `convert` turns a value into a column's new type (the engine passes CAST).
+    using Converter = std::function<Result<Value>(const Value &, const LogicalType &)>;
+    Status RewriteTable(std::string_view name, std::vector<ColumnSchema> columns,
+                        std::vector<ConstraintSchema> constraints,
+                        std::vector<ColumnSource> sources, const Converter &convert);
+    // ALTER TABLE ... RENAME TO; foreign keys that refer to the table follow it.
+    Status RenameTable(std::string_view name, std::string new_name);
+
+    // kAlreadyExists if a table or view has the name.
+    Status CreateView(ViewSchema view);
+    Status DropView(std::string_view name);
+    const ViewSchema *FindView(std::string_view name) const;
+    std::vector<const ViewSchema *> Views() const;
     // The table, or nullptr.
     Table *FindTable(std::string_view name) const;
     // Every user table, by name.
@@ -207,6 +245,13 @@ private:
     std::unique_ptr<TableStore> tables_;      // mapsql_tables
     std::unique_ptr<TableStore> columns_;     // mapsql_columns
     std::unique_ptr<TableStore> constraints_; // mapsql_constraints
+    std::unique_ptr<TableStore> views_;       // mapsql_views
+    struct StoredView
+    {
+        ViewSchema schema;
+        RowId row;
+    };
+    std::map<std::string, StoredView, std::less<>> views_by_name_;
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;
     std::uint64_t next_id_ = 1;
 };
