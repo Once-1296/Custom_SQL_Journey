@@ -59,7 +59,7 @@ ALTER TABLE orders SET LAYOUT 'v2.json';   -- rewrites the table's data
 }
 ```
 
-[Layout maps](docs/reference/layouts.md) defines the format, and [`docs/layout.schema.json`](docs/layout.schema.json) lets editors validate and complete layout files. Indexes in layout maps arrive with Part 8. Stretch options: clustered (index-organized) tables, partial and expression indexes, and RLE and bit-packed encodings.
+[Layout maps](docs/reference/layouts.md) defines the format, and [`docs/layout.schema.json`](docs/layout.schema.json) lets editors validate and complete layout files, indexes included (Part 8). Stretch options: clustered (index-organized) tables, partial and expression indexes, and RLE and bit-packed encodings.
 
 ## Architecture
 
@@ -247,5 +247,19 @@ The order after Part 4 can change.
   - Done-when criterion met on Linux and macOS: the shop example (`examples/`) prints the same
     output in all six languages, embedded and against a server. On Windows, C, C++ and Python
     so far.
-- **Next:** the reviews of Parts 4 to 7 and the security list in [HANDOFF.md](HANDOFF.md)
-  (section 11), then Part 8 (indexes).
+- **Security fixes** (on `v2/part_7`, 2026-12-25): the review's twelve issues, eleven fixed and
+  one by design; the wire protocol is now encrypted (Noise NX with X25519 and ChaCha20-Poly1305,
+  written in MapSQL), connections never block the server, logins are limited and slowed per
+  address, only superusers manage users, and database files are private. See
+  [HANDOFF.md](HANDOFF.md) section 11.
+- **Part 8: in review** (branch `v2/part_8`, local).
+  - B+tree, hash (linear hashing) and zone-map indexes in the pager's pages; order-preserving
+    key encoding; `CREATE [UNIQUE] INDEX … USING btree | hash | zonemap`, `DROP INDEX`,
+    `SHOW INDEXES`, and indexes in layout maps (`SHOW LAYOUT` round-trips them).
+  - `PRIMARY KEY` and `UNIQUE` have their own indexes, and constraints are checked through
+    indexes instead of reading whole tables. The optimizer picks an index for equalities, ranges
+    and `IN` on its leading columns; zone maps let scans skip row groups.
+  - Done-when criterion met: results match with and without indexes (80,000 differential
+    queries compared with SQLite both ways, and 60,000 targeted queries), and the B+tree and
+    hash index model tests pass (B+tree: eight seeds of about 500,000 operations per page size).
+- **Next:** Part 9 (transactions), then the review of Parts 4 to 9 and the push.

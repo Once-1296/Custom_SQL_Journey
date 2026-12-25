@@ -1,30 +1,34 @@
-# Handoff: MapSQL v2, Parts 4 to 7 built and in review
+# Handoff: MapSQL v2, Parts 4 to 8 built and in review; Part 9 next
 
 This guide is for an agent resuming work with no memory of earlier sessions: **Parts 4 (the query
-engine), 5 (scripting), 6 (C API, wire protocol, server) and 7 (language bindings) are built and
-wait for the user's review**, and Part 8 (indexes) comes next. Section 11 lists the security
-issues found so far, for the user to decide on. It ends with notes for Parts 8–11. Read it in full before touching code: it covers who you work with
-and how, what exists, how it fits together, how to build and test it, the engine's design so far,
-exactly where Part 4 stopped, and what comes next.
+engine), 5 (scripting), 6 (C API, wire protocol, server), 7 (language bindings) and 8 (indexes)
+are built and wait for the user's review**, the security list (section 11) is fixed, and **Part 9
+(ACID transactions) comes next**. Read it in full before touching code: it covers who you work
+with and how, what exists, how it fits together, how to build and test it, the design so far, and
+what comes next (section 10 has the notes for Part 9).
 
-Written 2026-12-24 and updated 2026-12-25, after Part 7 was built (branch `v2/part_7`) and the
-security list (section 11) was fixed on that branch, at the user's request. The user then asked
-for Parts 8 and 9 **before the next push and review**: nothing is pushed until Part 9 is done.
+Written 2026-12-24 and updated 2026-12-25: after Part 7 (branch `v2/part_7`), after the security
+list was fixed on that branch, and after Part 8 (branch `v2/part_8`), where the user said to stop
+for the day. The user's plan: Parts 8 and 9 **before the next push and review**, so nothing has
+been pushed since `v2/part_7`'s Part 7 commits; push only after Part 9, and ask first.
 
 ---
 
 ## 0. First steps
 
-1. `git switch v2/part_7` and read this whole file. `v2/part_4` to `v2/part_7` are on GitHub;
-   4, 5 and 6 are green in CI on all five platforms (section 3 has 7's state). Ask before pushing
-   any new branch (section 1).
+1. `git switch v2/part_8` and read this whole file. `v2/part_8` (from `v2/part_7`) and the six
+   security commits on `v2/part_7` are **local only**; `v2/part_4` to `v2/part_7` (before the
+   security commits) are on GitHub. Don't push until Part 9 is done, and ask then (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (874 tests on `v2/part_7`; the first configure downloads GoogleTest and SQLite). The bindings build when
+   (about 910 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
-   `tools/verify.sh` before every commit.
-3. **Parts 4 to 7 are built** (sections 7, 7.4, 7.5 and 7.6). They need the user's review
-   (section 9), and the security list (section 11) needs their decisions.
-4. Then Part 8 (indexes) on `v2/part_8`; section 10 has notes for Parts 8 and 9.
+   `tools/verify.sh` before every commit (about ten minutes now).
+3. **Start Part 9 on `v2/part_9`** (from `v2/part_8`): section 10 has the notes. Spec first, as
+   every part has: transactions are in the statements chapter's grammar already; the WAL's file
+   format goes in `docs/internals/storage.md`; decisions you make go in "Decisions pending review".
+4. After Part 9: update this file, ROADMAP.md and the tracker page (section 12), then ask the user
+   to push `v2/part_7` (its security commits), `v2/part_8` and `v2/part_9`, and to hold the review
+   stop for Parts 4 to 9 (section 9).
 
 ## 1. The project and the people
 
@@ -45,9 +49,9 @@ large-scale randomized testing.
   understand trade-offs, so explain *why*, not only *what*. Use **they/them**.
 - **Never edit `documentation/`.** It is the user's LaTeX book, carried over from v1; they write
   its chapters themselves.
-- **Pushing**: `v2/part_1`, `v2/part_2` and `v2/part_3` are on GitHub (`origin`); pushing CI fixes
-  to them is fine. Ask before pushing a new branch such as `v2/part_4`, and never open pull
-  requests or change `main` unless asked. (On 2026-12-24 the user approved one change to `main`: a
+- **Pushing**: `v2/part_1` to `v2/part_7` are on GitHub (`origin`); pushing CI fixes to them was
+  fine, but the user now wants **no push until Part 9 is done**, and then asked first. Never open
+  pull requests or change `main` unless asked. (On 2026-12-24 the user approved one change to `main`: a
   stub `.github/workflows/ci.yml`, see section 3.) Each part branches from the previous one.
 - The user's email is for identifying them only (e.g. git authorship). Never put it in requests to
   outside services.
@@ -55,10 +59,10 @@ large-scale randomized testing.
 
   ```
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-  Claude-Session: https://claude.ai/code/session_01SSagNZzjNU7jgFUVqGxS2j
   ```
 
-  (If a newer system reminder gives different attribution lines, follow the reminder.)
+  (If a newer system reminder gives different attribution lines, follow the reminder. The
+  commits of 2026-12-25 from the security fixes on carry only the line above.)
 
 ### How the work is split
 
@@ -124,13 +128,16 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 4. Query engine | `v2/part_4` (from `v2/part_3`) | **Built, in review**; done-when met; CI green on all five platforms |
 | 5. Scripting runtime | `v2/part_5` (from `v2/part_4`) | **Built, in review**; done-when met; CI green on all five platforms |
 | 6. C API, wire protocol, server | `v2/part_6` (from `v2/part_5`) | **Built, in review**; done-when met; CI green on all five platforms |
-| 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Built, in review**; done-when met on Linux and macOS (Windows builds C, C++ and Python only) |
-| 8–11 | | See `ROADMAP.md` and section 10 |
+| 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Built, in review**; done-when met on Linux and macOS (Windows builds C, C++ and Python only). Plus six local security commits (section 11) |
+| 8. Indexes | `v2/part_8` (from `v2/part_7`), local | **Built, in review**; done-when met (section 7.7) |
+| 9–11 | | See `ROADMAP.md` and section 10 |
 
-**874 tests** pass on `v2/part_7` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
-Clang) and Release. The six security commits (`fcd5df8a`..`a4732843`) are local only: the
-protocol is now version 2 (encrypted), so the C suite, the bindings and the examples all run
-through the encryption.
+**About 910 tests** pass on `v2/part_8` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC
+and Clang) and Release. The six security commits on `v2/part_7` (`fcd5df8a`..`a4732843`) are
+local: the protocol is now version 2 (encrypted), so the C suite, the bindings and the examples
+all run through the encryption. CI hasn't seen any of it yet: the first push will run it on all
+five platforms, and Windows socket and file code (non-blocking sockets, `0600` files) has only
+been compiled there before.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
 branch: GitHub created no Actions check suite at all for pushes to the v2 branches. With the
@@ -168,6 +175,13 @@ src/
             float_text.h (ParseFloatText: strtod without the locale's decimal point)
             checked_math.h (CheckedAdd/Subtract/Multiply/Negate on int64)
             sql_text.h (QuoteSqlString, TextForMessage)   uint128.h (portable UInt128)
+            crypto.h (SHA-256, HMAC, PBKDF2, randomness)   scram.h (SCRAM-SHA-256, channel binding)
+            x25519.h   chacha20_poly1305.h   (the encryption's primitives, RFC-checked)
+  net/      socket.h (non-blocking)   protocol.h (frames, TakeFrame)   byte_queue.h
+            noise.h (Noise NX handshake)   secure_channel.h (records; the client's SecureStream)
+  server/   server.h (the poll loop)   server_connection.h (one connection, no socket; limits)
+  index/    key.h (order-preserving keys)   btree.h   hash_index.h (linear hashing)
+            table_index.h (TableIndex: BTreeIndex, HashTableIndex, ZoneMapIndex)
   parser/   token_kinds.def, token.h, lexer.h      lossless lexer with trivia tokens
             node_kinds.def, syntax_tree.h           red-green tree, GreenBuilder, DumpTree
             parser.h                                ParseScript, ParseExpression (Pratt + RD)
@@ -418,10 +432,17 @@ Verification takes about five minutes.
 - **The interner is still unused**: the binder compares names as `std::string`s; at this size it
   doesn't matter. Use `common/interner.h` when name lookups show up in a profile (or for Part 5's
   variable scopes).
-- **Constraint checks read whole tables** per statement (see 7.2); ALTER TABLE rewrites the table
-  for every column change.
-- **Row IDs change** on update, `ChangeLayout` and ALTER TABLE. Indexes (Part 8) must account for
-  this.
+- **Constraint checks** go through indexes since Part 8, except one case: deleting or re-keying a
+  parent row reads the whole referencing table unless it has an index on the foreign key's
+  columns (a decision pending review). ALTER TABLE still rewrites the table, and rebuilds every
+  index, for every column change.
+- **Row IDs change** on update, `ChangeLayout` and ALTER TABLE; `Table` keeps indexes in step, and
+  rewrites rebuild them.
+- **Indexes, not yet** (Part 8 follow-ups, none needed for its done-when): lookups with values from
+  an outer query's row (correlated subqueries still scan), index nested-loop joins, `ORDER BY`
+  read from a B+tree, statistics and cost-based choice (the rules are in `planner/optimizer.h`),
+  zone maps for `IN`, hash indexes that shrink, keys longer than an eighth of a page (refused
+  with a DataError; overflow pages could hold them).
 - **No space reclamation** (no vacuum); the file never shrinks.
 - **Docs site**: plain Markdown; MkDocs Material and `mike` are planned, not set up.
 - **Whole results**: `mapsql_step` and the wire protocol hold a statement's whole result in
@@ -545,11 +566,51 @@ shared example suite; Python; JavaScript; Go; Rust; CI toolchains. Everything is
 - Fixed on the way, on `v2/part_6`: `windows.h` before `bcrypt.h`; `SendMessage`, which
   `windows.h` makes a macro, renamed `WriteMessage`; the server closes its database on Stop.
 
+### 7.7 Part 8 (indexes), done
+
+The commits on `v2/part_8`, in order: a B+tree; index keys and a hash index; the catalog side
+(spec, `mapsql_indexes`, maintenance, DDL, layout maps); index selection; constraints through
+indexes.
+
+- **Structures** (`src/index/`): `btree.h` (byte-string keys to u64 values; root page fixed;
+  nodes decoded whole, changed and written back; merge or rebalance below a quarter full; keys up
+  to an eighth of a page), `hash_index.h` (linear hashing, a random seed per index), `key.h`
+  (order-preserving encoding, NULL first, DESC flips the bytes, entries end with the row ID).
+- **`TableIndex`** (`table_index.h`): `BTreeIndex`, `HashTableIndex` and `ZoneMapIndex` (a small
+  table of per-row-group bounds) with `Add`/`Remove`/`Find`/`MayContain`. `Table::Insert`,
+  `Update`, `Delete` and `Truncate` keep every index current; rewrites (`ChangeLayout`,
+  `RewriteTable`) build new indexes with `PrepareIndexes` **before** replacing anything, then
+  `InstallIndexes`. Constraint indexes skip the uniqueness check while built: the session's
+  `CheckExistingRows` checks the rows and undoes an ALTER TABLE that breaks a key.
+- **Catalog**: `mapsql_indexes` in root slot 7; a file without it gets it, and its keys' indexes,
+  when it opens. `IndexConstraints` gives every PRIMARY KEY and UNIQUE a unique B+tree named after
+  it (`FreeIndexName` adds a number if taken). Layout maps' `"indexes"` live in
+  `Layout::indexes` (an optional list: absent means "leave them"), consumed by `CreateTable` and
+  `ChangeLayout` and filled in by `LayoutJson`; never stored inside the layout JSON.
+- **SQL**: `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON t [USING btree|hash|zonemap] (col
+  [ASC|DESC], ...)`, `DROP INDEX [IF EXISTS]`, `SHOW INDEXES [FROM t]` (session.cpp).
+- **Optimizer**: `ChooseIndexes` (the fourth pass, `planner/optimizer.h` describes the rules) sets
+  `ScanPlan::Access()`; the scan operator reads the found rows in ID order, or skips the row groups
+  a zone map rules out, and always re-checks every filter. `OptimizeOptions{use_indexes}` and
+  `Session::SetUseIndexes` turn it off for tests. `CastExactly` (`execution/cast.h`) converts a
+  constant to the column's type or says it can't.
+- **Constraints** (`engine/changes.cpp`): `TableChanges` holds only the changed rows; keys and
+  references are found with `StoredWithKey` (an index whose first columns are the key's, else a
+  scan).
+- **Tests**: `tests/sql/indexes.test`; `tests/unit/index/` (model tests, keys, `IndexEquivalence`
+  and `IndexFind`); catalog tests (reopening, layout round trip, a failed rewrite); the
+  differential test now makes random indexes and runs every query with and without them.
+  Mutation checks were run on the index paths and the checker (section 5's method).
+- **Done when**: results match with and without indexes (80,000 SQLite-compared queries, both
+  ways, and 60,000 targeted ones) and the model tests pass (B+tree: eight seeds of ~500,000
+  operations per page size, found and fixed one real bug: a longer separator after rebalancing
+  overflowed the parent).
+
 ### 7.2 Known limits
 
-- Correlated subqueries rebuild their operators for every outer row; joins read their right side
-  into memory; sort and aggregate materialize; constraint checks read whole tables (Part 8's
-  indexes replace that).
+- Correlated subqueries rebuild their operators for every outer row (and don't use indexes for the
+  outer row's values yet); joins read their right side into memory; sort and aggregate
+  materialize.
 - No WITH RECURSIVE (an error says so), no updatable views, no DROP CONSTRAINT, no `DROP TABLE …
   CASCADE`; renaming a column a CHECK uses is refused.
 - No transactions: a statement checks everything before writing, but a crash mid-write (or an
@@ -581,28 +642,33 @@ shared example suite; Python; JavaScript; Go; Rust; CI toolchains. Everything is
 
 ## 9. Reviews for the user
 
-**The review stop for Parts 4 to 7 is now.** Ask the user to review, in this order:
+**The review stop for Parts 4 to 8 (and 9) comes after Part 9**, as the user decided on
+2026-12-25. Then ask the user to review, in this order:
 
 1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
-   `functions.md` (Parts 4 and 5), `c-api.md` and `server.md` (Parts 6 and 7), and
-   `bindings.md` (Part 7).
-2. The security list in section 11: which to fix now, which to leave for Part 10 or 11.
+   `functions.md` (Parts 4 and 5; `statements.md` also has Part 8's and the superuser flag's),
+   `c-api.md` and `server.md` (Parts 6, 7 and the security fixes), `bindings.md` (Part 7),
+   `layouts.md` (Part 8), and Part 9's.
+2. The security list in section 11: what was done, and what is still open.
 3. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
-   statements do; Part 5 added `scripting`, `routines`, `script_errors`, Part 6 `users`), the
-   differential test's list of known SQLite differences (its header), Part 6's
+   statements do; Part 5 added `scripting`, `routines`, `script_errors`, Part 6 `users`, Part 8
+   `indexes`), the differential test's list of known SQLite differences (its header), Part 6's
    `tests/capi/capi_test.c`, `tests/unit/net/protocol_test.cpp` and
-   `tests/unit/server/server_test.cpp`, and Part 7's binding tests
-   (`tests/unit/cpp/wrapper_test.cpp`, `bindings/python/tests/`, `bindings/node/test/`,
-   `bindings/go/mapsql_test.go`, `bindings/rust/mapsql/tests/api.rs`) with the example suite
-   (`examples/README.md`, `examples/expected.txt`).
+   `tests/unit/server/server_test.cpp` (rewritten for the encrypted protocol and the limits),
+   the crypto tests (`x25519_test`, `chacha20_poly1305_test`, `noise_test`,
+   `secure_channel_test`), the superuser matrix in `tests/unit/engine/session_test.cpp`, Part 7's
+   binding tests (`tests/unit/cpp/wrapper_test.cpp`, `bindings/python/tests/`,
+   `bindings/node/test/`, `bindings/go/mapsql_test.go`, `bindings/rust/mapsql/tests/api.rs`) with
+   the example suite (`examples/README.md`, `examples/expected.txt`), and Part 8's
+   `tests/unit/index/` (B+tree and hash model tests, keys, index equivalence).
 
 Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
-they want changed with its tests), then start Part 8.
+they want changed with its tests), then go on with Part 10.
 
 ## 10. Parts 5–11: notes for later
 
 The ROADMAP has the goals and "done when" criteria; these notes add what this codebase means for
-each part. Parts 8 and 9 are next, so their notes are the longest.
+each part. Part 9 is next, so its notes are the longest.
 
 - **Part 5, scripting runtime.** Done (section 7.4). The original plan, kept for reference: statements run through
   `Session::Execute`, so blocks (IF/WHILE/FOR/TRY) can be a small interpreter in `engine/` that
@@ -622,36 +688,7 @@ each part. Parts 8 and 9 are next, so their notes are the longest.
 - **Part 7, bindings.** Done (section 7.6). Left for later: the Windows builds of the
   JavaScript, Go and Rust bindings, packages, and an async JavaScript API once statements can run
   concurrently.
-- **Part 8, indexes.** B+tree, hash and zone-map indexes; index selection; constraints through
-  indexes; `CREATE INDEX` and indexes in layout JSON. Done when results match with and without
-  indexes, and B+tree model tests pass. What this codebase means for it:
-  - **Spec first.** `CREATE INDEX`/`DROP INDEX` grammar and the layout JSON's index field are
-    language changes: write them into `docs/reference/statements.md` and `layouts.md` (and
-    `docs/layout.schema.json`) and get the user's review before the code, as every chapter was.
-    Never touch `documentation/` (the user's book).
-  - **Storage.** B+tree pages are a new page type through the pager (`docs/internals/storage.md`
-    numbers the types; keep the CRC-32C on every page). Keys need an order-preserving byte
-    encoding (memcmp order equals SQL order, composite keys included; integers with the sign bit
-    flipped, big-endian; text as bytes, so the binary comparison MapSQL already uses), with
-    NULLs placed as ORDER BY places them. Long TEXT keys need a prefix plus overflow, or a key
-    length limit (a decision for the user). Model tests: a B+tree against `std::map` under random
-    inserts and deletes, with splits and merges at small page sizes.
-  - **Row IDs change** on UPDATE, `ChangeLayout` and ALTER TABLE (section 6), so an update
-    deletes and re-inserts index entries, and those two rebuild every index of the table.
-  - **Catalog.** Root slots 0–6 are used (`mapsql_settings` is 6); an index table
-    (`mapsql_indexes`: name, table, columns, kind, root) takes slot 7 of 16, created on open for
-    older files as the others were.
-  - **Constraints.** `ChangeApplier` (`engine/changes.cpp`) checks UNIQUE and FOREIGN KEY by
-    reading whole tables into hash sets per statement; with indexes those become lookups, and
-    PRIMARY KEY/UNIQUE should create their index automatically (a decision to confirm).
-  - **Zone maps.** Column and PAX layouts already have row groups; per-group min/max (kept
-    conservative on delete: stale bounds only cost a wasted read) let a scan skip groups.
-  - **Optimizer.** Filters are already pushed into scans (`planner/optimizer.cpp`); an index scan
-    is a new `PlanNode<Derived, Kind>` that replaces a scan plus filter. EXPLAIN's golden files
-    will change. The differential test needs a switch that disables index selection, so the same
-    queries can be compared with and without indexes against SQLite.
-  - **Amalgamation**: helper names in anonymous namespaces must stay unique across files (CI
-    builds the amalgamation and runs the C suite against it).
+- **Part 8, indexes.** Done (section 7.7); its follow-ups are in section 6.
 - **Part 9, ACID transactions.** `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`; a page-level WAL with
   commit frames, checkpoints and recovery (SQLite's WAL is the model); one writer with snapshot
   readers; file locking. Done when a crash injected at every I/O point recovers to exactly the
@@ -675,6 +712,21 @@ each part. Parts 8 and 9 are next, so their notes are the longest.
     says "Part 9" where each changes.
   - **Tests.** `tests/support/fault_injecting_file.h` fails any read, write, sync or truncate;
     crash at every I/O point and check recovery. Run them under the sanitizers too.
+  - **What Parts 6 to 8 add to it.** Indexes are ordinary pages through the pager (B+tree and
+    hash pages, zone maps' small table), so a page-level WAL covers them with no special case;
+    but rollback must undo index pages with their table's, which page-level undo does. Every
+    write goes through `Table` (it keeps indexes current) and `ChangeApplier::Write`, the place to
+    begin and end a statement's changes. `PrepareIndexes`/`InstallIndexes` and the
+    "check everything before writing" design of `ChangeApplier` were the workarounds for having no
+    transactions: with rollback, a failure can simply roll back. `Database::Secret` (the server's
+    key and login secret) writes `mapsql_settings` at server start; make that transactional too.
+  - **The server** (`server/server.cpp`) is a single-threaded poll loop over `ServerConnection`s
+    (sans-I/O state machines). Concurrency means either sessions on worker threads with the
+    loop handing them messages, or keeping one thread and running one statement at a time while
+    readers use snapshots. Statements still block the loop while they run (section 11's open
+    items: a long statement holds up everyone).
+  - **Files**: `OpenOsFile` creates files 0600 (POSIX); create the WAL the same way. Windows
+    still uses default ACLs (`CreateFileW` with no security attributes).
 - **Part 10, access control.** Users and roles in the catalog; GRANT/REVOKE on databases, tables
   and columns; privilege checks in the binder, where every table and column is resolved anyway.
   Real security only in server mode.
@@ -717,9 +769,21 @@ Still open, to keep in mind:
   string functions) would be misread by the bindings.
 - The crypto is MapSQL's own, checked against RFC vectors, another Noise implementation and
   OpenSSL (1,000 random cases), but not audited. Part 11's fuzzing should keep running the
-  server fuzzer.
+  server fuzzer (copy it out of this checkout first: libFuzzer's `-jobs` can't run a binary from
+  a path with a space).
+- Hash indexes hash with FNV-1a from a per-index random seed: fine against accidents, but not a
+  keyed PRF like SipHash, so someone who could learn the seed (it's in the file) could make keys
+  collide and slow that index down.
+- None of the security commits or Part 8 have run in CI: the Windows build of the non-blocking
+  sockets (`ioctlsocket`, `WSAEWOULDBLOCK`) and of `OthersCanReachFile` is untested.
 
-## 12. Memory
+## 12. Memory and the tracker page
+
+A private tracker page made for the user, "MapSQL Security Fixes"
+(https://claude.ai/artifact/3mBeRr4QKCkDDSxizSvvJR), shows the security list and the plan to the
+next push. Its rows live in the page's store: `data/tracker/issues` (one per security issue: n,
+issue, severity, status, fix, commits) and `data/tracker/plan` (step, status, detail). Update the
+plan's rows with the ArtifactData tool as parts land (read a row first to get its version).
 
 The agent memory for this project
 (`~/.claude/projects/-home-archuserbtw-Github-Projects-Custom-SQL-Journey/memory/`) holds the
