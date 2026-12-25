@@ -177,6 +177,10 @@ Result<FunctionSignature> BindMod(std::span<const LogicalType> arguments, std::s
     {
         return WrongCount("mod", "2 arguments", arguments.size());
     }
+    for (const LogicalType &argument : arguments)
+    {
+        MAPSQL_RETURN_IF_ERROR(IntegerArgument("mod", argument).GetStatus());
+    }
     MAPSQL_ASSIGN_OR_RETURN(const OperatorTypes types,
                             ArithmeticTypes(BinaryOp::kModulo, arguments[0], arguments[1]));
     return FunctionSignature{{types.left, types.right}, types.result};
@@ -194,6 +198,17 @@ Result<FunctionSignature> BindLength(std::span<const LogicalType> arguments, std
         return Needs("length", "TEXT or a BLOB", arguments[0]);
     }
     return FunctionSignature{{type.IsText() ? LogicalType::Text() : type}, LogicalType::BigInt()};
+}
+
+Result<FunctionSignature> BindCharLength(std::span<const LogicalType> arguments,
+                                         std::span<const Value>)
+{
+    if (arguments.size() != 1)
+    {
+        return WrongCount("char_length", "1 argument", arguments.size());
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const LogicalType type, TextArgument("char_length", arguments[0]));
+    return FunctionSignature{{type}, LogicalType::BigInt()};
 }
 
 Result<FunctionSignature> BindOctetLength(std::span<const LogicalType> arguments,
@@ -331,9 +346,7 @@ Status AbsKernel(Arguments arguments, const Selection &rows, Vector &result)
             const std::int64_t value = input.GetInteger(row);
             if (type.IsInteger() && value == MinOf(type.Id()))
             {
-                status =
-                    Status(ErrorCode::kDataError, "abs(" + std::to_string(value) +
-                                                      ") is out of range for " + type.ToString());
+                status = OutOfRangeError("abs(" + std::to_string(value) + ")", type);
                 return;
             }
             result.SetInteger(row, value < 0 ? -value : value);
@@ -468,12 +481,12 @@ Status RoundKernel(Arguments arguments, const Selection &rows, Vector &result)
                     : rounded >= MinOf(result_type.Id()) && rounded <= MaxOf(result_type.Id());
             if (!fits || rounded == std::numeric_limits<std::int64_t>::max())
             {
-                status = Status(ErrorCode::kDataError,
-                                "round(" +
-                                    (type.Id() == TypeId::kDecimal ? FormatDecimal(value, scale)
-                                                                   : std::to_string(value)) +
-                                    ", " + std::to_string(digits) + ") is out of range for " +
-                                    result_type.ToString());
+                status =
+                    OutOfRangeError("round(" +
+                                        (type.Id() == TypeId::kDecimal ? FormatDecimal(value, scale)
+                                                                       : std::to_string(value)) +
+                                        ", " + std::to_string(digits) + ")",
+                                    result_type);
                 return;
             }
             result.SetInteger(row, rounded);
@@ -628,8 +641,12 @@ Status SubstrKernel(Arguments arguments, const Selection &rows, Vector &result)
             }
             // Positions start + 0 .. start + length - 1, counted from 1, within the value.
             const std::int64_t first = std::max<std::int64_t>(start, 1);
-            const std::int64_t end =
-                length > std::numeric_limits<std::int64_t>::max() - start ? length : start + length;
+            // start + length, or "to the end" when that overflows (a negative start can't).
+            std::int64_t end = std::numeric_limits<std::int64_t>::max();
+            if (!CheckedAdd(start, length, end))
+            {
+                end = std::numeric_limits<std::int64_t>::max();
+            }
             if (end <= first)
             {
                 result.SetString(row, "");
@@ -769,8 +786,8 @@ constexpr std::array kFunctions = {
     ScalarFunction{"abs", BindAbs, AbsKernel},
     ScalarFunction{"ceil", BindCeil, CeilKernel},
     ScalarFunction{"ceiling", BindCeil, CeilKernel},
-    ScalarFunction{"char_length", BindLower, LengthKernel},
-    ScalarFunction{"character_length", BindLower, LengthKernel},
+    ScalarFunction{"char_length", BindCharLength, LengthKernel},
+    ScalarFunction{"character_length", BindCharLength, LengthKernel},
     ScalarFunction{"floor", BindFloor, FloorKernel},
     ScalarFunction{"instr", BindInstr, InstrKernel},
     ScalarFunction{"length", BindLength, LengthKernel},

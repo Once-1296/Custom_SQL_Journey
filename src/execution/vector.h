@@ -7,6 +7,7 @@
 #include "types/type.h"
 #include "types/value.h"
 
+#include <cassert>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -49,22 +50,38 @@ public:
     bool IsNull(std::size_t row) const noexcept { return nulls_[row] != 0; }
     void SetNull(std::size_t row) noexcept { nulls_[row] = 1; }
 
-    // A non-NULL row's payload. The setters also mark the row non-NULL.
-    std::int64_t GetInteger(std::size_t row) const noexcept { return integers_[row]; }
-    double GetFloat(std::size_t row) const noexcept { return floats_[row]; }
-    const std::string &GetString(std::size_t row) const noexcept { return strings_[row]; }
+    // A non-NULL row's payload, of the vector's physical type. The setters also mark the row
+    // non-NULL.
+    std::int64_t GetInteger(std::size_t row) const noexcept
+    {
+        assert(physical_ == PhysicalType::kInteger);
+        return integers_[row];
+    }
+    double GetFloat(std::size_t row) const noexcept
+    {
+        assert(physical_ == PhysicalType::kFloat);
+        return floats_[row];
+    }
+    const std::string &GetString(std::size_t row) const noexcept
+    {
+        assert(physical_ == PhysicalType::kString);
+        return strings_[row];
+    }
     void SetInteger(std::size_t row, std::int64_t value) noexcept
     {
+        assert(physical_ == PhysicalType::kInteger);
         nulls_[row] = 0;
         integers_[row] = value;
     }
     void SetFloat(std::size_t row, double value) noexcept
     {
+        assert(physical_ == PhysicalType::kFloat);
         nulls_[row] = 0;
         floats_[row] = value;
     }
     void SetString(std::size_t row, std::string value)
     {
+        assert(physical_ == PhysicalType::kString);
         nulls_[row] = 0;
         strings_[row] = std::move(value);
     }

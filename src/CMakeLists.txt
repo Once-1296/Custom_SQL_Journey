@@ -15,6 +15,7 @@ add_library(mapsql_core
     common/version.cpp
     engine/session.cpp
     execution/cast.cpp
+    execution/expression_executor.cpp
     execution/functions.cpp
     execution/vector.cpp
     layout/layout.cpp

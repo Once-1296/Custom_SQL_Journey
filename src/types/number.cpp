@@ -400,6 +400,11 @@ std::string ShortestText(Number value)
 
 } // namespace
 
+Status OutOfRangeError(std::string_view what, const LogicalType &type)
+{
+    return OutOfRange(what, type);
+}
+
 std::int64_t PowerOfTen(int n) noexcept
 {
     assert(n >= 0 && n <= 18);

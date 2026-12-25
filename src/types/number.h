@@ -22,6 +22,10 @@ namespace mapsql
 // 10^n, for 0 <= n <= 18.
 std::int64_t PowerOfTen(int n) noexcept;
 
+// kDataError "<what> is out of range for <type> (<its range>)", e.g. "40000 is out of range for
+// SMALLINT (-32768 to 32767)", for a numeric type.
+Status OutOfRangeError(std::string_view what, const LogicalType &type);
+
 // The range of an integer type: SMALLINT, INTEGER or BIGINT.
 std::int64_t MinOf(TypeId integer_type) noexcept;
 std::int64_t MaxOf(TypeId integer_type) noexcept;

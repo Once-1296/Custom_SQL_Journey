@@ -43,6 +43,7 @@ add_executable(mapsql_unit_tests
     unit/common/utf8_test.cpp
     unit/common/version_test.cpp
     unit/engine/session_test.cpp
+    unit/execution/expression_executor_test.cpp
     unit/layout/layout_docs_test.cpp
     unit/layout/layout_test.cpp
     unit/parser/ast_test.cpp
