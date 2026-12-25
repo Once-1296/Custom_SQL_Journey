@@ -223,4 +223,14 @@ The order after Part 4 can change.
     functions chapters.
   - Done-when criterion met: 1,000,000 random queries compared with SQLite 3.55.0 (built for the
     tests only) show no differences, and every one also passes a TLP check.
-- **Next:** the Part 4 review, then Part 5 (scripting runtime). See [HANDOFF.md](HANDOFF.md).
+- **Part 5: in review** (branch `v2/part_5`, from `v2/part_4`).
+  - The interpreter: LET/SET with typed, block-scoped variables (top-level ones last for the
+    session), IF/ELSEIF/ELSE, WHILE, FOR over ranges and query rows, BREAK, CONTINUE, RETURN,
+    RAISE, TRY ... CATCH with `error_code()`/`error_message()`.
+  - Functions (callable in any expression, per row; read-only) and procedures (CALL; may change
+    data), stored in the catalog, recursive up to 64 calls deep.
+  - Done-when criterion met: `tests/sql/scripting.test`, `routines.test` and
+    `script_errors.test` pass, error cases included; scripts run from the shell (`.read`, a pipe,
+    `-c`).
+- **Next:** the reviews of Parts 4 and 5, then Part 6 (C API, wire protocol and server). See
+  [HANDOFF.md](HANDOFF.md).

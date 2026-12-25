@@ -1,4 +1,4 @@
-# Handoff: MapSQL v2, Part 4 built and in review
+# Handoff: MapSQL v2, Parts 4 and 5 built and in review
 
 This guide is for an agent resuming work with no memory of earlier sessions: **Part 4 (the query
 engine) is built and waits for the user's review**, and Part 5 comes next. It ends with notes for
@@ -12,16 +12,13 @@ Written 2026-12-24 and updated 2026-12-25, at the end of the second Part 4 sessi
 
 ## 0. First steps
 
-1. `git switch v2/part_4` and read this whole file. **`v2/part_4` exists only on this machine**:
-   the user hasn't agreed to push it yet, so ask before pushing it (section 1).
+1. `git switch v2/part_5` and read this whole file. `v2/part_4` is on GitHub and green in CI on
+   all five platforms (2026-12-25). `v2/part_5` is local; ask before pushing it (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (738 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
+   (748 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
    every commit.
-3. **Part 4 is built** (section 7). What it needs now is the user's review (section 9): the
-   pending-review tables and the test files that act as the spec. Then push it (with permission)
-   so CI checks macOS and MSVC, and fix what they find.
-4. After the review, Part 5 (scripting) starts on a new branch `v2/part_5` from `v2/part_4`;
-   section 10 has notes for it.
+3. **Parts 4 and 5 are built** (sections 7 and 7.4). They need the user's review (section 9).
+4. Then Part 6 (C API, wire protocol, server) on `v2/part_6`; section 10 has notes for it.
 
 ## 1. The project and the people
 
@@ -118,10 +115,11 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 1. Foundations and parser | `v2/part_1` | Done |
 | 2. Storage v2 | `v2/part_2` | Done |
 | 3. Layout maps and catalog | `v2/part_3` | Done; CI green on all five platforms |
-| 4. Query engine | `v2/part_4` (local, from `v2/part_3`) | **Built, in review**; done-when criterion met; never through CI |
+| 4. Query engine | `v2/part_4` (from `v2/part_3`) | **Built, in review**; done-when met; CI green on all five platforms |
+| 5. Scripting runtime | `v2/part_5` (local, from `v2/part_4`) | **Built, in review**; done-when met |
 | 5–11 | | See `ROADMAP.md` and section 10 |
 
-**738 tests** pass on `v2/part_4` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
+**748 tests** pass on `v2/part_5` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
 Clang) and Release.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
@@ -182,7 +180,8 @@ src/
             cast.h (CanCast, CastVector, CastValue)   functions.h (scalar functions, aggregates)
             expression_executor.h (ExpressionEvaluator, ExecutionContext, EvaluateConstant)
             executor.h (physical operators, RunPlan)
-  engine/   session.h (Session, StatementResult): runs every statement Part 4 supports
+  engine/   session.h (Session, StatementResult, ResultSink): every statement goes through
+            interpreter.h (Interpreter: scripts, variables, functions and procedures)
             changes.h (ChangeApplier: constraints and foreign key actions for each change)
 tools/cli/  shell.h/.cpp (RunShell, testable), main.cpp (`mapsql [FILE] [-c TEXT]`)
 tools/verify.sh                     format check + 4 build configurations; run before every commit
@@ -445,6 +444,27 @@ tests), which writes actual results into the files: write inputs, generate, then
 output by hand against the docs before committing. The differential test prints its queries with
 `MAPSQL_DIFFERENTIAL_SHOW=1`.
 
+### 7.4 Part 5 (scripting), done
+
+One commit, `Run scripts: variables, control flow, functions and procedures`:
+
+- `engine/interpreter.h`: `Interpreter` implements `ScriptNames` (binder/expression_binder.h).
+  `Session::Execute(statement, sink)` hands every statement to it; scripting statements run
+  there, others go back to `Session::RunSimple` with the interpreter as their names. Variables
+  live in `Frame`s (one per routine call, plus the session's) of block maps. FOR over a query runs
+  the query node through `RunSimple` (a `kQuery` node binds directly).
+- Binding: `Binder(database, names)`; `QueryScope::BindColumn` checks variables and FOR rows and
+  enforces the column-or-variable ambiguity error. `Binder::BindExpression` binds a lone
+  expression (LET, SET, IF, ...). `ConvertForAssignment` is the one set of assignment conversions
+  (INSERT/UPDATE columns, variables, parameters, results).
+- Functions: `BoundUserCall` (bound_expr.h), evaluated per row through
+  `ExecutionContext::CallFunction`; the session sets the caller on every context it makes.
+  Bodies are stored as text in `mapsql_routines` (root slot 4) and parsed once per text.
+- Errors: `ErrorCode::kRaised` (15). Errors from inside a routine lose their span (it points into
+  the body) and get "in the function f: " in front.
+- Decisions: the user chose four (statements chapter, Decisions table); the rest are pending
+  review at the end of that chapter.
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row; joins read their right side
@@ -481,24 +501,25 @@ output by hand against the docs before committing. The differential test prints 
 
 ## 9. Reviews for the user
 
-**The Part 4 review stop is now.** Ask the user to review, in this order:
+**The Part 4 and Part 5 review stop is now.** Ask the user to review, in this order (Part 5
+added `tests/sql/scripting.test`, `routines.test`, `script_errors.test`, and rows to the
+statements chapter's pending-review table):
 
 1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
    `functions.md` (all made in Part 4).
 2. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
    statements do), and the differential test's list of known SQLite differences (its header).
-3. Permission to push `v2/part_4`, so CI runs on macOS and MSVC (Part 4 hasn't been through CI;
-   the SQLite amalgamation must build there too).
+3. Permission to push `v2/part_5`, so CI runs on all platforms (`v2/part_4` is already green).
 
 Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
-they want changed with its tests), then start Part 5.
+they want changed with its tests), then start Part 6.
 
 ## 10. Parts 5–11: notes for later
 
 The ROADMAP has the goals and "done when" criteria; these notes add what this codebase means for
 each part. Revise them as Part 4 settles the engine's shape.
 
-- **Part 5, scripting runtime.** How it fits what Part 4 built: statements run through
+- **Part 5, scripting runtime.** Done (section 7.4). The original plan, kept for reference: statements run through
   `Session::Execute`, so blocks (IF/WHILE/FOR/TRY) can be a small interpreter in `engine/` that
   walks the parsed statements and calls it. Variables (`LET`/`SET`) need a bound expression kind
   (or a `BoundConstant` substituted at bind time for simple cases) and a scope stack that
