@@ -77,6 +77,8 @@ add_executable(mapsql_unit_tests
     unit/engine/session_test.cpp
     unit/execution/expression_executor_test.cpp
     unit/index/btree_test.cpp
+    unit/index/hash_index_test.cpp
+    unit/index/key_test.cpp
     unit/layout/layout_docs_test.cpp
     unit/layout/layout_test.cpp
     unit/net/noise_test.cpp
