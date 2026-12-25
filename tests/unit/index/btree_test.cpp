@@ -1,0 +1,256 @@
+#include "index/btree.h"
+
+#include "storage/file.h"
+#include "support/random.h"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <random>
+#include <string>
+
+namespace mapsql
+{
+namespace
+{
+
+std::unique_ptr<Pager> SmallPager(std::uint32_t page_size = kMinPageSize)
+{
+    return Pager::Create(std::make_unique<MemoryFile>(), {.page_size = page_size}).Value();
+}
+
+std::string Key(int n)
+{
+    std::string key = std::to_string(n);
+    return std::string(6 - std::min<std::size_t>(6, key.size()), '0') + key;
+}
+
+// Every entry, in order, as the tree's cursor reads them.
+std::map<std::string, std::uint64_t> Contents(BTree &tree)
+{
+    std::map<std::string, std::uint64_t> contents;
+    BTree::Cursor cursor = tree.First().Value();
+    while (cursor.Valid())
+    {
+        contents.emplace(cursor.Key(), cursor.Value());
+        EXPECT_TRUE(cursor.Next().IsOk());
+    }
+    return contents;
+}
+
+TEST(BTreeTest, AnEmptyTreeIsItsRootAlone)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager).Value();
+    EXPECT_EQ(tree.Check().Value(), 0u);
+    EXPECT_EQ(tree.Height().Value(), 1);
+    EXPECT_FALSE(tree.First().Value().Valid());
+    EXPECT_EQ(tree.Find("anything").Value(), std::nullopt);
+    EXPECT_FALSE(tree.Erase("anything").Value());
+}
+
+TEST(BTreeTest, EntriesComeBackInKeyOrder)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager).Value();
+    for (const int n : {5, 3, 9, 1, 7})
+    {
+        EXPECT_TRUE(tree.Insert(Key(n), static_cast<std::uint64_t>(n * 10)).Value());
+    }
+    const std::map<std::string, std::uint64_t> expected = {
+        {Key(1), 10}, {Key(3), 30}, {Key(5), 50}, {Key(7), 70}, {Key(9), 90}};
+    EXPECT_EQ(Contents(tree), expected);
+    EXPECT_EQ(tree.Find(Key(7)).Value(), 70u);
+}
+
+TEST(BTreeTest, AKeyThatIsThereAlreadyChangesNothing)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager).Value();
+    EXPECT_TRUE(tree.Insert("k", 1).Value());
+    EXPECT_FALSE(tree.Insert("k", 2).Value());
+    EXPECT_EQ(tree.Find("k").Value(), 1u);
+}
+
+// Keys compare as bytes, then by length: "a" before "a\0" before "ab", and 0xFF after 'z'.
+TEST(BTreeTest, KeysCompareAsUnsignedBytes)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager).Value();
+    const std::vector<std::string> keys = {
+        std::string("\xff", 1), "ab", std::string("a\0", 2), "a", "", "z"};
+    for (std::size_t i = 0; i < keys.size(); ++i)
+    {
+        ASSERT_TRUE(tree.Insert(keys[i], i).Value());
+    }
+    std::vector<std::string> order;
+    for (const auto &[key, value] : Contents(tree))
+    {
+        order.push_back(key);
+    }
+    EXPECT_EQ(order, (std::vector<std::string>{"", "a", std::string("a\0", 2), "ab", "z",
+                                               std::string("\xff", 1)}));
+}
+
+TEST(BTreeTest, SeekFindsTheFirstKeyAtOrAfter)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager).Value();
+    for (int n = 0; n < 500; n += 2)
+    {
+        ASSERT_TRUE(tree.Insert(Key(n), static_cast<std::uint64_t>(n)).Value());
+    }
+    ASSERT_GT(tree.Height().Value(), 1); // the seeks cross leaves
+    for (int n = 0; n < 500; ++n)
+    {
+        BTree::Cursor cursor = tree.Seek(Key(n)).Value();
+        if (n >= 498)
+        {
+            EXPECT_EQ(cursor.Valid(), n == 498) << n;
+            continue;
+        }
+        ASSERT_TRUE(cursor.Valid()) << n;
+        EXPECT_EQ(cursor.Key(), Key(n % 2 == 0 ? n : n + 1)) << n;
+    }
+}
+
+TEST(BTreeTest, AKeyLongerThanTheLimitIsRefused)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager).Value();
+    const std::size_t limit = BTree::MaxKeySize(kMinPageSize);
+    EXPECT_EQ(limit, 51u); // (512 - 24) / 8 - 10
+    EXPECT_EQ(BTree::MaxKeySize(kDefaultPageSize), 499u);
+    EXPECT_TRUE(tree.Insert(std::string(limit, 'k'), 1).Value());
+    EXPECT_EQ(tree.Insert(std::string(limit + 1, 'k'), 1).GetStatus().Message(),
+              "a B+tree key can be at most 51 bytes");
+}
+
+TEST(BTreeTest, GrowingAndShrinkingKeepsTheRootAndFreesEveryOtherPage)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager).Value();
+    const PageId root = tree.Root();
+    const std::uint32_t pages_before = pager->PageCount() - pager->FreePageCount();
+    for (int n = 0; n < 3000; ++n)
+    {
+        ASSERT_TRUE(tree.Insert(Key(n), static_cast<std::uint64_t>(n)).Value());
+    }
+    EXPECT_GE(tree.Height().Value(), 3);
+    EXPECT_EQ(tree.Check().Value(), 3000u);
+    for (int n = 0; n < 3000; ++n)
+    {
+        ASSERT_TRUE(tree.Erase(Key(n)).Value()) << n;
+    }
+    EXPECT_EQ(tree.Root(), root);
+    EXPECT_EQ(tree.Check().Value(), 0u);
+    EXPECT_EQ(tree.Height().Value(), 1);
+    EXPECT_EQ(pager->PageCount() - pager->FreePageCount(), pages_before);
+}
+
+TEST(BTreeTest, ClearEmptiesAndDropFreesEverything)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    const std::uint32_t used_before = pager->PageCount() - pager->FreePageCount();
+    BTree tree = BTree::Create(*pager).Value();
+    for (int n = 0; n < 1000; ++n)
+    {
+        ASSERT_TRUE(tree.Insert(Key(n), 1).Value());
+    }
+    ASSERT_TRUE(tree.Clear().IsOk());
+    EXPECT_EQ(tree.Check().Value(), 0u);
+    EXPECT_EQ(pager->PageCount() - pager->FreePageCount(), used_before + 1);
+    ASSERT_TRUE(tree.Insert("again", 2).IsOk());
+    ASSERT_TRUE(tree.Drop().IsOk());
+    EXPECT_EQ(pager->PageCount() - pager->FreePageCount(), used_before);
+}
+
+// The model test: random inserts and erases, of keys of every length up to the limit, against a
+// std::map, in the smallest pages so that splits, merges and rebalancing happen all the time. The
+// whole structure is checked along the way.
+class BTreeModelTest : public testing::TestWithParam<std::uint32_t>
+{
+};
+
+TEST_P(BTreeModelTest, RandomOperationsMatchAMap)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    std::mt19937_64 random(seed);
+    const std::uint32_t page_size = GetParam();
+    std::unique_ptr<Pager> pager = SmallPager(page_size);
+    BTree tree = BTree::Create(*pager).Value();
+    std::map<std::string, std::uint64_t> model;
+    const std::size_t max_key = BTree::MaxKeySize(page_size);
+    const auto random_key = [&]
+    {
+        // Mostly short keys from a small alphabet (so they collide), sometimes long ones.
+        const std::size_t length = random() % 8 == 0 ? random() % (max_key + 1) : random() % 6;
+        std::string key(length, 'a');
+        for (char &c : key)
+        {
+            c = static_cast<char>("ab\0\xff"[random() % 4]);
+        }
+        return key;
+    };
+    const std::uint64_t operations = 20'000 * test::TestScale();
+    for (std::uint64_t step = 0; step < operations; ++step)
+    {
+        // Grow for a while, then shrink, then grow again, so the tree's height goes up and down.
+        const bool growing = (step / 4000) % 2 == 0;
+        const std::string key = random_key();
+        if (random() % 100 < (growing ? 70 : 30))
+        {
+            const std::uint64_t value = random();
+            const bool added = model.emplace(key, value).second;
+            const Result<bool> inserted = tree.Insert(key, value);
+            ASSERT_TRUE(inserted.IsOk()) << step << ": " << inserted.GetStatus();
+            ASSERT_EQ(*inserted, added) << step;
+        }
+        else if (!model.empty() && random() % 2 == 0)
+        {
+            // Erase a key that is there, so shrinking really shrinks.
+            auto it = model.lower_bound(key);
+            if (it == model.end())
+            {
+                it = model.begin();
+            }
+            const Result<bool> erased = tree.Erase(it->first);
+            ASSERT_TRUE(erased.IsOk()) << step << ": " << erased.GetStatus();
+            ASSERT_TRUE(*erased) << step;
+            model.erase(it);
+        }
+        else
+        {
+            const Result<bool> erased = tree.Erase(key);
+            ASSERT_TRUE(erased.IsOk()) << step << ": " << erased.GetStatus();
+            ASSERT_EQ(*erased, model.erase(key) == 1) << step;
+        }
+        if (step % 997 == 0)
+        {
+            ASSERT_EQ(tree.Check().Value(), model.size()) << step;
+            ASSERT_EQ(Contents(tree), model) << step;
+            const std::string probe = random_key();
+            const auto expected = model.lower_bound(probe);
+            BTree::Cursor cursor = tree.Seek(probe).Value();
+            ASSERT_EQ(cursor.Valid(), expected != model.end()) << step;
+            if (cursor.Valid())
+            {
+                EXPECT_EQ(cursor.Key(), expected->first) << step;
+            }
+        }
+    }
+    ASSERT_EQ(tree.Check().Value(), model.size());
+    EXPECT_EQ(Contents(tree), model);
+    for (const auto &[key, value] : model)
+    {
+        ASSERT_EQ(tree.Find(key).Value(), value);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(PageSizes, BTreeModelTest, testing::Values(512u, 1024u, 4096u),
+                         [](const testing::TestParamInfo<std::uint32_t> &size)
+                         { return std::to_string(size.param); });
+
+} // namespace
+} // namespace mapsql

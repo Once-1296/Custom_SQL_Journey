@@ -40,6 +40,10 @@ enum class PageType : std::uint8_t
     kRowGroup = 7,       // one row group: its row count, deleted rows and blocks
     kRowBlock = 8,       // rows of a row-format column group, as records in slots
     kColumnBlock = 9,    // rows of a column-format column group, one mini-page per column
+    kBTreeLeaf = 10,     // a B+tree's entries, in key order (index/btree.h)
+    kBTreeInternal = 11, // a B+tree's separators and children
+    kHashDirectory = 12, // a hash index's bucket list (index/hash_index.h)
+    kHashBucket = 13,    // a hash index's entries for one bucket
 };
 
 // The type's name, e.g. "overflow"; "unknown" for values outside the enum.

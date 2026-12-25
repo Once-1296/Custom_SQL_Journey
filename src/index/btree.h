@@ -1,0 +1,142 @@
+#pragma once
+
+// A B+tree in the pager's pages: an ordered map from byte strings (keys, compared as memcmp and
+// then by length) to 64-bit values. Indexes (index/index.h) keep encoded keys in it
+// (index/key.h), with the row ID as the value.
+//
+// Every node is a page. Leaves hold the entries in key order and link to their right sibling, so
+// a range is read by walking leaves; internal nodes hold separator keys and child pages: the
+// leftmost child for keys below the first separator, then one child per separator, for keys from
+// that separator up. Each page is laid out (after the page header) as
+//
+//     offset  size  field
+//         16     2  entry count
+//         18     4  leaf: the right sibling (0 for the last leaf); internal: the leftmost child
+//         22     2  reserved, 0
+//         24     …  entries, one after another: key length (2), key, then the value (8) in a
+//                   leaf or the child page (4) in an internal node
+//
+// The root page never moves, so the catalog can keep its number: when the root splits, its
+// entries move into two new pages under it, and when it is left with one child, that child moves
+// up into it. A node that falls below a quarter full merges with a sibling, or takes entries from
+// one. A tree with no entries is its root alone.
+//
+// Nodes are read whole, changed and written back: simple, and fast enough at these page sizes.
+
+#include "common/status.h"
+#include "storage/pager.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace mapsql
+{
+
+class BTree
+{
+public:
+    // The longest key a tree in pages of `page_size` bytes holds: enough for eight entries a node.
+    static constexpr std::size_t MaxKeySize(std::uint32_t page_size) noexcept
+    {
+        return (page_size - kNodeHeader) / 8 - kLeafEntryOverhead;
+    }
+
+    // A new, empty tree.
+    static Result<BTree> Create(Pager &pager);
+    // The tree whose root is `root`.
+    static BTree Open(Pager &pager, PageId root) noexcept { return BTree(pager, root); }
+
+    PageId Root() const noexcept { return root_; }
+
+    // Adds an entry: false, changing nothing, if the key is there already. kInvalidArgument for a
+    // key longer than MaxKeySize.
+    Result<bool> Insert(std::string_view key, std::uint64_t value);
+    // Removes an entry: false if there was none with the key.
+    Result<bool> Erase(std::string_view key);
+    Result<std::optional<std::uint64_t>> Find(std::string_view key);
+
+    // A position in the tree, reading its entries in order. It holds a copy of one leaf, so the
+    // tree must not change while one is in use, and it must not outlive this BTree object.
+    class Cursor
+    {
+    public:
+        bool Valid() const noexcept { return at_ < entries_.size(); }
+        const std::string &Key() const noexcept { return entries_[at_].first; }
+        std::uint64_t Value() const noexcept { return entries_[at_].second; }
+        Status Next();
+
+    private:
+        friend class BTree;
+        explicit Cursor(BTree *tree) noexcept : tree_(tree) {}
+        Status Load(PageId leaf);
+
+        BTree *tree_;
+        std::vector<std::pair<std::string, std::uint64_t>> entries_;
+        std::size_t at_ = 0;
+        PageId next_;
+    };
+
+    // The first entry whose key is `key` or more.
+    Result<Cursor> Seek(std::string_view key);
+    Result<Cursor> First();
+
+    // Every entry gone; every page but the root freed.
+    Status Clear();
+    // Every page freed, the root too. The tree must not be used afterwards.
+    Status Drop();
+
+    // For tests: the number of entries, after checking the whole structure (keys in order within
+    // and across nodes, separators bounding their children, every leaf at one depth, sibling
+    // links in order, nodes at least a quarter full except the root). kCorruption if not.
+    Result<std::uint64_t> Check();
+    // For tests: how many levels the tree has (1: the root is a leaf).
+    Result<int> Height();
+
+private:
+    static constexpr std::size_t kNodeHeader = 24;
+    static constexpr std::size_t kLeafEntryOverhead = 2 + 8;
+    static constexpr std::size_t kInternalEntryOverhead = 2 + 4;
+
+    // A node as read from its page.
+    struct Node
+    {
+        bool leaf = true;
+        PageId link; // leaf: right sibling; internal: leftmost child
+        std::vector<std::string> keys;
+        std::vector<std::uint64_t> values; // leaf: values; internal: child page numbers
+    };
+
+    BTree(Pager &pager, PageId root) noexcept : pager_(&pager), root_(root) {}
+
+    Result<Node> ReadNode(PageId page);
+    Status WriteNode(PageId page, const Node &node);
+    std::size_t Usable() const noexcept;
+    static std::size_t Bytes(const Node &node) noexcept;
+    bool Fits(const Node &node) const noexcept { return Bytes(node) <= Usable(); }
+    bool Underfull(const Node &node) const noexcept { return Bytes(node) < Usable() / 4; }
+
+    // The pages from the root to the leaf where `key` belongs, with the child index taken at
+    // each internal node.
+    struct Step
+    {
+        PageId page;
+        Node node;
+        std::size_t child = 0;
+    };
+    Result<std::vector<Step>> Descend(std::string_view key);
+
+    Status SplitAndWrite(std::vector<Step> &path, std::size_t level);
+    Status FixUnderflow(std::vector<Step> &path, std::size_t level);
+    Status FreeSubtree(PageId page, bool keep);
+    Status CheckNode(PageId page, int depth, int &leaf_depth, const std::string *low,
+                     const std::string *high, std::vector<PageId> &leaves, std::uint64_t &count);
+
+    Pager *pager_;
+    PageId root_;
+};
+
+} // namespace mapsql

@@ -49,6 +49,14 @@ std::string_view PageTypeName(PageType type) noexcept
         return "row block";
     case PageType::kColumnBlock:
         return "column block";
+    case PageType::kBTreeLeaf:
+        return "B+tree leaf";
+    case PageType::kBTreeInternal:
+        return "B+tree node";
+    case PageType::kHashDirectory:
+        return "hash directory";
+    case PageType::kHashBucket:
+        return "hash bucket";
     }
     return "unknown";
 }

@@ -34,6 +34,7 @@ add_library(mapsql_objects OBJECT
     execution/expression_executor.cpp
     execution/functions.cpp
     execution/vector.cpp
+    index/btree.cpp
     layout/layout.cpp
     net/noise.cpp
     net/protocol.cpp

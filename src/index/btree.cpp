@@ -1,0 +1,581 @@
+#include "index/btree.h"
+
+#include "common/endian.h"
+#include "storage/page.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace mapsql
+{
+namespace
+{
+
+constexpr std::size_t kNodeCountOffset = 16;
+constexpr std::size_t kNodeLinkOffset = 18;
+constexpr int kMaxBTreeDepth = 64;
+
+Status TreeDamaged(const std::string &what)
+{
+    return DamagedFile("a B+tree " + what);
+}
+
+} // namespace
+
+Result<BTree> BTree::Create(Pager &pager)
+{
+    MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager.Allocate(PageType::kBTreeLeaf));
+    const PageId root = page.Id();
+    page.Release();
+    BTree tree(pager, root);
+    // A zeroed page's link would read as page 0: an empty node says "no sibling" properly.
+    MAPSQL_RETURN_IF_ERROR(tree.WriteNode(root, Node{}));
+    return tree;
+}
+
+std::size_t BTree::Usable() const noexcept
+{
+    return pager_->PageSize() - kNodeHeader;
+}
+
+std::size_t BTree::Bytes(const Node &node) noexcept
+{
+    const std::size_t overhead = node.leaf ? kLeafEntryOverhead : kInternalEntryOverhead;
+    std::size_t bytes = 0;
+    for (const std::string &key : node.keys)
+    {
+        bytes += overhead + key.size();
+    }
+    return bytes;
+}
+
+Result<BTree::Node> BTree::ReadNode(PageId page)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(page));
+    const std::span<const std::byte> data = guard.Data();
+    const PageType type = GetPageType(data);
+    if (type != PageType::kBTreeLeaf && type != PageType::kBTreeInternal)
+    {
+        return TreeDamaged("page " + std::to_string(page.Value()) + " has the wrong type");
+    }
+    Node node;
+    node.leaf = type == PageType::kBTreeLeaf;
+    const std::size_t count = LoadLe<std::uint16_t>(data.data() + kNodeCountOffset);
+    node.link = LoadPageId(data.data() + kNodeLinkOffset);
+    const std::size_t value_size = node.leaf ? 8 : 4;
+    std::size_t at = kNodeHeader;
+    node.keys.reserve(count);
+    node.values.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (at + 2 > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        const std::size_t length = LoadLe<std::uint16_t>(data.data() + at);
+        at += 2;
+        if (at + length + value_size > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        node.keys.emplace_back(reinterpret_cast<const char *>(data.data() + at), length);
+        at += length;
+        node.values.push_back(node.leaf ? LoadLe<std::uint64_t>(data.data() + at)
+                                        : LoadPageId(data.data() + at).Value());
+        at += value_size;
+    }
+    return node;
+}
+
+Status BTree::WriteNode(PageId page, const Node &node)
+{
+    if (!Fits(node))
+    {
+        // Never written past the page: a node that doesn't fit is a mistake in this file.
+        return Status(ErrorCode::kInternal, "a B+tree node doesn't fit its page");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, pager_->Write(page));
+    const std::span<std::byte> data = guard.Data();
+    SetPageType(data, node.leaf ? PageType::kBTreeLeaf : PageType::kBTreeInternal);
+    StoreLe(data.data() + kNodeCountOffset, static_cast<std::uint16_t>(node.keys.size()));
+    StorePageId(data.data() + kNodeLinkOffset, node.link);
+    std::fill(data.begin() + kNodeLinkOffset + 4, data.end(), std::byte{0});
+    std::size_t at = kNodeHeader;
+    for (std::size_t i = 0; i < node.keys.size(); ++i)
+    {
+        const std::string &key = node.keys[i];
+        StoreLe(data.data() + at, static_cast<std::uint16_t>(key.size()));
+        at += 2;
+        std::memcpy(data.data() + at, key.data(), key.size());
+        at += key.size();
+        if (node.leaf)
+        {
+            StoreLe(data.data() + at, node.values[i]);
+            at += 8;
+        }
+        else
+        {
+            StorePageId(data.data() + at, PageId(static_cast<std::uint32_t>(node.values[i])));
+            at += 4;
+        }
+    }
+    return Status::Ok();
+}
+
+Result<std::vector<BTree::Step>> BTree::Descend(std::string_view key)
+{
+    std::vector<Step> path;
+    PageId page = root_;
+    for (int depth = 0;; ++depth)
+    {
+        if (depth > kMaxBTreeDepth)
+        {
+            return TreeDamaged("is too deep (its nodes may loop)");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(Node node, ReadNode(page));
+        if (node.leaf)
+        {
+            path.push_back({page, std::move(node), 0});
+            return path;
+        }
+        // Child i (from 0, the leftmost) holds keys from separator i - 1 up.
+        const std::size_t child = static_cast<std::size_t>(
+            std::upper_bound(node.keys.begin(), node.keys.end(), key) - node.keys.begin());
+        const PageId next =
+            child == 0 ? node.link : PageId(static_cast<std::uint32_t>(node.values[child - 1]));
+        path.push_back({page, std::move(node), child});
+        page = next;
+    }
+}
+
+Result<bool> BTree::Insert(std::string_view key, std::uint64_t value)
+{
+    if (key.size() > MaxKeySize(pager_->PageSize()))
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "a B+tree key can be at most " +
+                          std::to_string(MaxKeySize(pager_->PageSize())) + " bytes");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(std::vector<Step> path, Descend(key));
+    Node &leaf = path.back().node;
+    const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
+    if (it != leaf.keys.end() && *it == key)
+    {
+        return false;
+    }
+    const auto position = it - leaf.keys.begin();
+    leaf.keys.insert(it, std::string(key));
+    leaf.values.insert(leaf.values.begin() + position, value);
+    MAPSQL_RETURN_IF_ERROR(SplitAndWrite(path, path.size() - 1));
+    return true;
+}
+
+Status BTree::SplitAndWrite(std::vector<Step> &path, std::size_t level)
+{
+    Step &step = path[level];
+    Node &node = step.node;
+    if (Fits(node))
+    {
+        return WriteNode(step.page, node);
+    }
+    // Cut where the bytes are split about in half, leaving each side at least one entry (an
+    // internal node gives one more, its middle entry, to the parent).
+    const std::size_t overhead = node.leaf ? kLeafEntryOverhead : kInternalEntryOverhead;
+    const std::size_t count = node.keys.size();
+    const std::size_t half = Bytes(node) / 2;
+    std::size_t cut = 0;
+    for (std::size_t bytes = 0; cut < count && bytes + overhead + node.keys[cut].size() <= half;
+         ++cut)
+    {
+        bytes += overhead + node.keys[cut].size();
+    }
+    cut = std::clamp<std::size_t>(cut, 1, node.leaf ? count - 1 : count - 2);
+    Node left;
+    Node right;
+    left.leaf = right.leaf = node.leaf;
+    std::string separator;
+    left.keys.assign(node.keys.begin(), node.keys.begin() + static_cast<std::ptrdiff_t>(cut));
+    left.values.assign(node.values.begin(), node.values.begin() + static_cast<std::ptrdiff_t>(cut));
+    if (node.leaf)
+    {
+        separator = node.keys[cut];
+        right.keys.assign(node.keys.begin() + static_cast<std::ptrdiff_t>(cut), node.keys.end());
+        right.values.assign(node.values.begin() + static_cast<std::ptrdiff_t>(cut),
+                            node.values.end());
+    }
+    else
+    {
+        // The middle entry moves up: its key separates the halves, its child leads the right one.
+        left.link = node.link;
+        separator = node.keys[cut];
+        right.link = PageId(static_cast<std::uint32_t>(node.values[cut]));
+        right.keys.assign(node.keys.begin() + static_cast<std::ptrdiff_t>(cut) + 1,
+                          node.keys.end());
+        right.values.assign(node.values.begin() + static_cast<std::ptrdiff_t>(cut) + 1,
+                            node.values.end());
+    }
+    const PageType type = node.leaf ? PageType::kBTreeLeaf : PageType::kBTreeInternal;
+    MAPSQL_ASSIGN_OR_RETURN(WriteGuard right_guard, pager_->Allocate(type));
+    const PageId right_page = right_guard.Id();
+    right_guard.Release();
+    if (level == 0)
+    {
+        // The root stays where it is: both halves move to new pages under it.
+        MAPSQL_ASSIGN_OR_RETURN(WriteGuard left_guard, pager_->Allocate(type));
+        const PageId left_page = left_guard.Id();
+        left_guard.Release();
+        if (node.leaf)
+        {
+            right.link = node.link;
+            left.link = right_page;
+        }
+        MAPSQL_RETURN_IF_ERROR(WriteNode(left_page, left));
+        MAPSQL_RETURN_IF_ERROR(WriteNode(right_page, right));
+        Node root;
+        root.leaf = false;
+        root.link = left_page;
+        root.keys = {std::move(separator)};
+        root.values = {right_page.Value()};
+        return WriteNode(root_, root);
+    }
+    if (node.leaf)
+    {
+        right.link = node.link;
+        left.link = right_page;
+    }
+    MAPSQL_RETURN_IF_ERROR(WriteNode(step.page, left));
+    MAPSQL_RETURN_IF_ERROR(WriteNode(right_page, right));
+    Step &parent = path[level - 1];
+    const auto at = static_cast<std::ptrdiff_t>(parent.child);
+    parent.node.keys.insert(parent.node.keys.begin() + at, std::move(separator));
+    parent.node.values.insert(parent.node.values.begin() + at, right_page.Value());
+    return SplitAndWrite(path, level - 1);
+}
+
+Result<bool> BTree::Erase(std::string_view key)
+{
+    MAPSQL_ASSIGN_OR_RETURN(std::vector<Step> path, Descend(key));
+    Node &leaf = path.back().node;
+    const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
+    if (it == leaf.keys.end() || *it != key)
+    {
+        return false;
+    }
+    leaf.values.erase(leaf.values.begin() + (it - leaf.keys.begin()));
+    leaf.keys.erase(it);
+    // A separator equal to the erased key may stay: it still bounds the keys around it.
+    if (path.size() == 1 || !Underfull(leaf))
+    {
+        MAPSQL_RETURN_IF_ERROR(WriteNode(path.back().page, leaf));
+        return true;
+    }
+    MAPSQL_RETURN_IF_ERROR(FixUnderflow(path, path.size() - 1));
+    return true;
+}
+
+Status BTree::FixUnderflow(std::vector<Step> &path, std::size_t level)
+{
+    Step &step = path[level];
+    Node &parent = path[level - 1].node;
+    const std::size_t child = path[level - 1].child;
+    const auto child_page = [&](std::size_t i)
+    { return i == 0 ? parent.link : PageId(static_cast<std::uint32_t>(parent.values[i - 1])); };
+    // The pair of neighbors to merge or balance: this node and the one to its right, or to its
+    // left when it is the last child.
+    const bool with_right = child < parent.keys.size();
+    const std::size_t left_index = with_right ? child : child - 1;
+    const PageId left_page = child_page(left_index);
+    const PageId right_page = child_page(left_index + 1);
+    Node left;
+    Node right;
+    if (with_right)
+    {
+        left = std::move(step.node);
+        MAPSQL_ASSIGN_OR_RETURN(right, ReadNode(right_page));
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(left, ReadNode(left_page));
+        right = std::move(step.node);
+    }
+    if (left.leaf != right.leaf)
+    {
+        return TreeDamaged("has leaves at different depths");
+    }
+    std::string &separator = parent.keys[left_index];
+    // All the entries of both, in order; an internal pair also takes the separator between them,
+    // with the right node's leftmost child.
+    Node all;
+    all.leaf = left.leaf;
+    all.link = left.link;
+    all.keys = std::move(left.keys);
+    all.values = std::move(left.values);
+    if (!all.leaf)
+    {
+        all.keys.push_back(separator);
+        all.values.push_back(right.link.Value());
+    }
+    all.keys.insert(all.keys.end(), std::make_move_iterator(right.keys.begin()),
+                    std::make_move_iterator(right.keys.end()));
+    all.values.insert(all.values.end(), right.values.begin(), right.values.end());
+    if (all.leaf)
+    {
+        all.link = right.link;
+    }
+    if (Fits(all))
+    {
+        // Merge into the left page; the right one goes, with its separator.
+        MAPSQL_RETURN_IF_ERROR(WriteNode(left_page, all));
+        MAPSQL_RETURN_IF_ERROR(pager_->Free(right_page));
+        parent.keys.erase(parent.keys.begin() + static_cast<std::ptrdiff_t>(left_index));
+        parent.values.erase(parent.values.begin() + static_cast<std::ptrdiff_t>(left_index));
+        if (level - 1 == 0 && parent.keys.empty())
+        {
+            // The root has one child left: that child moves up into the root page.
+            MAPSQL_RETURN_IF_ERROR(WriteNode(root_, all));
+            return pager_->Free(left_page);
+        }
+    }
+    else
+    {
+        // Too much for one page: share the entries out evenly instead.
+        const std::size_t overhead = all.leaf ? kLeafEntryOverhead : kInternalEntryOverhead;
+        const std::size_t count = all.keys.size();
+        const std::size_t half = Bytes(all) / 2;
+        std::size_t cut = 0;
+        for (std::size_t bytes = 0; cut < count && bytes + overhead + all.keys[cut].size() <= half;
+             ++cut)
+        {
+            bytes += overhead + all.keys[cut].size();
+        }
+        cut = std::clamp<std::size_t>(cut, 1, all.leaf ? count - 1 : count - 2);
+        Node new_left;
+        Node new_right;
+        new_left.leaf = new_right.leaf = all.leaf;
+        new_left.keys.assign(all.keys.begin(), all.keys.begin() + static_cast<std::ptrdiff_t>(cut));
+        new_left.values.assign(all.values.begin(),
+                               all.values.begin() + static_cast<std::ptrdiff_t>(cut));
+        if (all.leaf)
+        {
+            new_left.link = right_page;
+            new_right.link = all.link;
+            separator = all.keys[cut];
+            new_right.keys.assign(all.keys.begin() + static_cast<std::ptrdiff_t>(cut),
+                                  all.keys.end());
+            new_right.values.assign(all.values.begin() + static_cast<std::ptrdiff_t>(cut),
+                                    all.values.end());
+        }
+        else
+        {
+            new_left.link = all.link;
+            separator = all.keys[cut];
+            new_right.link = PageId(static_cast<std::uint32_t>(all.values[cut]));
+            new_right.keys.assign(all.keys.begin() + static_cast<std::ptrdiff_t>(cut) + 1,
+                                  all.keys.end());
+            new_right.values.assign(all.values.begin() + static_cast<std::ptrdiff_t>(cut) + 1,
+                                    all.values.end());
+        }
+        MAPSQL_RETURN_IF_ERROR(WriteNode(left_page, new_left));
+        MAPSQL_RETURN_IF_ERROR(WriteNode(right_page, new_right));
+    }
+    // The new separator can be longer than the old one, so the parent may now be too full.
+    if (!Fits(parent))
+    {
+        return SplitAndWrite(path, level - 1);
+    }
+    if (level - 1 == 0 || !Underfull(parent))
+    {
+        return WriteNode(path[level - 1].page, parent);
+    }
+    return FixUnderflow(path, level - 1);
+}
+
+Result<std::optional<std::uint64_t>> BTree::Find(std::string_view key)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<Step> path, Descend(key));
+    const Node &leaf = path.back().node;
+    const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
+    if (it == leaf.keys.end() || *it != key)
+    {
+        return std::optional<std::uint64_t>();
+    }
+    return std::optional<std::uint64_t>(
+        leaf.values[static_cast<std::size_t>(it - leaf.keys.begin())]);
+}
+
+Status BTree::Cursor::Load(PageId leaf)
+{
+    MAPSQL_ASSIGN_OR_RETURN(Node node, tree_->ReadNode(leaf));
+    if (!node.leaf)
+    {
+        return TreeDamaged("leaf links to a node that isn't a leaf");
+    }
+    entries_.clear();
+    for (std::size_t i = 0; i < node.keys.size(); ++i)
+    {
+        entries_.emplace_back(std::move(node.keys[i]), node.values[i]);
+    }
+    at_ = 0;
+    next_ = node.link;
+    return Status::Ok();
+}
+
+Status BTree::Cursor::Next()
+{
+    ++at_;
+    for (std::uint32_t hops = 0; at_ >= entries_.size() && next_.IsValid(); ++hops)
+    {
+        if (hops > tree_->pager_->PageCount())
+        {
+            return TreeDamaged("leaf chain loops");
+        }
+        MAPSQL_RETURN_IF_ERROR(Load(next_));
+    }
+    return Status::Ok();
+}
+
+Result<BTree::Cursor> BTree::Seek(std::string_view key)
+{
+    MAPSQL_ASSIGN_OR_RETURN(std::vector<Step> path, Descend(key));
+    Node &leaf = path.back().node;
+    Cursor cursor(this);
+    const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
+    cursor.at_ = static_cast<std::size_t>(it - leaf.keys.begin());
+    for (std::size_t i = 0; i < leaf.keys.size(); ++i)
+    {
+        cursor.entries_.emplace_back(std::move(leaf.keys[i]), leaf.values[i]);
+    }
+    cursor.next_ = leaf.link;
+    // Past this leaf's last key: the entry is the next leaf's first.
+    for (std::uint32_t hops = 0; !cursor.Valid() && cursor.next_.IsValid(); ++hops)
+    {
+        if (hops > pager_->PageCount())
+        {
+            return TreeDamaged("leaf chain loops");
+        }
+        MAPSQL_RETURN_IF_ERROR(cursor.Load(cursor.next_));
+    }
+    return cursor;
+}
+
+Result<BTree::Cursor> BTree::First()
+{
+    return Seek(std::string_view());
+}
+
+Status BTree::FreeSubtree(PageId page, bool keep)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const Node node, ReadNode(page));
+    if (!node.leaf)
+    {
+        MAPSQL_RETURN_IF_ERROR(FreeSubtree(node.link, false));
+        for (const std::uint64_t child : node.values)
+        {
+            MAPSQL_RETURN_IF_ERROR(FreeSubtree(PageId(static_cast<std::uint32_t>(child)), false));
+        }
+    }
+    return keep ? Status::Ok() : pager_->Free(page);
+}
+
+Status BTree::Clear()
+{
+    MAPSQL_RETURN_IF_ERROR(FreeSubtree(root_, true));
+    return WriteNode(root_, Node{});
+}
+
+Status BTree::Drop()
+{
+    return FreeSubtree(root_, false);
+}
+
+Status BTree::CheckNode(PageId page, int depth, int &leaf_depth, const std::string *low,
+                        const std::string *high, std::vector<PageId> &leaves, std::uint64_t &count)
+{
+    if (depth > kMaxBTreeDepth)
+    {
+        return TreeDamaged("is too deep (its nodes may loop)");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const Node node, ReadNode(page));
+    for (std::size_t i = 0; i < node.keys.size(); ++i)
+    {
+        if (i > 0 && !(node.keys[i - 1] < node.keys[i]))
+        {
+            return TreeDamaged("node's keys are out of order");
+        }
+        if ((low != nullptr && node.keys[i] < *low) || (high != nullptr && !(node.keys[i] < *high)))
+        {
+            return TreeDamaged("key is outside its separators");
+        }
+    }
+    if (page != root_ && Underfull(node))
+    {
+        return TreeDamaged("node is less than a quarter full");
+    }
+    if (node.leaf)
+    {
+        if (leaf_depth < 0)
+        {
+            leaf_depth = depth;
+        }
+        if (leaf_depth != depth)
+        {
+            return TreeDamaged("has leaves at different depths");
+        }
+        leaves.push_back(page);
+        count += node.keys.size();
+        return Status::Ok();
+    }
+    if (node.keys.empty() && page != root_)
+    {
+        return TreeDamaged("internal node has no separators");
+    }
+    for (std::size_t i = 0; i <= node.keys.size(); ++i)
+    {
+        const PageId child =
+            i == 0 ? node.link : PageId(static_cast<std::uint32_t>(node.values[i - 1]));
+        const std::string *child_low = i == 0 ? low : &node.keys[i - 1];
+        const std::string *child_high = i < node.keys.size() ? &node.keys[i] : high;
+        MAPSQL_RETURN_IF_ERROR(
+            CheckNode(child, depth + 1, leaf_depth, child_low, child_high, leaves, count));
+    }
+    return Status::Ok();
+}
+
+Result<std::uint64_t> BTree::Check()
+{
+    int leaf_depth = -1;
+    std::vector<PageId> leaves;
+    std::uint64_t count = 0;
+    MAPSQL_RETURN_IF_ERROR(CheckNode(root_, 0, leaf_depth, nullptr, nullptr, leaves, count));
+    for (std::size_t i = 0; i < leaves.size(); ++i)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const Node leaf, ReadNode(leaves[i]));
+        const PageId expected = i + 1 < leaves.size() ? leaves[i + 1] : PageId();
+        if (leaf.link != expected)
+        {
+            return TreeDamaged("leaf's sibling link is wrong");
+        }
+    }
+    return count;
+}
+
+Result<int> BTree::Height()
+{
+    int height = 1;
+    PageId page = root_;
+    while (true)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const Node node, ReadNode(page));
+        if (node.leaf)
+        {
+            return height;
+        }
+        if (++height > kMaxBTreeDepth)
+        {
+            return TreeDamaged("is too deep (its nodes may loop)");
+        }
+        page = node.link;
+    }
+}
+
+} // namespace mapsql
