@@ -36,7 +36,7 @@ jobs:
             cxx: clang++-18
             preset: asan
           - name: macOS Clang
-            os: macos-15
+            os: macos-latest
             cc: clang
             cxx: clang++
             preset: dev
