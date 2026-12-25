@@ -6,6 +6,7 @@ add_library(mapsql_core
     catalog/database.cpp
     common/arena.cpp
     common/crc32c.cpp
+    common/crypto.cpp
     common/diagnostic.cpp
     common/float_text.cpp
     common/interner.cpp
@@ -59,3 +60,8 @@ target_compile_definitions(mapsql_core PRIVATE
 )
 
 mapsql_configure_target(mapsql_core)
+
+# Secure random bytes come from the system: BCrypt on Windows (common/crypto.cpp).
+if(WIN32)
+    target_link_libraries(mapsql_core PRIVATE bcrypt)
+endif()
