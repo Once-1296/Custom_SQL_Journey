@@ -1208,9 +1208,10 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
     return result;
 }
 
-Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit)
+Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
+                        const StatementParameters *parameters)
 {
-    return interpreter_->Execute(statement, emit);
+    return interpreter_->Execute(statement, emit, parameters);
 }
 
 Result<StatementResult> Session::Execute(const SyntaxNode *statement)

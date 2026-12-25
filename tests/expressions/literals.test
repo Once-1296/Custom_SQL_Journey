@@ -114,5 +114,5 @@ TEXT 'VARCHAR(5)'
 ?
 :name
 ---
-error at `?`: parameters such as `?` need prepared statements, which arrive in Part 6 of the roadmap
-error at `:name`: parameters such as `:name` need prepared statements, which arrive in Part 6 of the roadmap
+error at `?`: parameters such as `?` need a prepared statement (mapsql_prepare in the C API), which gives them values
+error at `:name`: parameters such as `:name` need a prepared statement (mapsql_prepare in the C API), which gives them values

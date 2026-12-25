@@ -68,6 +68,7 @@ add_executable(mapsql_unit_tests
     unit/common/utf8_test.cpp
     unit/common/version_test.cpp
     unit/differential/sqlite_differential_test.cpp
+    unit/engine/parameters_test.cpp
     unit/engine/session_test.cpp
     unit/execution/expression_executor_test.cpp
     unit/layout/layout_docs_test.cpp

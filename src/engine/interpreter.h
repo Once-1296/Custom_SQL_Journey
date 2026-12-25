@@ -16,6 +16,7 @@
 #include "binder/expression_binder.h"
 #include "catalog/database.h"
 #include "common/status.h"
+#include "engine/parameters.h"
 #include "parser/syntax_tree.h"
 #include "types/value.h"
 
@@ -44,8 +45,11 @@ public:
     Interpreter(Database &database, StatementRunner run);
     ~Interpreter() override;
 
-    // Runs one statement of any kind, passing what it produces to `emit`.
-    Status Execute(const SyntaxNode *statement, const ResultSink &emit);
+    // Runs one statement of any kind, passing what it produces to `emit`. `parameters` are a
+    // prepared statement's values, which its parameter tokens bind to (not those of routine
+    // bodies it calls).
+    Status Execute(const SyntaxNode *statement, const ResultSink &emit,
+                   const StatementParameters *parameters = nullptr);
 
     // Calls a function written in SQL; ExecutionContext's FunctionCaller.
     Result<Value> CallFunction(std::string_view name, std::span<const Value> arguments);
@@ -56,6 +60,7 @@ public:
     const Value *Field(std::string_view row, std::string_view field) const override;
     const Status *CaughtError() const override;
     const RoutineSchema *Function(std::string_view name) const override;
+    const Value *Parameter(std::uint32_t offset) const override;
 
 private:
     enum class Flow
@@ -100,6 +105,7 @@ private:
     StatementRunner run_;
     std::vector<std::unique_ptr<Frame>> frames_; // frames_[0] is the session's
     Value return_value_;
+    const StatementParameters *parameters_ = nullptr;
     // Routine bodies, parsed once: by name, with the text they were parsed from.
     std::map<std::string, std::pair<std::string, std::shared_ptr<SyntaxTree>>, std::less<>> bodies_;
 };

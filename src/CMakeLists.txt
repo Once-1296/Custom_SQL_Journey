@@ -17,6 +17,7 @@ add_library(mapsql_core
     common/version.cpp
     engine/changes.cpp
     engine/interpreter.cpp
+    engine/parameters.cpp
     engine/session.cpp
     execution/cast.cpp
     execution/executor.cpp

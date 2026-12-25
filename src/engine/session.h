@@ -38,6 +38,7 @@ struct StatementResult
 //
 // After each statement that changes the database, the session flushes it to its file.
 class Interpreter;
+struct StatementParameters;
 class ScriptNames;
 
 // Receives each result a statement produces: a script statement (a loop, say) may produce many.
@@ -57,7 +58,8 @@ public:
 
     // Runs one statement of a parsed script, which must have no syntax errors, passing each
     // result it produces to `emit`. Variables declared at the top level last for the session.
-    Status Execute(const SyntaxNode *statement, const ResultSink &emit);
+    Status Execute(const SyntaxNode *statement, const ResultSink &emit,
+                   const StatementParameters *parameters = nullptr);
     // The same, returning the last result (an empty one if there was none).
     Result<StatementResult> Execute(const SyntaxNode *statement);
 

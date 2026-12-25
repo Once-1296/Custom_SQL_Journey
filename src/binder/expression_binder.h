@@ -42,6 +42,9 @@ public:
     virtual const Status *CaughtError() const = 0;
     // A function written in SQL, or nullptr.
     virtual const RoutineSchema *Function(std::string_view name) const = 0;
+    // The value of the prepared statement's parameter whose token starts at `offset` (NULL if
+    // it wasn't given one), or nullptr outside a prepared statement.
+    virtual const Value *Parameter(std::uint32_t /*offset*/) const { return nullptr; }
 };
 
 // What expression binding needs from the query around it: the columns names refer to, and the

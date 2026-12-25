@@ -269,9 +269,17 @@ Result<ExprPtr> ExpressionBinder::Bind(const ast::Expr &expr)
     case NodeKind::kLiteral:
         return BindLiteral(ast::Literal(node));
     case NodeKind::kParameterExpr:
+        if (const ScriptNames *names = scope_ != nullptr ? scope_->Names() : nullptr)
+        {
+            if (const Value *value = names->Parameter(expr.Span().offset))
+            {
+                return std::make_unique<BoundConstant>(*value, expr.Span());
+            }
+        }
         return Status(ErrorCode::kNotSupported,
                       "parameters such as `" + std::string(expr.Text()) +
-                          "` need prepared statements, which arrive in Part 6 of the roadmap")
+                          "` need a prepared statement (mapsql_prepare in the C API), which "
+                          "gives them values")
             .WithSpan(expr.Span());
     case NodeKind::kNameRef:
         if (scope_ == nullptr)

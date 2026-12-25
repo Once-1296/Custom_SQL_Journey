@@ -250,9 +250,23 @@ const RoutineSchema *Interpreter::Function(std::string_view name) const
 
 // ----- Statements ---------------------------------------------------------------------------
 
-Status Interpreter::Execute(const SyntaxNode *statement, const ResultSink &emit)
+const Value *Interpreter::Parameter(std::uint32_t offset) const
 {
-    MAPSQL_ASSIGN_OR_RETURN(const Flow flow, Run(statement, emit));
+    // Only the prepared statement's own text has the parameters, not a routine's body.
+    if (parameters_ == nullptr || frames_.size() > 1)
+    {
+        return nullptr;
+    }
+    return parameters_->At(offset);
+}
+
+Status Interpreter::Execute(const SyntaxNode *statement, const ResultSink &emit,
+                            const StatementParameters *parameters)
+{
+    parameters_ = parameters;
+    Result<Flow> ran = Run(statement, emit);
+    parameters_ = nullptr;
+    MAPSQL_ASSIGN_OR_RETURN(const Flow flow, std::move(ran));
     switch (flow)
     {
     case Flow::kBreak:
