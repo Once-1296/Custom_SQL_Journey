@@ -182,19 +182,32 @@ Outcome RunRecord(Session &session, const Record &record)
     {
         return outcome;
     }
-    const StatementResult &result = results->back();
-    for (const LogicalType &type : result.types)
+    // A script may produce several results (a loop's queries): their rows, in order, with the
+    // first one's column types.
+    bool typed = false;
+    for (const StatementResult &result : *results)
     {
-        outcome.types += TypeLetter(type);
-    }
-    for (const std::vector<Value> &row : result.rows)
-    {
-        std::string line;
-        for (std::size_t i = 0; i < row.size(); ++i)
+        if (result.columns.empty())
         {
-            line += (i > 0 ? "\t" : "") + Cell(row[i]);
+            continue;
         }
-        outcome.rows.push_back(std::move(line));
+        if (!typed)
+        {
+            for (const LogicalType &type : result.types)
+            {
+                outcome.types += TypeLetter(type);
+            }
+            typed = true;
+        }
+        for (const std::vector<Value> &row : result.rows)
+        {
+            std::string line;
+            for (std::size_t i = 0; i < row.size(); ++i)
+            {
+                line += (i > 0 ? "\t" : "") + Cell(row[i]);
+            }
+            outcome.rows.push_back(std::move(line));
+        }
     }
     if (record.rowsort)
     {

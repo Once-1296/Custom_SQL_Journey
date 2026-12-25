@@ -64,10 +64,12 @@ TEST(ShellTest, ASemicolonInsideAStringDoesNotEndTheStatement)
 
 TEST(ShellTest, ABlockEndsAtTheSemicolonAfterItsEnd)
 {
-    const Session session = RunSession("FOR r IN (SELECT 1) DO\n  SELECT 2;\nEND FOR;\n");
-    EXPECT_EQ(session.exit_code, 1);
-    EXPECT_EQ(session.err, "error: scripting statements (variables, control flow, functions and "
-                           "procedures) arrive in Part 5 of the roadmap\n");
+    // The `;` after SELECT 2 doesn't end the FOR; the one after END FOR does. Each of the loop's
+    // queries prints its result.
+    const Session session =
+        RunSession("FOR r IN (SELECT 1 AS a) DO\n  SELECT r.a + 1 AS b;\nEND FOR;\n");
+    EXPECT_EQ(session.exit_code, 0) << session.err;
+    EXPECT_EQ(session.out, " b\n---\n 2\n(1 row)\n");
 }
 
 TEST(ShellTest, TheLastStatementOfAScriptMayLeaveOutItsSemicolon)

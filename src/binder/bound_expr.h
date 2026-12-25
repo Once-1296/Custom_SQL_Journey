@@ -50,6 +50,7 @@ enum class BoundExprKind : std::uint8_t
     kFunction,
     kAggregate,
     kSubquery,
+    kUserCall,
 };
 
 class BoundExpr
@@ -369,6 +370,24 @@ private:
     SubqueryKind subquery_;
     std::unique_ptr<LogicalPlan> plan_;
     bool correlated_;
+};
+
+// A call of a function written in SQL (CREATE FUNCTION). The arguments have the parameters'
+// types; the executor runs the function's body for each row through ExecutionContext.
+class BoundUserCall final : public BoundExprNode<BoundUserCall, BoundExprKind::kUserCall>
+{
+public:
+    BoundUserCall(std::string name, std::vector<ExprPtr> arguments, LogicalType type,
+                  SourceSpan span = {})
+        : BoundExprNode(type, span, std::move(arguments)), name_(std::move(name))
+    {
+    }
+    const std::string &Name() const noexcept { return name_; }
+    bool SameAs(const BoundUserCall &other) const { return name_ == other.name_; }
+    std::string ToString() const override;
+
+private:
+    std::string name_;
 };
 
 // ----- Helpers ------------------------------------------------------------------------------

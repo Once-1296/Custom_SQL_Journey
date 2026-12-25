@@ -7,6 +7,8 @@
 #include "types/value.h"
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,32 +29,50 @@ struct StatementResult
     std::string text;
 };
 
-// Runs statements against a database: queries, INSERT, UPDATE, DELETE, TRUNCATE and EXPLAIN, and
-// the statements that define and inspect tables: CREATE TABLE (columns with NOT NULL and DEFAULT,
-// and a layout), DROP TABLE, ALTER TABLE ... SET LAYOUT, SHOW TABLES, SHOW COLUMNS and SHOW
-// LAYOUT. Any other statement fails with kNotSupported, naming the part of the roadmap that
+// Runs statements against a database: scripts (variables, control flow, functions and
+// procedures, through engine/interpreter.h), queries, INSERT, UPDATE, DELETE, TRUNCATE and EXPLAIN,
+// and the statements that define and inspect tables: CREATE TABLE (columns with NOT NULL and
+// DEFAULT, and a layout), DROP TABLE, ALTER TABLE ... SET LAYOUT, SHOW TABLES, SHOW COLUMNS and
+// SHOW LAYOUT. Any other statement fails with kNotSupported, naming the part of the roadmap that
 // brings it. Errors about a part of the statement carry its span (Status::Span).
 //
 // After each statement that changes the database, the session flushes it to its file.
+class Interpreter;
+class ScriptNames;
+
+// Receives each result a statement produces: a script statement (a loop, say) may produce many.
+using ResultSink = std::function<void(StatementResult)>;
+
 class Session
 {
 public:
-    explicit Session(Database &database) : database_(database) {}
+    explicit Session(Database &database);
+    ~Session();
+    Session(const Session &) = delete;
+    Session &operator=(const Session &) = delete;
 
     // The built-in layout (row, column or pax) of tables created without a layout clause; row
     // unless changed. Tests run the same statements under every layout this way.
     void SetDefaultLayout(std::string name) { default_layout_ = std::move(name); }
 
-    // Runs one statement of a parsed script, which must have no syntax errors.
+    // Runs one statement of a parsed script, which must have no syntax errors, passing each
+    // result it produces to `emit`. Variables declared at the top level last for the session.
+    Status Execute(const SyntaxNode *statement, const ResultSink &emit);
+    // The same, returning the last result (an empty one if there was none).
     Result<StatementResult> Execute(const SyntaxNode *statement);
 
-    // Parses `sql` and runs its statements in order, stopping at the first error. A syntax error
-    // is kSyntaxError, its message starting with the position: "1:8: expected ...".
+    // Parses `sql` and runs its statements in order, stopping at the first error, and returns
+    // every result. A syntax error is kSyntaxError, its message starting with the position:
+    // "1:8: expected ...".
     Result<std::vector<StatementResult>> Run(std::string_view sql);
 
 private:
+    // A statement that isn't a scripting one (or a query node, for FOR), with a script's names.
+    Result<StatementResult> RunSimple(const SyntaxNode *statement, const ScriptNames *names);
+
     Database &database_;
     std::string default_layout_ = "row";
+    std::unique_ptr<Interpreter> interpreter_;
 };
 
 } // namespace mapsql

@@ -38,6 +38,8 @@ std::string_view ErrorCodeName(ErrorCode code) noexcept
         return "NotSupported";
     case ErrorCode::kInternal:
         return "Internal";
+    case ErrorCode::kRaised:
+        return "Raised";
     case ErrorCode::kResourceExhausted:
         return "ResourceExhausted";
     }

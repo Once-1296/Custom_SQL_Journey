@@ -46,6 +46,9 @@ enum class ErrorCode : std::uint8_t
     // A limit was reached, e.g. every buffer frame is pinned or the file has the most pages it
     // can address.
     kResourceExhausted = 14,
+
+    // A script said so: RAISE.
+    kRaised = 15,
 };
 
 // The code's name, e.g. "SyntaxError": "OK" for kOk and "Unknown" for values outside the enum.

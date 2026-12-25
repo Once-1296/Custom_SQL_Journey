@@ -206,8 +206,46 @@ END;
 
 `LET` declares a variable (its type comes from the value if none is written) and `SET` assigns to
 one. `FOR` loops over the rows of a query, or over the integers from one bound to the other,
-inclusive. Inside `CATCH`, the error that was raised can be inspected with functions defined in a
-later chapter.
+inclusive. Inside `CATCH`, the error that was raised can be inspected with `error_code()` and
+`error_message()`.
+
+**Variables.** A variable has a type for its whole life: `LET x DECIMAL(6, 2) = 3` or, without a
+type, the type of its first value (`LET x = NULL` needs one written). `SET` converts the value to
+that type as an `INSERT` converts values to a column's type. A variable lasts until the end of the
+block it is declared in (the body of an `IF`, `WHILE`, `FOR` or `TRY`, or of a function); top-level
+variables last for the whole session. A block sees the variables of the blocks around it, and may
+declare its own of the same name.
+
+**Names.** In a statement, a name may be a column or a variable. When it could be both, the
+statement is an error that asks for the column to be qualified (`orders.amount`), so a variable
+never silently stands in for a column or the other way round. `FOR o IN (query)` makes `o` a row,
+whose fields are the query's columns: `o.amount`.
+
+**Control flow.** `IF` and `WHILE` conditions, like `WHERE`, hold only when they are `TRUE`; `NULL`
+counts as false. `FOR` over a query reads all of its rows before the first round, so the body may
+change the tables it reads. `FOR` over a range evaluates both bounds once. `BREAK` leaves the
+innermost loop and `CONTINUE` starts its next round.
+
+**Output.** Every query a script runs, at any depth, produces its result: a loop that runs a
+`SELECT` three times shows three results.
+
+**Errors.** `RAISE` stops with its value, turned into text, as the error message (code `Raised`).
+`TRY` runs its block; if a statement in it fails, the script goes on with the `CATCH` block, where
+`error_code()` (`'DataError'`, `'Raised'`, …) and `error_message()` describe the error, and then
+after `END TRY`. Errors that mean the database file or MapSQL itself is broken (`Corruption`,
+`IoError`, `Internal`) aren't caught. Without transactions (Part 9), what the failed block changed
+before the error stays changed.
+
+**Functions and procedures.** A function computes a value and can be called wherever an expression
+goes, once per row in a query; its arguments convert to its parameters' types and its `RETURN`
+value to its result type, and it must end with `RETURN`. A function may read data, with
+subqueries in its expressions and `FOR` loops, but not change it: `CREATE FUNCTION` refuses a body
+with `INSERT`, `UPDATE`, `DELETE`, a definition, `CALL` or a query on its own. A procedure, run with
+`CALL`, may do anything, and its queries show their results; its `RETURN` takes no value. Each call
+runs in a frame of its own: it sees its parameters and its own variables, not the caller's.
+Functions and procedures may call themselves and each other, up to 64 calls deep. They are stored
+in the database and share one namespace; `DROP FUNCTION` and `DROP PROCEDURE` each drop only
+their kind.
 
 ## Utility statements
 
@@ -238,6 +276,10 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | `INTERSECT` binds tighter than `UNION`/`EXCEPT` | All equal (SQLite) | Standard SQL and PostgreSQL |
 | No `NATURAL JOIN` in v0 | Support it | It silently depends on column names matching; `USING` is explicit |
 | The last top-level `;` is optional | Always required | Convenient for one-line queries in bindings |
+| A name that is both a column and a variable is an error asking to qualify the column (chosen by the user on 2026-12-25) | Columns win; variables win | No silent surprises in either direction |
+| Variables are block-scoped; top-level ones last for the session (chosen 2026-12-25) | Script-wide variables | Like most languages; the shell can keep values between statements |
+| Functions may read but not change data; procedures may do anything (chosen 2026-12-25) | Functions may change data (PostgreSQL) | A function evaluated per row can't change the table being scanned |
+| Every query a script runs shows its result, at any depth (chosen 2026-12-25) | Only top-level results | Easy to follow and to debug, as in T-SQL and psql |
 
 ## Decisions pending review
 
@@ -262,3 +304,10 @@ Made while building Part 4.
 | Views can't be changed with INSERT, UPDATE or DELETE | Updatable views | Clear rules for which views are updatable are a feature of their own |
 | `ALTER TABLE` rewrites the table's rows for any change to its columns (adding one fills it with its DEFAULT); a change the rows don't allow (NOT NULL on a NULL, a value CAST can't convert, a constraint the rows break) leaves the table as it was | Change only the catalog where possible | One code path that always checks the rows; tables are rewritten anyway when columns are added or dropped |
 | A column a constraint uses can't be dropped, a column a CHECK uses can't be renamed (the CHECK's SQL names it), and a column in a key or a foreign key can't change its type | Drop or rewrite the constraints too | Nothing disappears silently; there is no `DROP CONSTRAINT` yet to do it explicitly |
+| RAISE's error has a code of its own, `Raised`, and its message is the value as text | `DataError`, or SQLSTATE-style codes | A script's own errors are told apart from the engine's in `error_code()` and, from Part 6, in the C API |
+| TRY catches every error except `Corruption`, `IoError` and `Internal` | Catch everything | Those mean the file or MapSQL is broken; carrying on would only make it worse |
+| A statement in a script is bound each time it runs, with variables as constants of their current values | Bind once and read variables while running | Simple and always right (a variable's type and value are known when the statement starts); scripts are rarely hot enough for the cost to show |
+| A function's body may not contain a query on its own (its queries are subqueries and FOR loops) | Run it and discard the rows | A query whose rows go nowhere is almost always a mistake in a function |
+| A function sees NULL arguments (it isn't strict) | Make functions strict, as the built-ins are | A function can decide what NULL means for it (`coalesce`-like functions need that) |
+| Functions and procedures can be nested 64 calls deep | Unlimited, or a setting | Recursion that runs away fails fast with a clear message instead of exhausting the stack |
+| User functions can't be called in CHECK constraints or DEFAULTs | Allow them | Those are bound outside any script, and a constraint that depends on a function's body would change meaning when the function is replaced |

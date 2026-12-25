@@ -1,0 +1,165 @@
+# Functions and procedures written in SQL. A function computes a value and may read, but not
+# change, data; it can be called anywhere an expression goes. A procedure is run with CALL and may
+# do anything. Each call runs in a frame of its own: it sees its parameters and its own variables,
+# not the caller's.
+
+statement ok
+CREATE TABLE orders (id INTEGER, amount DECIMAL(10, 2))
+
+statement ok
+INSERT INTO orders VALUES (1, 50), (2, 150), (3, 200)
+
+statement ok
+CREATE FUNCTION tax(amount DECIMAL(10, 2)) RETURNS DECIMAL(10, 2) AS BEGIN
+  RETURN amount * 0.2;
+END
+
+# Arguments convert to the parameters' types, and the result to the function's.
+query ID
+SELECT id, tax(amount) FROM orders ORDER BY id
+----
+1	10.00
+2	30.00
+3	40.00
+
+query D
+SELECT tax(7)
+----
+1.40
+
+query I
+SELECT count(*) FROM orders WHERE tax(amount) > 20
+----
+2
+
+# Functions can branch, loop, recurse, and read data with subqueries and FOR loops.
+statement ok
+CREATE FUNCTION fact(n BIGINT) RETURNS BIGINT AS BEGIN
+  IF n <= 1 THEN RETURN 1; END IF;
+  RETURN n * fact(n - 1);
+END
+
+query I
+SELECT fact(10)
+----
+3628800
+
+statement ok
+CREATE FUNCTION total_over(limit_ DECIMAL(10, 2)) RETURNS DECIMAL(12, 2) AS BEGIN
+  LET sum DECIMAL(12, 2) = 0;
+  FOR o IN (SELECT amount FROM orders) DO
+    IF o.amount > limit_ THEN SET sum = sum + o.amount; END IF;
+  END FOR;
+  RETURN sum;
+END
+
+query DI
+SELECT total_over(100), (SELECT count(*) FROM orders WHERE amount > 100)
+----
+350.00	2
+
+# A function's NULL arguments reach it: it decides what NULL means.
+statement ok
+CREATE FUNCTION describe(x INTEGER) RETURNS TEXT AS BEGIN
+  IF x IS NULL THEN RETURN 'nothing'; END IF;
+  RETURN 'something';
+END
+
+query TT
+SELECT describe(NULL), describe(1)
+----
+nothing	something
+
+# A function doesn't see the caller's variables.
+statement ok
+LET secret = 42
+
+statement ok
+CREATE FUNCTION peek() RETURNS INTEGER AS BEGIN RETURN secret; END
+
+statement error in the function peek: there is no column secret
+SELECT peek()
+
+statement error the function noreturn ended without RETURN
+CREATE FUNCTION noreturn() RETURNS INTEGER AS BEGIN LET x = 1; END;
+SELECT noreturn();
+
+statement error `tax` takes 1 argument, not 2
+SELECT tax(1, 2)
+
+statement error the parameter amount of tax is DECIMAL(10, 2) and can't take a TEXT; convert it with CAST(... AS DECIMAL(10, 2))
+SELECT tax('a')
+
+statement error a function can't run `DELETE FROM orders;`: functions only compute values (procedures may change data)
+CREATE FUNCTION wipe() RETURNS INTEGER AS BEGIN DELETE FROM orders; RETURN 1; END
+
+statement error a function can't run `SELECT 1;`: functions only compute values (procedures may change data)
+CREATE FUNCTION chatty() RETURNS INTEGER AS BEGIN SELECT 1; RETURN 1; END
+
+statement error abs is a built-in function
+CREATE FUNCTION abs(x INTEGER) RETURNS INTEGER AS BEGIN RETURN x; END
+
+statement error the function tax already exists
+CREATE FUNCTION tax(x INTEGER) RETURNS INTEGER AS BEGIN RETURN x; END
+
+statement ok
+CREATE OR REPLACE FUNCTION tax(amount DECIMAL(10, 2)) RETURNS DECIMAL(10, 2) AS BEGIN
+  RETURN amount * 0.1;
+END
+
+query D
+SELECT tax(100)
+----
+10.00
+
+statement error in the function forever: functions and procedures call each other more than 64 deep
+CREATE FUNCTION forever(n BIGINT) RETURNS BIGINT AS BEGIN RETURN forever(n + 1); END;
+SELECT forever(0);
+
+# Procedures may change data, and every query they run shows its rows.
+statement ok
+CREATE PROCEDURE add_order(id INTEGER, amount DECIMAL(10, 2)) AS BEGIN
+  INSERT INTO orders VALUES (id, amount);
+  IF amount > 1000 THEN RETURN; END IF;
+  SELECT 'small order' AS note;
+END
+
+query T
+CALL add_order(4, 9.5);
+CALL add_order(5, 5000);
+----
+small order
+
+query I
+SELECT count(*) FROM orders
+----
+5
+
+statement error there is no procedure nothing
+CALL nothing()
+
+statement error tax is a function; use it in an expression, as in SELECT tax(...)
+CALL tax(1)
+
+statement error the procedure add_order takes 2 arguments, not 1
+CALL add_order(1)
+
+statement error in the procedure bad: a procedure's RETURN takes no value; functions return values
+CREATE PROCEDURE bad() AS BEGIN RETURN 1; END;
+CALL bad();
+
+statement error there is no function add_order
+SELECT add_order(1, 2)
+
+# Routines are kept in the database, and dropped by kind.
+statement error add_order is a procedure; use DROP PROCEDURE
+DROP FUNCTION add_order
+
+statement ok
+DROP PROCEDURE add_order
+
+statement ok
+DROP FUNCTION IF EXISTS add_order
+
+statement error there is no function add_order
+DROP FUNCTION add_order

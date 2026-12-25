@@ -83,6 +83,7 @@ public:
     Result<ExprPtr> BindColumn(const ast::NameRef &name) override;
     Result<ExprPtr> BindSubquery(SubqueryKind kind, const ast::Query &query, ExprPtr operand,
                                  SourceSpan span) override;
+    const ScriptNames *Names() const noexcept override;
 
     QueryScope *Outer() const noexcept { return outer_; }
     std::size_t Level() const noexcept { return level_; }
@@ -223,7 +224,13 @@ struct BoundRelation
 class QueryBinder
 {
 public:
-    explicit QueryBinder(Database &database) : database_(database) { correlated_.push_back(false); }
+    explicit QueryBinder(Database &database, const ScriptNames *names = nullptr)
+        : database_(database), names_(names)
+    {
+        correlated_.push_back(false);
+    }
+
+    const ScriptNames *Names() const noexcept { return names_; }
 
     Result<BoundQuery> BindQuery(const ast::Query &query, QueryScope *outer, std::size_t level,
                                  const CteScope *ctes);
@@ -320,12 +327,18 @@ private:
     BoundRelation Rename(PlanPtr plan, const std::vector<std::string> &names, std::string alias);
 
     Database &database_;
+    const ScriptNames *names_;
     std::vector<bool> correlated_; // for each subquery level being bound
     std::uint32_t next_index_ = 0;
     int view_depth_ = 0;
 };
 
 // ----- Name resolution ----------------------------------------------------------------------
+
+const ScriptNames *QueryScope::Names() const noexcept
+{
+    return binder_.Names();
+}
 
 Result<ExprPtr> QueryScope::BindColumn(const ast::NameRef &name)
 {
@@ -339,6 +352,34 @@ Result<ExprPtr> QueryScope::BindColumn(const ast::NameRef &name)
     const std::string column = parts.back().Value();
     const std::optional<std::string> table =
         parts.size() == 2 ? std::optional<std::string>(parts[0].Value()) : std::nullopt;
+    // The script's variable of that name (or row field), which must not clash with a column.
+    const ScriptNames *names = binder_.Names();
+    const Value *variable = nullptr;
+    if (names != nullptr)
+    {
+        variable = table ? names->Field(*table, column) : names->Variable(column);
+        if (table && variable == nullptr && names->IsRow(*table))
+        {
+            bool alias_exists = false;
+            for (QueryScope *scope = this; scope != nullptr; scope = scope->outer_)
+            {
+                for (const ScopeEntry &entry : scope->entries)
+                {
+                    alias_exists = alias_exists || entry.alias == *table;
+                }
+            }
+            if (!alias_exists)
+            {
+                return NotFound("the row " + *table + " has no field " + column, span);
+            }
+        }
+        if (!table && variable == nullptr && names->IsRow(column))
+        {
+            return Status(ErrorCode::kTypeError,
+                          column + " is a row; use one of its fields, as in " + column + ".name")
+                .WithSpan(span);
+        }
+    }
     std::uint32_t depth = 0;
     for (QueryScope *scope = this; scope != nullptr; scope = scope->outer_, ++depth)
     {
@@ -365,7 +406,7 @@ Result<ExprPtr> QueryScope::BindColumn(const ast::NameRef &name)
                 found = &candidate;
                 found_in = &entry;
             }
-            if (table && found == nullptr)
+            if (table && found == nullptr && variable == nullptr)
             {
                 return NotFound(*table + " has no column " + column, span);
             }
@@ -373,6 +414,16 @@ Result<ExprPtr> QueryScope::BindColumn(const ast::NameRef &name)
         if (found == nullptr)
         {
             continue;
+        }
+        if (variable != nullptr)
+        {
+            return NotFound(
+                text + " is both a column of " + found_in->alias + " and " +
+                    (table ? "a field of the row variable " + *table : std::string("a variable")) +
+                    "; write " +
+                    (table ? "the column with another alias" : found_in->alias + "." + column) +
+                    " for the column",
+                span);
         }
         binder_.MarkCorrelated(scope->level_, level_);
         if (found->merged != nullptr && !table)
@@ -382,6 +433,10 @@ Result<ExprPtr> QueryScope::BindColumn(const ast::NameRef &name)
             return merged;
         }
         return ColumnRef(found->binding, found->type, text, span, depth);
+    }
+    if (variable != nullptr)
+    {
+        return std::make_unique<BoundConstant>(*variable, span);
     }
     if (table)
     {
@@ -1449,27 +1504,8 @@ Result<Table *> FindTargetTable(Database &database, const std::optional<ast::Nam
 // VARCHAR lengths and DECIMAL digits when it runs); any other type is an error.
 Result<ExprPtr> ConvertForColumn(ExprPtr value, const Table &table, const ColumnSchema &column)
 {
-    const LogicalType &from = value->Type();
-    const LogicalType &to = column.type;
-    if (from == to)
-    {
-        return value;
-    }
-    const bool dates = (from.Id() == TypeId::kDate && to.Id() == TypeId::kTimestamp) ||
-                       (from.Id() == TypeId::kTimestamp && to.Id() == TypeId::kDate);
-    if (IsNull(from) || (IsNumeric(from) && IsNumeric(to)) || (from.IsText() && to.IsText()) ||
-        dates)
-    {
-        return ImplicitCast(std::move(value), to);
-    }
-    std::string hint;
-    if (CanCast(from, to))
-    {
-        hint = "; convert it with CAST(... AS " + to.ToString() + ")";
-    }
-    return TypeError("the column " + table.Name() + "." + column.name + " is " + to.ToString() +
-                         " and can't take a " + from.ToString() + hint,
-                     value->Span());
+    return ConvertForAssignment(std::move(value), column.type,
+                                "the column " + table.Name() + "." + column.name);
 }
 
 // A column's DEFAULT, bound, or a NULL of its type.
@@ -1785,25 +1821,40 @@ Result<ExprPtr> BindRowExpression(Database &database, std::string_view table_nam
 
 Result<BoundQuery> Binder::BindInsert(const ast::InsertStmt &statement)
 {
-    QueryBinder binder(database_);
+    QueryBinder binder(database_, names_);
     return BindInsertStatement(binder, database_, statement);
 }
 
 Result<BoundQuery> Binder::BindUpdate(const ast::UpdateStmt &statement)
 {
-    QueryBinder binder(database_);
+    QueryBinder binder(database_, names_);
     return BindUpdateStatement(binder, database_, statement);
 }
 
 Result<BoundQuery> Binder::BindDelete(const ast::DeleteStmt &statement)
 {
-    QueryBinder binder(database_);
+    QueryBinder binder(database_, names_);
     return BindDeleteStatement(binder, database_, statement);
+}
+
+Result<ExprPtr> Binder::BindExpression(const ast::Expr &expr, bool condition,
+                                       std::string_view clause)
+{
+    QueryBinder binder(database_, names_);
+    QueryScope scope(binder, nullptr, 0, nullptr);
+    ExpressionBinder expressions(&scope);
+    expressions.ForbidAggregates(clause.empty() ? std::string("this expression")
+                                                : std::string(clause));
+    if (condition)
+    {
+        return expressions.BindCondition(expr, clause);
+    }
+    return expressions.Bind(expr);
 }
 
 Result<BoundQuery> Binder::BindQuery(const ast::Query &query)
 {
-    QueryBinder binder(database_);
+    QueryBinder binder(database_, names_);
     return binder.BindQuery(query, nullptr, 0, nullptr);
 }
 

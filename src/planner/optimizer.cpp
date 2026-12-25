@@ -91,6 +91,7 @@ bool IsFoldable(const BoundExpr &expr)
                     {
                     case BoundExprKind::kColumnRef:
                     case BoundExprKind::kSubquery:
+                    case BoundExprKind::kUserCall:
                     case BoundExprKind::kAggregate:
                         foldable = false;
                         break;

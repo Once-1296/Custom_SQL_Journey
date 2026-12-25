@@ -466,10 +466,13 @@ private:
             {
                 out_ << DumpTree(statement);
             }
-            const Result<StatementResult> result = session_->Execute(statement);
+            // Each result is printed as soon as the statement produces it, so a loop's queries
+            // show up in order.
+            const Status result =
+                session_->Execute(statement, [&](const StatementResult &part) { Print(part); });
             if (!result.IsOk())
             {
-                const Status &status = result.GetStatus();
+                const Status &status = result;
                 if (status.Span())
                 {
                     err_ << RenderDiagnostic({*status.Span(), status.Message()}, tree->Source(),
@@ -482,7 +485,6 @@ private:
                 failed_ = true;
                 continue;
             }
-            Print(*result);
         }
     }
 

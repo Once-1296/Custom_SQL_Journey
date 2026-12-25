@@ -1,0 +1,75 @@
+# RAISE and TRY ... CATCH. RAISE ends the script with its message, unless a CATCH handles it;
+# inside CATCH, error_code() and error_message() describe the error.
+
+statement error out of stock
+RAISE 'out of stock'
+
+statement error 42
+RAISE 40 + 2
+
+query TT
+TRY
+  RAISE 'boom';
+CATCH
+  SELECT error_code(), error_message();
+END TRY;
+----
+Raised	boom
+
+# Any error a statement makes can be caught, and the script goes on after END TRY.
+query TTI
+LET reached = 0;
+TRY
+  SELECT 1 / 0;
+  SET reached = 1;
+CATCH
+  SELECT error_code(), error_message(), reached;
+END TRY;
+----
+DataError	division by zero	0
+
+statement ok
+CREATE TABLE t (id INTEGER PRIMARY KEY)
+
+query T
+TRY
+  INSERT INTO t VALUES (1), (1);
+CATCH
+  SELECT error_message();
+END TRY;
+----
+rows of t would share (id) = (1), which the PRIMARY KEY t_pkey forbids
+
+# Errors travel out of functions and procedures to the nearest CATCH; TRY blocks nest.
+statement ok
+CREATE FUNCTION check_positive(x INTEGER) RETURNS INTEGER AS BEGIN
+  IF x <= 0 THEN RAISE 'not positive: ' || CAST(x AS TEXT); END IF;
+  RETURN x;
+END
+
+query T
+TRY
+  SELECT check_positive(-3);
+CATCH
+  TRY
+    RAISE 'inner';
+  CATCH
+    SELECT error_message();
+  END TRY;
+  SELECT error_message();
+END TRY;
+----
+inner
+not positive: -3
+
+statement error error_message() can only be used inside CATCH
+SELECT error_message()
+
+statement error BREAK can only be used inside a loop
+BREAK
+
+statement error CONTINUE can only be used inside a loop
+IF TRUE THEN CONTINUE; END IF
+
+statement error RETURN can only be used in a function or procedure
+RETURN 1

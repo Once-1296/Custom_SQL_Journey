@@ -24,6 +24,7 @@ namespace mapsql
 {
 
 class Database;
+class ScriptNames;
 struct ColumnSchema;
 
 // A statement bound to a plan, with the names of its result columns. An INSERT, UPDATE or
@@ -38,9 +39,19 @@ struct BoundQuery
 class Binder
 {
 public:
-    explicit Binder(Database &database) noexcept : database_(database) {}
+    // `names` are a script's variables and functions, when the statement is part of one.
+    explicit Binder(Database &database, const ScriptNames *names = nullptr) noexcept
+        : database_(database), names_(names)
+    {
+    }
 
     Result<BoundQuery> BindQuery(const ast::Query &query);
+
+    // An expression on its own, as LET, SET, IF, WHILE and RETURN have them: no columns, but
+    // the script's variables, and subqueries. With `condition`, it must be a BOOLEAN (or NULL),
+    // `clause` naming it in the error.
+    Result<ExprPtr> BindExpression(const ast::Expr &expr, bool condition = false,
+                                   std::string_view clause = {});
 
     // INSERT: its source rows become complete rows of the table's column types, with DEFAULT
     // (or NULL) for the columns not listed. Values convert the way CAST converts numbers, and
@@ -52,6 +63,7 @@ public:
 
 private:
     Database &database_;
+    const ScriptNames *names_;
 };
 
 // An expression over one row of a table, such as a CHECK condition: its names are the columns,

@@ -24,9 +24,10 @@ SELECT a, b FROM t
 - `statement ok`: the SQL that follows must run without an error.
 - `statement error <message>`: it must fail with exactly this message.
 - `query <types> [rowsort]`: it must succeed with one column per letter of `<types>`, and the rows
-  after `----`, one per line with the values separated by tabs. Without `rowsort` the rows must
-  come in exactly that order, so use it only when the query has an `ORDER BY` that settles the
-  order; with `rowsort` the rows are compared sorted as text.
+  after `----`, one per line with the values separated by tabs. A script whose statements produce
+  several results (a loop's queries) gives the rows of all of them, in order. Without `rowsort` the
+  rows must come in exactly that order, so use it only when the query has an `ORDER BY` that
+  settles the order; with `rowsort` the rows are compared sorted as text.
 - Type letters: `I` for `SMALLINT`, `INTEGER` and `BIGINT`, `R` for `REAL` and `DOUBLE`, `D` for
   `DECIMAL`, `T` for `TEXT` and `VARCHAR`, `B` for `BOOLEAN`, and `?` for the others.
 - Values are shown as the shell shows them; `NULL` is `NULL` and empty text is `(empty)`.

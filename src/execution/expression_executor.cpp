@@ -668,6 +668,8 @@ private:
             return Function(node, rows);
         case BoundExprKind::kSubquery:
             return Subquery(node, rows);
+        case BoundExprKind::kUserCall:
+            return UserCall(node, rows);
         case BoundExprKind::kAggregate:
             break;
         }
@@ -964,6 +966,34 @@ private:
         return &out;
     }
 
+    // A function written in SQL, called for each row with that row's arguments (NULLs too: such
+    // functions decide for themselves what NULL means).
+    Result<const Vector *> UserCall(Node &node, const Selection &rows)
+    {
+        std::vector<const Vector *> arguments;
+        for (const std::unique_ptr<Node> &child : node.children)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const Vector *argument, Evaluate(*child, rows));
+            arguments.push_back(argument);
+        }
+        const std::string &name = cast<BoundUserCall>(node.expr)->Name();
+        Vector &out = node.result;
+        MAPSQL_RETURN_IF_ERROR(ForEachRow(
+            rows,
+            [&](std::size_t row) -> Status
+            {
+                std::vector<Value> values;
+                for (const Vector *argument : arguments)
+                {
+                    values.push_back(argument->GetValue(row));
+                }
+                MAPSQL_ASSIGN_OR_RETURN(const Value result, context_.CallFunction(name, values));
+                out.SetValue(row, result);
+                return Status::Ok();
+            }));
+        return &out;
+    }
+
     // Functions are strict: NULL where an argument is NULL, the kernel on the other rows.
     Result<const Vector *> Function(Node &node, const Selection &rows)
     {
@@ -1187,6 +1217,17 @@ Status ExecutionContext::RunPlan(const LogicalPlan &plan, BatchConsumer consume)
         return Status(ErrorCode::kInternal, "subqueries can't run without an executor");
     }
     return run_plan_(plan, *this, std::move(consume));
+}
+
+Result<Value> ExecutionContext::CallFunction(std::string_view name,
+                                             std::span<const Value> arguments)
+{
+    if (!call_function_)
+    {
+        return Status(ErrorCode::kInternal,
+                      "the function " + std::string(name) + " can't be called here");
+    }
+    return call_function_(name, arguments);
 }
 
 Result<ExpressionEvaluator> ExpressionEvaluator::Create(const BoundExpr &expr,

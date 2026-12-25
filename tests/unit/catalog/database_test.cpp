@@ -117,6 +117,28 @@ TEST_F(DatabaseTest, ConstraintsSurviveReopening)
     EXPECT_TRUE(database_->DropTable("parent").IsOk());
 }
 
+TEST_F(DatabaseTest, RoutinesSurviveReopening)
+{
+    const RoutineSchema function{
+        "tax",
+        true,
+        {{"amount", LogicalType::Decimal(10, 2)}, {"rate", LogicalType::Double()}},
+        LogicalType::Decimal(10, 2),
+        "RETURN amount * rate;"};
+    const RoutineSchema procedure{"cleanup", false, {}, {}, "DELETE FROM t;"};
+    ASSERT_TRUE(database_->CreateRoutine(function).IsOk());
+    ASSERT_TRUE(database_->CreateRoutine(procedure).IsOk());
+    EXPECT_EQ(database_->CreateRoutine(function).Code(), ErrorCode::kAlreadyExists);
+    Reopen();
+    ASSERT_NE(database_->FindRoutine("tax"), nullptr);
+    EXPECT_EQ(*database_->FindRoutine("tax"), function);
+    EXPECT_EQ(*database_->FindRoutine("cleanup"), procedure);
+    ASSERT_TRUE(database_->DropRoutine("tax").IsOk());
+    Reopen();
+    EXPECT_EQ(database_->FindRoutine("tax"), nullptr);
+    EXPECT_EQ(database_->Routines().size(), 1u);
+}
+
 TEST_F(DatabaseTest, RowsAreCheckedAgainstTheColumns)
 {
     Table &orders = MustCreate(Orders(), RowLayout(3));

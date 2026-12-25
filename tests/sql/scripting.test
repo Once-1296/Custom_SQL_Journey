@@ -1,0 +1,124 @@
+# Scripting: variables, IF, WHILE, FOR, BREAK and CONTINUE (docs/reference/statements.md,
+# "Scripting"). A record may hold a whole script; a query record shows the rows of every query
+# the script runs, in order.
+
+# LET declares a variable, typed by its value or as written; SET changes it, converting the value
+# to the variable's type.
+query IDT
+LET n = 41;
+LET price DECIMAL(6, 2) = 3;
+LET name = 'ada';
+SET n = n + 1;
+SELECT n, price, name;
+----
+42	3.00	ada
+
+# Top-level variables last for the session.
+query I
+SELECT n * 2
+----
+84
+
+statement error the variable n is already declared in this block
+LET n = 1
+
+statement error there is no variable missing; declare it with LET
+SET missing = 1
+
+statement error the variable price is DECIMAL(6, 2) and can't take a TEXT; convert it with CAST(... AS DECIMAL(6, 2))
+SET price = 'x'
+
+statement error 123456 is out of range for DECIMAL(6, 2) (-9999.99 to 9999.99)
+SET price = 123456
+
+statement error LET empty = NULL needs a type, as in LET empty INTEGER = NULL
+LET empty = NULL
+
+query I
+LET maybe INTEGER = NULL;
+SELECT coalesce(maybe, -1);
+----
+-1
+
+# A variable lives until the end of its block; blocks can see the variables around them.
+query II
+LET x = 1;
+IF TRUE THEN
+  LET y = 10;
+  SET x = x + y;
+  SELECT x, y;
+END IF;
+----
+11	10
+
+statement error there is no column y
+SELECT y
+
+# IF picks the first branch whose condition is TRUE; NULL counts as FALSE, as in WHERE.
+query T
+LET score = 75;
+IF score >= 90 THEN SELECT 'A';
+ELSEIF score >= 70 THEN SELECT 'B';
+ELSE SELECT 'C';
+END IF;
+IF NULL THEN SELECT 'never'; ELSE SELECT 'null is not true'; END IF;
+----
+B
+null is not true
+
+statement error IF needs a BOOLEAN, not BIGINT
+IF 1 THEN SELECT 1; END IF
+
+# WHILE repeats while its condition is TRUE; BREAK leaves the loop, CONTINUE starts the next round.
+query II
+LET i = 0;
+LET total = 0;
+WHILE i < 10 DO
+  SET i = i + 1;
+  IF i % 2 = 0 THEN CONTINUE; END IF;
+  IF i > 7 THEN BREAK; END IF;
+  SET total = total + i;
+END WHILE;
+SELECT total, i;
+----
+16	9
+
+# FOR over a range counts up, both bounds included; an empty range runs nothing.
+query I
+FOR k IN 1 TO 3 DO
+  SELECT k * k;
+END FOR;
+FOR k IN 5 TO 4 DO
+  SELECT -1;
+END FOR;
+----
+1
+4
+9
+
+# FOR over a query gives each row as a row variable, whose fields are the query's columns.
+statement ok
+CREATE TABLE orders (id INTEGER, amount DECIMAL(10, 2))
+
+statement ok
+INSERT INTO orders VALUES (1, 50), (2, 150), (3, 200)
+
+query D
+LET big DECIMAL(12, 2) = 0;
+FOR o IN (SELECT id, amount FROM orders ORDER BY id) DO
+  IF o.amount > 100 THEN
+    SET big = big + o.amount;
+  END IF;
+END FOR;
+SELECT big;
+----
+350.00
+
+# The loop reads all the rows first, so its body may change the table.
+query II
+FOR o IN (SELECT id FROM orders) DO
+  INSERT INTO orders VALUES (o.id + 10, 0);
+END FOR;
+SELECT count(*), max(id) FROM orders;
+----
+6	13

@@ -88,6 +88,27 @@ struct ViewSchema
     bool operator==(const ViewSchema &) const = default;
 };
 
+// A function or procedure written in SQL: its parameters, its result type (functions only) and
+// its body, the statements between BEGIN and END as written.
+struct RoutineParameter
+{
+    std::string name;
+    LogicalType type;
+
+    bool operator==(const RoutineParameter &) const = default;
+};
+
+struct RoutineSchema
+{
+    std::string name;
+    bool is_function = true; // a procedure otherwise
+    std::vector<RoutineParameter> parameters = {};
+    LogicalType returns = {}; // functions only
+    std::string body = {};
+
+    bool operator==(const RoutineSchema &) const = default;
+};
+
 // Where a column of a rewritten table (ALTER TABLE) gets its values: an old column (converted to
 // the new type if it changed), or `fill` for every row.
 struct ColumnSource
@@ -163,8 +184,10 @@ struct DatabaseOptions
 //   mapsql_constraints (table_id BIGINT, kind TEXT, name TEXT, columns TEXT, check_sql TEXT,
 //                       references TEXT, referenced_columns TEXT, on_delete TEXT, on_update TEXT)
 //   mapsql_views (name TEXT, columns TEXT, sql TEXT)
+//   mapsql_routines (name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT)
 // (column lists as positions: "0,2"; a view's column names separated by U+001F). A file from
-// before constraints or views gets those tables when it is opened.
+// before constraints, views or routines gets those tables when it is opened. A routine's
+// parameters are "name TYPE" pairs separated by U+001F.
 // `layout` holds the normalized layout JSON, so the file describes itself completely.
 //
 // Changes reach the file at Flush() (and when the buffer pool evicts pages). Without the
@@ -217,6 +240,12 @@ public:
     Status DropView(std::string_view name);
     const ViewSchema *FindView(std::string_view name) const;
     std::vector<const ViewSchema *> Views() const;
+
+    // Functions and procedures share one namespace. kAlreadyExists if the name is taken.
+    Status CreateRoutine(RoutineSchema routine);
+    Status DropRoutine(std::string_view name);
+    const RoutineSchema *FindRoutine(std::string_view name) const;
+    std::vector<const RoutineSchema *> Routines() const;
     // The table, or nullptr.
     Table *FindTable(std::string_view name) const;
     // Every user table, by name.
@@ -252,6 +281,13 @@ private:
         RowId row;
     };
     std::map<std::string, StoredView, std::less<>> views_by_name_;
+    std::unique_ptr<TableStore> routines_; // mapsql_routines
+    struct StoredRoutine
+    {
+        RoutineSchema schema;
+        RowId row;
+    };
+    std::map<std::string, StoredRoutine, std::less<>> routines_by_name_;
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;
     std::uint64_t next_id_ = 1;
 };

@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace mapsql
@@ -45,6 +46,10 @@ using BatchConsumer = std::function<Result<bool>(const DataChunk &batch)>;
 // operators that run them.
 using PlanRunner =
     std::function<Status(const LogicalPlan &plan, ExecutionContext &context, BatchConsumer)>;
+// Calls a function written in SQL with the arguments of one row. The engine's interpreter
+// provides this.
+using FunctionCaller =
+    std::function<Result<Value>(std::string_view name, std::span<const Value> arguments)>;
 
 // What evaluation needs beyond the input batch: the database, the enclosing queries' current
 // rows, and a way to run subqueries.
@@ -67,9 +72,15 @@ public:
     // kInternal when no runner was given.
     Status RunPlan(const LogicalPlan &plan, BatchConsumer consume);
 
+    void SetFunctionCaller(FunctionCaller call) { call_function_ = std::move(call); }
+    const FunctionCaller &GetFunctionCaller() const noexcept { return call_function_; }
+    // kInternal when no caller was given.
+    Result<Value> CallFunction(std::string_view name, std::span<const Value> arguments);
+
 private:
     Database *database_;
     PlanRunner run_plan_;
+    FunctionCaller call_function_;
     std::vector<OuterRow> outer_rows_;
 };
 

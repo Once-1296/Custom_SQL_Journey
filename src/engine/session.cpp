@@ -5,6 +5,7 @@
 #include "common/casting.h"
 #include "common/source_text.h"
 #include "engine/changes.h"
+#include "engine/interpreter.h"
 #include "execution/cast.h"
 #include "execution/executor.h"
 #include "parser/ast.h"
@@ -1033,11 +1034,14 @@ Result<StatementResult> Show(Database &database, const ast::ShowStmt &statement)
 }
 
 // Binds a statement that has a plan: a query, INSERT, UPDATE or DELETE.
-Result<BoundQuery> BindPlanned(Database &database, const SyntaxNode *statement)
+Result<BoundQuery> BindPlanned(Database &database, const SyntaxNode *statement,
+                               const ScriptNames *names)
 {
-    Binder binder(database);
+    Binder binder(database, names);
     switch (statement->Kind())
     {
+    case NodeKind::kQuery:
+        return binder.BindQuery(ast::Query(statement));
     case NodeKind::kQueryStmt:
     {
         const std::optional<ast::Query> query =
@@ -1072,11 +1076,13 @@ std::string_view ChangeWord(NodeKind kind) noexcept
     }
 }
 
-Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement)
+Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement,
+                                   const ScriptNames *names, const FunctionCaller &call)
 {
-    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement));
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
     bound.plan = Optimize(std::move(bound.plan));
     ExecutionContext context(&database, ExecutorPlanRunner());
+    context.SetFunctionCaller(call);
     ChangeApplier applier(database);
     const ChangeHandler changes = [&](PlanKind kind, Table &table, std::span<const RowId> ids,
                                       std::span<const std::vector<Value>> rows)
@@ -1103,7 +1109,7 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
         result.columns = bound.names;
         result.types = bound.plan->Types();
     }
-    if (statement->Kind() != NodeKind::kQueryStmt)
+    if (statement->Kind() != NodeKind::kQueryStmt && statement->Kind() != NodeKind::kQuery)
     {
         result.changed = count;
         result.text = std::string(ChangeWord(statement->Kind())) + " " + std::to_string(count);
@@ -1112,14 +1118,15 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
 }
 
 // EXPLAIN: the optimized plan, one row per node, indented by depth.
-Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &explain)
+Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &explain,
+                                const ScriptNames *names)
 {
     const SyntaxNode *statement = explain.Statement();
     if (statement == nullptr)
     {
         return Status(ErrorCode::kSyntaxError, "EXPLAIN needs a statement");
     }
-    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement));
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
     bound.plan = Optimize(std::move(bound.plan));
     StatementResult result;
     result.columns = {"plan"};
@@ -1148,8 +1155,20 @@ Result<StatementResult> Truncate(Database &database, const ast::TruncateStmt &st
 
 } // namespace
 
-Result<StatementResult> Session::Execute(const SyntaxNode *statement)
+Session::Session(Database &database)
+    : database_(database),
+      interpreter_(std::make_unique<Interpreter>(
+          database, [this](const SyntaxNode *statement, const ScriptNames *names)
+          { return RunSimple(statement, names); }))
 {
+}
+
+Session::~Session() = default;
+
+Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const ScriptNames *names)
+{
+    const FunctionCaller call = [this](std::string_view name, std::span<const Value> arguments)
+    { return interpreter_->CallFunction(name, arguments); };
     Result<StatementResult> result = [&]() -> Result<StatementResult>
     {
         switch (statement->Kind())
@@ -1162,15 +1181,16 @@ Result<StatementResult> Session::Execute(const SyntaxNode *statement)
             return AlterTable(database_, ast::AlterTableStmt(statement));
         case NodeKind::kShowStmt:
             return Show(database_, ast::ShowStmt(statement));
+        case NodeKind::kQuery:
         case NodeKind::kQueryStmt:
         case NodeKind::kInsertStmt:
         case NodeKind::kUpdateStmt:
         case NodeKind::kDeleteStmt:
-            return RunPlanned(database_, statement);
+            return RunPlanned(database_, statement, names, call);
         case NodeKind::kTruncateStmt:
             return Truncate(database_, ast::TruncateStmt(statement));
         case NodeKind::kExplainStmt:
-            return Explain(database_, ast::ExplainStmt(statement));
+            return Explain(database_, ast::ExplainStmt(statement), names);
         case NodeKind::kCreateViewStmt:
             return CreateView(database_, statement);
         case NodeKind::kDropViewStmt:
@@ -1181,11 +1201,24 @@ Result<StatementResult> Session::Execute(const SyntaxNode *statement)
     }();
     const NodeKind kind = statement->Kind();
     if (result.IsOk() && kind != NodeKind::kShowStmt && kind != NodeKind::kQueryStmt &&
-        kind != NodeKind::kExplainStmt)
+        kind != NodeKind::kQuery && kind != NodeKind::kExplainStmt)
     {
         MAPSQL_RETURN_IF_ERROR(database_.Flush());
     }
     return result;
+}
+
+Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit)
+{
+    return interpreter_->Execute(statement, emit);
+}
+
+Result<StatementResult> Session::Execute(const SyntaxNode *statement)
+{
+    StatementResult last;
+    MAPSQL_RETURN_IF_ERROR(
+        Execute(statement, [&](StatementResult result) { last = std::move(result); }));
+    return last;
 }
 
 Result<std::vector<StatementResult>> Session::Run(std::string_view sql)
@@ -1202,8 +1235,8 @@ Result<std::vector<StatementResult>> Session::Run(std::string_view sql)
     std::vector<StatementResult> results;
     for (const SyntaxNode *statement : ast::Script(tree.Root()).Statements())
     {
-        MAPSQL_ASSIGN_OR_RETURN(StatementResult result, Execute(statement));
-        results.push_back(std::move(result));
+        MAPSQL_RETURN_IF_ERROR(Execute(statement, [&](StatementResult result)
+                                       { results.push_back(std::move(result)); }));
     }
     return results;
 }

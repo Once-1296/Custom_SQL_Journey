@@ -19,6 +19,28 @@ constexpr std::size_t kConstraintsSlot = 2;
 constexpr std::size_t kConstraintFields = 9;
 constexpr std::size_t kViewsSlot = 3;
 constexpr char kNameSeparator = '\x1F';
+constexpr std::size_t kRoutinesSlot = 4;
+
+std::vector<LogicalType> RoutinesTypes()
+{
+    return {LogicalType::Text(), LogicalType::Text(), LogicalType::Text(), LogicalType::Text(),
+            LogicalType::Text()};
+}
+
+std::vector<Value> RoutineRow(const RoutineSchema &routine)
+{
+    std::string parameters;
+    for (std::size_t i = 0; i < routine.parameters.size(); ++i)
+    {
+        parameters += (i > 0 ? std::string(1, kNameSeparator) : std::string()) +
+                      routine.parameters[i].name + " " + routine.parameters[i].type.ToString();
+    }
+    return {Value::Text(routine.name), Value::Text(routine.is_function ? "function" : "procedure"),
+            Value::Text(parameters),
+            routine.is_function ? Value::Text(routine.returns.ToString())
+                                : Value::Null(LogicalType::Text()),
+            Value::Text(routine.body)};
+}
 
 std::vector<LogicalType> ViewsTypes()
 {
@@ -449,6 +471,8 @@ Status Database::Bootstrap()
     pager_->SetRoot(kConstraintsSlot, constraints_->Root());
     MAPSQL_ASSIGN_OR_RETURN(views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3)));
     pager_->SetRoot(kViewsSlot, views_->Root());
+    MAPSQL_ASSIGN_OR_RETURN(routines_, TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
+    pager_->SetRoot(kRoutinesSlot, routines_->Root());
     return pager_->Flush();
 }
 
@@ -545,6 +569,63 @@ Status Database::Load()
     {
         MAPSQL_ASSIGN_OR_RETURN(views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3)));
         pager_->SetRoot(kViewsSlot, views_->Root());
+    }
+    if (const PageId routines_root = pager_->Root(kRoutinesSlot); routines_root.IsValid())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(
+            routines_, TableStore::Open(*pager_, routines_root, RoutinesTypes(), RowLayout(5)));
+        MAPSQL_RETURN_IF_ERROR(routines_->Scan(
+            AllColumns(5),
+            [&](RowId row, std::span<const Value> values) -> Status
+            {
+                if (values[0].IsNull() || values[1].IsNull() || values[2].IsNull() ||
+                    values[4].IsNull())
+                {
+                    return Damaged("the catalog has a routine with missing fields");
+                }
+                RoutineSchema routine;
+                routine.name = std::string(values[0].GetBytes());
+                routine.is_function = values[1].GetBytes() == "function";
+                const std::string_view parameters = values[2].GetBytes();
+                for (std::size_t start = 0; start < parameters.size();)
+                {
+                    const std::size_t end =
+                        std::min(parameters.find(kNameSeparator, start), parameters.size());
+                    const std::string_view parameter = parameters.substr(start, end - start);
+                    const std::size_t space = parameter.find(' ');
+                    Result<LogicalType> type =
+                        space == std::string_view::npos
+                            ? Result<LogicalType>(Damaged("a parameter"))
+                            : LogicalType::Parse(parameter.substr(space + 1));
+                    if (!type.IsOk())
+                    {
+                        return Damaged("the catalog has a routine parameter it can't read");
+                    }
+                    routine.parameters.push_back({std::string(parameter.substr(0, space)), *type});
+                    start = end + 1;
+                }
+                if (routine.is_function)
+                {
+                    Result<LogicalType> returns = values[3].IsNull()
+                                                      ? Result<LogicalType>(Damaged("a result"))
+                                                      : LogicalType::Parse(values[3].GetBytes());
+                    if (!returns.IsOk())
+                    {
+                        return Damaged("the catalog has a function whose type it can't read");
+                    }
+                    routine.returns = *returns;
+                }
+                routine.body = std::string(values[4].GetBytes());
+                std::string name = routine.name;
+                routines_by_name_.emplace(std::move(name), StoredRoutine{std::move(routine), row});
+                return Status::Ok();
+            }));
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(routines_,
+                                TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
+        pager_->SetRoot(kRoutinesSlot, routines_->Root());
     }
     std::map<std::uint64_t, Columns> columns_of;
     MAPSQL_RETURN_IF_ERROR(columns_->Scan(
@@ -1183,6 +1264,56 @@ std::vector<const ViewSchema *> Database::Views() const
         views.push_back(&view.schema);
     }
     return views;
+}
+
+Status Database::CreateRoutine(RoutineSchema routine)
+{
+    if (routine.name.starts_with(kSystemPrefix))
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "names starting with mapsql_ are reserved for the catalog");
+    }
+    if (routines_by_name_.contains(routine.name))
+    {
+        return Status(ErrorCode::kAlreadyExists,
+                      std::string(routines_by_name_.at(routine.name).schema.is_function
+                                      ? "the function "
+                                      : "the procedure ") +
+                          routine.name + " already exists");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row, routines_->Append(RoutineRow(routine)));
+    std::string name = routine.name;
+    routines_by_name_.emplace(std::move(name), StoredRoutine{std::move(routine), row});
+    return Status::Ok();
+}
+
+Status Database::DropRoutine(std::string_view name)
+{
+    const auto it = routines_by_name_.find(name);
+    if (it == routines_by_name_.end())
+    {
+        return Status(ErrorCode::kNotFound,
+                      "there is no function or procedure " + std::string(name));
+    }
+    MAPSQL_RETURN_IF_ERROR(routines_->Delete(it->second.row));
+    routines_by_name_.erase(it);
+    return Status::Ok();
+}
+
+const RoutineSchema *Database::FindRoutine(std::string_view name) const
+{
+    const auto it = routines_by_name_.find(name);
+    return it == routines_by_name_.end() ? nullptr : &it->second.schema;
+}
+
+std::vector<const RoutineSchema *> Database::Routines() const
+{
+    std::vector<const RoutineSchema *> routines;
+    for (const auto &[name, routine] : routines_by_name_)
+    {
+        routines.push_back(&routine.schema);
+    }
+    return routines;
 }
 
 Status Database::Flush()

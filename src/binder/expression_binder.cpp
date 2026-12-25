@@ -1,6 +1,7 @@
 #include "binder/expression_binder.h"
 
 #include "binder/type_rules.h"
+#include "catalog/database.h"
 #include "common/casting.h"
 #include "execution/cast.h"
 #include "execution/expression_executor.h"
@@ -77,6 +78,7 @@ bool IsFoldable(const BoundExpr &expr)
                     {
                     case BoundExprKind::kColumnRef:
                     case BoundExprKind::kSubquery:
+                    case BoundExprKind::kUserCall:
                     case BoundExprKind::kAggregate:
                         foldable = false;
                         break;
@@ -181,6 +183,31 @@ ExprPtr ImplicitCast(ExprPtr expr, const LogicalType &type)
         return std::make_unique<BoundConstant>(Value::Null(type), span);
     }
     return std::make_unique<BoundCast>(std::move(expr), type, span, true);
+}
+
+Result<ExprPtr> ConvertForAssignment(ExprPtr value, const LogicalType &type,
+                                     std::string_view target)
+{
+    const LogicalType &from = value->Type();
+    if (from == type)
+    {
+        return value;
+    }
+    const bool dates = (from.Id() == TypeId::kDate && type.Id() == TypeId::kTimestamp) ||
+                       (from.Id() == TypeId::kTimestamp && type.Id() == TypeId::kDate);
+    if (IsNull(from) || (IsNumeric(from) && IsNumeric(type)) || (from.IsText() && type.IsText()) ||
+        dates)
+    {
+        return ImplicitCast(std::move(value), type);
+    }
+    std::string hint;
+    if (CanCast(from, type))
+    {
+        hint = "; convert it with CAST(... AS " + type.ToString() + ")";
+    }
+    return TypeError(std::string(target) + " is " + type.ToString() + " and can't take a " +
+                         from.ToString() + hint,
+                     value->Span());
 }
 
 Result<ExprPtr> MakeBinary(BinaryOp op, ExprPtr left, ExprPtr right, SourceSpan span)
@@ -448,7 +475,54 @@ Result<ExprPtr> ExpressionBinder::BindCall(const ast::CallExpr &call)
     {
         return TypeError("DISTINCT is only for aggregates, as in count(DISTINCT x)", span);
     }
+    const ScriptNames *names = scope_ != nullptr ? scope_->Names() : nullptr;
+    if (name == "error_message" || name == "error_code")
+    {
+        // Inside CATCH: the message, or the name of the error's code ('DataError', 'Raised').
+        if (!call.Arguments().empty())
+        {
+            return TypeError("`" + name + "` takes no arguments", span);
+        }
+        const Status *error = names != nullptr ? names->CaughtError() : nullptr;
+        if (error == nullptr)
+        {
+            return Status(ErrorCode::kInvalidArgument, name + "() can only be used inside CATCH")
+                .WithSpan(span);
+        }
+        return std::make_unique<BoundConstant>(
+            Value::Text(name == "error_message" ? error->Message()
+                                                : std::string(ErrorCodeName(error->Code()))),
+            span);
+    }
     const ScalarFunction *function = parts.size() == 1 ? FindScalarFunction(name) : nullptr;
+    const RoutineSchema *routine = function == nullptr && parts.size() == 1 && names != nullptr
+                                       ? names->Function(name)
+                                       : nullptr;
+    if (routine != nullptr)
+    {
+        // A function written in SQL: its arguments convert to its parameters' types.
+        std::vector<ExprPtr> arguments;
+        for (const ast::Expr &argument : call.Arguments())
+        {
+            MAPSQL_ASSIGN_OR_RETURN(ExprPtr bound, Bind(argument));
+            arguments.push_back(std::move(bound));
+        }
+        if (arguments.size() != routine->parameters.size())
+        {
+            return TypeError("`" + name + "` takes " + std::to_string(routine->parameters.size()) +
+                                 (routine->parameters.size() == 1 ? " argument" : " arguments") +
+                                 ", not " + std::to_string(arguments.size()),
+                             span);
+        }
+        for (std::size_t i = 0; i < arguments.size(); ++i)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(
+                arguments[i], ConvertForAssignment(
+                                  std::move(arguments[i]), routine->parameters[i].type,
+                                  "the parameter " + routine->parameters[i].name + " of " + name));
+        }
+        return std::make_unique<BoundUserCall>(name, std::move(arguments), routine->returns, span);
+    }
     if (function == nullptr && name != "coalesce" && name != "nullif" && name != "typeof")
     {
         return Status(ErrorCode::kNotFound, "there is no function " + name).WithSpan(span);

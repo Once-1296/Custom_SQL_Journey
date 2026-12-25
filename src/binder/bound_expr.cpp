@@ -262,6 +262,11 @@ std::string BoundFunction::ToString() const
     return std::string(function_->name) + "(" + JoinChildren(Children()) + ")";
 }
 
+std::string BoundUserCall::ToString() const
+{
+    return name_ + "(" + JoinChildren(Children()) + ")";
+}
+
 std::string_view AggregateName(AggregateKind kind) noexcept
 {
     switch (kind)

@@ -24,6 +24,26 @@
 namespace mapsql
 {
 
+struct RoutineSchema;
+
+// The names a script adds to those of the query: variables (LET, FOR), the rows FOR loops over,
+// the error a CATCH block handles, and the functions written in SQL. The interpreter implements it.
+class ScriptNames
+{
+public:
+    virtual ~ScriptNames() = default;
+
+    // A variable's current value (of the variable's type), or nullptr.
+    virtual const Value *Variable(std::string_view name) const = 0;
+    // A FOR loop's row variable: whether `name` is one, and its field's value (or nullptr).
+    virtual bool IsRow(std::string_view name) const = 0;
+    virtual const Value *Field(std::string_view row, std::string_view field) const = 0;
+    // Inside CATCH, the error being handled.
+    virtual const Status *CaughtError() const = 0;
+    // A function written in SQL, or nullptr.
+    virtual const RoutineSchema *Function(std::string_view name) const = 0;
+};
+
 // What expression binding needs from the query around it: the columns names refer to, and the
 // binding of subqueries. The query binder implements it.
 class ExpressionScope
@@ -39,6 +59,9 @@ public:
     // IN, the subquery's column must end up with the operand's type, casting one of them.
     virtual Result<ExprPtr> BindSubquery(SubqueryKind kind, const ast::Query &query,
                                          ExprPtr operand, SourceSpan span) = 0;
+
+    // The script's names, when the expression is part of a script; nullptr otherwise.
+    virtual const ScriptNames *Names() const noexcept { return nullptr; }
 };
 
 class ExpressionBinder
@@ -82,6 +105,13 @@ private:
 // constant, and otherwise an implicit BoundCast. The caller has checked that the conversion is
 // allowed.
 ExprPtr ImplicitCast(ExprPtr expr, const LogicalType &type);
+
+// `value` converted to `type` for an assignment (a column of INSERT or UPDATE, a variable, a
+// parameter): as CAST converts numbers to numbers and text to text, and DATE and TIMESTAMP into
+// each other; any other type is a kTypeError "<target> is DATE and can't take a TEXT", with a
+// hint to CAST when CAST could.
+Result<ExprPtr> ConvertForAssignment(ExprPtr value, const LogicalType &type,
+                                     std::string_view target);
 
 // A binary operation with its operands converted as the type rules require: arithmetic, `||`,
 // bitwise operators, comparisons, IS [NOT] DISTINCT FROM, AND and OR. kTypeError (pointing at
