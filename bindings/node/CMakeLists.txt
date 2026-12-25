@@ -49,7 +49,7 @@ endforeach()
 if(MAPSQL_BUILD_TESTS AND NOT MAPSQL_SANITIZERS)
     # (node isn't built with the sanitizers, so those builds leave these out.)
     add_test(NAME JavaScriptBindingTest
-             COMMAND ${MAPSQL_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test)
+             COMMAND ${MAPSQL_NODE} --test ${CMAKE_CURRENT_SOURCE_DIR}/test/mapsql.test.js)
     set_tests_properties(JavaScriptBindingTest PROPERTIES
         ENVIRONMENT "MAPSQL_NODE_PACKAGE=${MAPSQL_NODE_STAGE}")
     set(MAPSQL_NODE_STAGE ${MAPSQL_NODE_STAGE} PARENT_SCOPE)
