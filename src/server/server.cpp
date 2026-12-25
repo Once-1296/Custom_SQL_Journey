@@ -244,7 +244,9 @@ void Server::Stop()
         state_->listener.Close();
         if (state_->database != nullptr)
         {
+            // Closed, not only flushed: Windows won't let anyone else open a file still open.
             static_cast<void>(state_->database->Flush());
+            state_->database.reset();
         }
     }
 }
