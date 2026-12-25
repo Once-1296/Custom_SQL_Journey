@@ -193,3 +193,15 @@ func TestDataSurvivesReopening(t *testing.T) {
 		t.Errorf("got %d, %v", a, err)
 	}
 }
+
+// The C API takes lengths as int, so a longer value is refused rather than cut. The slice is
+// never written, so its zeroed pages cost address space only.
+func TestAValueOver2GiBIsRefused(t *testing.T) {
+	db := shop(t)
+	_, err := db.Exec("SELECT ?", make([]byte, 1<<31))
+	var mapsqlErr *mapsql.Error
+	if !errors.As(err, &mapsqlErr) || mapsqlErr.CodeName != "DataError" ||
+		mapsqlErr.Message != "a value longer than 2147483647 bytes can't be bound" {
+		t.Fatalf("got %v", err)
+	}
+}

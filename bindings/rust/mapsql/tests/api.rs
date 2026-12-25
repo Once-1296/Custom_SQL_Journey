@@ -181,3 +181,17 @@ fn data_survives_reopening() {
     drop(db);
     let _ = std::fs::remove_file(&path);
 }
+
+// The C API takes lengths as int, so a longer value is refused rather than cut. The vector is
+// never written, so its zeroed pages cost address space only.
+#[test]
+fn a_value_over_2_gib_is_refused() {
+    let db = Connection::open(":memory:").unwrap();
+    let mut statement = db.prepare("SELECT ?").unwrap();
+    let error = statement
+        .bind(1, Value::Blob(vec![0u8; 1 << 31]))
+        .err()
+        .unwrap();
+    assert_eq!(error.code_name, "DataError");
+    assert_eq!(error.message, "a value longer than 2147483647 bytes can't be bound");
+}

@@ -41,6 +41,11 @@ the value is its exact text, so nothing is rounded on the way.
 C and C++ read any value as text (`mapsql_column_text`) or as a number, and pass decimals and
 dates as typed text (`mapsql_bind_typed`; `mapsql::cpp::Typed` in C++).
 
+A text or blob parameter can be at most 2147483647 bytes (2 GiB), since the C API takes lengths
+as `int`. Every binding refuses a longer one with a `DataError` ("a value longer than
+2147483647 bytes can't be bound") rather than cutting it; in C, pass the length yourself and keep
+under the limit.
+
 ## C++
 
 ```cpp
@@ -173,6 +178,7 @@ Made while building Part 7.
 | JavaScript, Go (TIME) and Rust get dates as text; Go gets DATE and TIMESTAMP as `time.Time` in UTC | JavaScript `Date`s; a date crate in Rust | A JavaScript `Date` is an instant in a time zone, the wrong thing for a DATE; Rust's standard library has no date type and the crate takes no dependencies; Go's `time.Time` is what `database/sql` code expects |
 | A JavaScript `Date` and a Go `time.Time` bind as a TIMESTAMP in UTC; Python refuses a `datetime` with a time zone | Local time; refusing everywhere | An instant has one honest naive form, UTC; Python's naive datetimes are the norm there, so a zoned one is more likely a mistake |
 | A whole JavaScript number binds as BIGINT, any other as DOUBLE | Always DOUBLE | `WHERE id = ?` with 3 should compare integers |
+| A parameter over 2 GiB is a `DataError` in every binding (security issue 11) | 64-bit lengths in the C API | A cast to `int` used to cut such a value, or make it negative, which the C API reads as "up to the first NUL" (past the end of a Rust string); the server's messages stop at 1 GiB anyway |
 | Python connections close at the end of `with` | Commit at the end, as `sqlite3` does | There is nothing to commit until Part 9, and sqlite3's behaviour surprises people |
 | Python's `commit()` does nothing and there is no `rollback()` until Part 9 | A `rollback()` that fails | PEP 249 makes rollback optional for databases without transactions |
 | Go's `db.Exec` without arguments runs a script when the text holds several statements | Only single statements | Creating a schema in one call is what Go programs do |

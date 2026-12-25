@@ -14,6 +14,8 @@
 /* clang-format off */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
+
+#include <limits.h>
 #include <datetime.h>
 /* clang-format on */
 
@@ -237,6 +239,17 @@ static PyObject *Bound(Statement *self, int code)
     Py_RETURN_NONE;
 }
 
+/* The C API takes lengths as int: refuse a longer value rather than cut it. 0 after raising. */
+static int FitsLength(Py_ssize_t length)
+{
+    if (length > INT_MAX)
+    {
+        Raise(MAPSQL_DATA_ERROR, "a value longer than 2147483647 bytes can't be bound", -1);
+        return 0;
+    }
+    return 1;
+}
+
 /* Binds `value` as text produced by calling text_of(value), typed `type`. */
 static PyObject *BindAsText(Statement *self, int index, int type, PyObject *text_object)
 {
@@ -247,8 +260,9 @@ static PyObject *BindAsText(Statement *self, int index, int type, PyObject *text
     Py_ssize_t length;
     const char *text = PyUnicode_AsUTF8AndSize(text_object, &length);
     PyObject *result =
-        text == NULL ? NULL
-                     : Bound(self, mapsql_bind_typed(self->stmt, index, type, text, (int)length));
+        text == NULL || !FitsLength(length)
+            ? NULL
+            : Bound(self, mapsql_bind_typed(self->stmt, index, type, text, (int)length));
     Py_DECREF(text_object);
     return result;
 }
@@ -313,7 +327,9 @@ static PyObject *StatementBind(Statement *self, PyObject *args)
     {
         Py_ssize_t length;
         const char *text = PyUnicode_AsUTF8AndSize(value, &length);
-        return text == NULL ? NULL : Bound(self, mapsql_bind_text(stmt, index, text, (int)length));
+        return text == NULL || !FitsLength(length)
+                   ? NULL
+                   : Bound(self, mapsql_bind_text(stmt, index, text, (int)length));
     }
     if (PyObject_IsInstance(value, decimal_type) == 1)
     {
@@ -354,7 +370,9 @@ static PyObject *StatementBind(Statement *self, PyObject *args)
         {
             return NULL;
         }
-        PyObject *result = Bound(self, mapsql_bind_blob(stmt, index, buffer.buf, (int)buffer.len));
+        PyObject *result = FitsLength(buffer.len)
+                               ? Bound(self, mapsql_bind_blob(stmt, index, buffer.buf, (int)buffer.len))
+                               : NULL;
         PyBuffer_Release(&buffer);
         return result;
     }

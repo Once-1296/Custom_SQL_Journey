@@ -73,6 +73,16 @@ impl Error {
         }
     }
 
+    /// A value too long for the C API, which takes lengths as `int`: refused rather than cut.
+    fn too_long() -> Error {
+        Error {
+            code: sys::MAPSQL_DATA_ERROR,
+            code_name: code_name(sys::MAPSQL_DATA_ERROR),
+            message: "a value longer than 2147483647 bytes can't be bound".to_string(),
+            offset: -1,
+        }
+    }
+
     /// The connection's last error, for `code`.
     unsafe fn from_db(db: *mut sys::mapsql_db, code: c_int) -> Error {
         Error {
@@ -386,25 +396,31 @@ impl<'c> Statement<'c> {
     pub fn bind(&mut self, index: usize, value: impl Into<Value>) -> Result<&mut Self> {
         let index = c_int::try_from(index).map_err(|_| Error::misuse("no such parameter"))?;
         let stmt = self.raw();
+        let value = value.into();
+        // The C API takes lengths as int; a longer one would wrap around and be misread.
+        let length = match &value {
+            Value::Text(s)
+            | Value::Decimal(s)
+            | Value::Date(s)
+            | Value::Time(s)
+            | Value::Timestamp(s) => s.len(),
+            Value::Blob(b) => b.len(),
+            _ => 0,
+        };
+        let length = c_int::try_from(length).map_err(|_| Error::too_long())?;
         let typed = |kind: c_int, text: &str| -> c_int {
             // SAFETY: the pointer and length describe `text`.
-            unsafe {
-                sys::mapsql_bind_typed(stmt, index, kind, text.as_ptr().cast(), text.len() as c_int)
-            }
+            unsafe { sys::mapsql_bind_typed(stmt, index, kind, text.as_ptr().cast(), length) }
         };
         // SAFETY: a live statement; each pointer and length describe the value.
         let code = unsafe {
-            match value.into() {
+            match value {
                 Value::Null => sys::mapsql_bind_null(stmt, index),
                 Value::Bool(b) => sys::mapsql_bind_bool(stmt, index, c_int::from(b)),
                 Value::Int(n) => sys::mapsql_bind_int64(stmt, index, n),
                 Value::Double(x) => sys::mapsql_bind_double(stmt, index, x),
-                Value::Text(s) => {
-                    sys::mapsql_bind_text(stmt, index, s.as_ptr().cast(), s.len() as c_int)
-                }
-                Value::Blob(b) => {
-                    sys::mapsql_bind_blob(stmt, index, b.as_ptr().cast(), b.len() as c_int)
-                }
+                Value::Text(s) => sys::mapsql_bind_text(stmt, index, s.as_ptr().cast(), length),
+                Value::Blob(b) => sys::mapsql_bind_blob(stmt, index, b.as_ptr().cast(), length),
                 Value::Decimal(s) => typed(sys::MAPSQL_TYPE_DECIMAL, &s),
                 Value::Date(s) => typed(sys::MAPSQL_TYPE_DATE, &s),
                 Value::Time(s) => typed(sys::MAPSQL_TYPE_TIME, &s),

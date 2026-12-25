@@ -113,6 +113,16 @@ test('run reports the rows it changed', () => {
   assert.deepEqual(db.prepare('SELECT count(*) AS n FROM other').get(), { n: 2 });
 });
 
+// The C API takes lengths as int, so a longer value is refused rather than cut. The array is
+// never written, so its zeroed pages cost address space only.
+test('a value over 2 GiB is refused', () => {
+  const db = Database.open(':memory:');
+  assert.throws(() => db.prepare('SELECT ?').get(new Uint8Array(2 ** 31)),
+                (error) => error instanceof MapsqlError && error.code === 'DataError' &&
+                  error.message === "a value longer than 2147483647 bytes can't be bound");
+  db.close();
+});
+
 test('errors are MapsqlErrors with code, errno and offset', () => {
   const db = shop();
   assert.throws(() => db.prepare('SELECT nope FROM items').get(), (error) => {

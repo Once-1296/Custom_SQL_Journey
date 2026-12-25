@@ -1,7 +1,9 @@
 """The Python binding: PEP 249's interface, and how values cross between Python and MapSQL."""
 
 import datetime
+import mmap
 import os
+import sys
 import tempfile
 import unittest
 from decimal import Decimal
@@ -91,6 +93,16 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual(str(raised.exception), "can't bind a value of type object to parameter 1")
         with self.assertRaises(mapsql.DataError):
             db.execute("SELECT ?", (Decimal("NaN"),))
+
+    # The C API takes lengths as int, so a longer value is refused rather than cut. The mapping is
+    # never touched, so it costs address space only (not on Windows, which commits it).
+    @unittest.skipIf(sys.platform == "win32" or sys.maxsize < 2**32, "needs a 64-bit POSIX system")
+    def test_a_value_over_2_gib_is_refused(self):
+        db = mapsql.connect(":memory:")
+        with mmap.mmap(-1, 2**31) as huge:
+            with self.assertRaises(mapsql.DataError) as raised:
+                db.execute("SELECT ?", (memoryview(huge),))
+        self.assertEqual(str(raised.exception), "a value longer than 2147483647 bytes can't be bound")
 
 
 class CursorTest(unittest.TestCase):

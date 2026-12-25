@@ -16,6 +16,7 @@
 #include <math.h>
 #include <node_api.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -59,6 +60,12 @@ static napi_value Throw(napi_env env, int code, const char *message, int offset)
     CHECK(napi_set_named_property(env, error, "offset", where));
     napi_throw(env, error);
     return NULL;
+}
+
+/* The C API takes lengths as int: refuse a longer value rather than cut it. */
+static napi_value TooLong(napi_env env)
+{
+    return Throw(env, MAPSQL_DATA_ERROR, "a value longer than 2147483647 bytes can't be bound", -1);
 }
 
 static napi_value ThrowFromDb(napi_env env, mapsql_db *db, int code)
@@ -406,6 +413,11 @@ static napi_value Bind(napi_env env, napi_callback_info info)
         {
             return NULL;
         }
+        if (length > INT_MAX)
+        {
+            free(text);
+            return TooLong(env);
+        }
         napi_value result =
             Bound(env, stmt, mapsql_bind_text(stmt->stmt, index, text, (int)length));
         free(text);
@@ -444,6 +456,10 @@ static napi_value Bind(napi_env env, napi_callback_info info)
         }
         if (is_typed || is_view || is_buffer)
         {
+            if (length > INT_MAX)
+            {
+                return TooLong(env);
+            }
             return Bound(env, stmt, mapsql_bind_blob(stmt->stmt, index, data, (int)length));
         }
         break;
@@ -474,6 +490,11 @@ static napi_value BindTyped(napi_env env, napi_callback_info info)
     if (text == NULL)
     {
         return NULL;
+    }
+    if (length > INT_MAX)
+    {
+        free(text);
+        return TooLong(env);
     }
     napi_value result =
         Bound(env, stmt, mapsql_bind_typed(stmt->stmt, index, type, text, (int)length));

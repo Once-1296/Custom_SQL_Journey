@@ -271,13 +271,44 @@ func (s *stmt) bind(args []driver.NamedValue) error {
 	return nil
 }
 
+// maxBindLength is the C API's limit: it takes lengths as int.
+const maxBindLength = 1<<31 - 1
+
+// errTooLong refuses a value the C API's int length can't hold, rather than cutting it.
+var errTooLong = &Error{Code: C.MAPSQL_DATA_ERROR, CodeName: "DataError",
+	Message: "a value longer than 2147483647 bytes can't be bound", Offset: -1}
+
 func (s *stmt) bindText(index C.int, kind C.int, text string) C.int {
 	ctext := C.CString(text)
 	defer C.free(unsafe.Pointer(ctext))
 	return C.mapsql_bind_typed(s.handle, index, kind, ctext, C.int(len(text)))
 }
 
+// bindLength is the length of a value to bind, or errTooLong.
+func bindLength(value driver.Value) error {
+	length := 0
+	switch v := value.(type) {
+	case string:
+		length = len(v)
+	case []byte:
+		length = len(v)
+	case Decimal:
+		length = len(v)
+	case Date:
+		length = len(v)
+	case Time:
+		length = len(v)
+	}
+	if length > maxBindLength {
+		return errTooLong
+	}
+	return nil
+}
+
 func (s *stmt) bindOne(index C.int, value driver.Value) error {
+	if err := bindLength(value); err != nil {
+		return err
+	}
 	var code C.int
 	switch v := value.(type) {
 	case nil:
