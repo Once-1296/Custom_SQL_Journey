@@ -20,6 +20,8 @@ it.
 - [Statements](reference/statements.md): the grammar of every statement, scripting included.
 - [Layout maps](reference/layouts.md): choosing how a table is stored, and the JSON format.
 - [The C API](reference/c-api.md): connections, statements, parameters, columns and errors.
+- [Language bindings](reference/bindings.md): C++, Python, JavaScript, Go and Rust, and how
+  values look in each.
 - [The server](reference/server.md): `mapsqld`, users and logging in.
 
 ## Internals

@@ -1,26 +1,28 @@
-# Handoff: MapSQL v2, Parts 4, 5 and 6 built and in review
+# Handoff: MapSQL v2, Parts 4 to 7 built and in review
 
 This guide is for an agent resuming work with no memory of earlier sessions: **Parts 4 (the query
-engine), 5 (scripting) and 6 (C API, wire protocol, server) are built and wait for the user's
-review**, and Part 7 (bindings) comes next. It ends with notes for
-Parts 5–11. Read it in full before touching code: it covers who you work with
+engine), 5 (scripting), 6 (C API, wire protocol, server) and 7 (language bindings) are built and
+wait for the user's review**, and Part 8 (indexes) comes next. Section 11 lists the security
+issues found so far, for the user to decide on. It ends with notes for Parts 8–11. Read it in full before touching code: it covers who you work with
 and how, what exists, how it fits together, how to build and test it, the engine's design so far,
 exactly where Part 4 stopped, and what comes next.
 
-Written 2026-12-24 and updated 2026-12-25, after Part 6 was built (branch `v2/part_6`).
+Written 2026-12-24 and updated 2026-12-25, after Part 7 was built (branch `v2/part_7`).
 
 ---
 
 ## 0. First steps
 
-1. `git switch v2/part_6` and read this whole file. `v2/part_4` and `v2/part_5` are on GitHub and
-   green in CI on all five platforms. `v2/part_6` is local; ask before pushing it (section 1).
+1. `git switch v2/part_7` and read this whole file. `v2/part_4` to `v2/part_7` are on GitHub;
+   4, 5 and 6 are green in CI on all five platforms (section 3 has 7's state). Ask before pushing
+   any new branch (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (787 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
-   every commit.
-3. **Parts 4, 5 and 6 are built** (sections 7, 7.4 and 7.5). They need the user's review
-   (section 9).
-4. Then Part 7 (bindings) on `v2/part_7`; section 10 has notes for it.
+   (809 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
+   their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
+   `tools/verify.sh` before every commit.
+3. **Parts 4 to 7 are built** (sections 7, 7.4, 7.5 and 7.6). They need the user's review
+   (section 9), and the security list (section 11) needs their decisions.
+4. Then Part 8 (indexes) on `v2/part_8`; section 10 has notes for Parts 8 and 9.
 
 ## 1. The project and the people
 
@@ -119,10 +121,11 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 3. Layout maps and catalog | `v2/part_3` | Done; CI green on all five platforms |
 | 4. Query engine | `v2/part_4` (from `v2/part_3`) | **Built, in review**; done-when met; CI green on all five platforms |
 | 5. Scripting runtime | `v2/part_5` (from `v2/part_4`) | **Built, in review**; done-when met; CI green on all five platforms |
-| 6. C API, wire protocol, server | `v2/part_6` (local, from `v2/part_5`) | **Built, in review**; done-when met |
-| 7–11 | | See `ROADMAP.md` and section 10 |
+| 6. C API, wire protocol, server | `v2/part_6` (from `v2/part_5`) | **Built, in review**; done-when met; CI green on all five platforms |
+| 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Built, in review**; done-when met on Linux and macOS (Windows builds C, C++ and Python only) |
+| 8–11 | | See `ROADMAP.md` and section 10 |
 
-**787 tests** pass on `v2/part_6` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
+**809 tests** pass on `v2/part_7` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
 Clang) and Release.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
@@ -417,6 +420,14 @@ Verification takes about five minutes.
   this.
 - **No space reclamation** (no vacuum); the file never shrinks.
 - **Docs site**: plain Markdown; MkDocs Material and `mike` are planned, not set up.
+- **Whole results**: `mapsql_step` and the wire protocol hold a statement's whole result in
+  memory (measured: 1,000,000 four-column rows take about 280 MB embedded and 560 MB through the
+  server; the 1 GiB frame limit fails a `SELECT *` of about 11 million such rows). A cursor is
+  the fix, best done with Part 9's snapshots.
+- **Bindings on Windows**: only C, C++ and Python (release builds). JavaScript needs `node.lib`,
+  Go needs MinGW for cgo, Rust needs a release MapSQL to match its C runtime; Part 11's packaging.
+- **No packages yet** (PyPI, npm, crates.io, a Go module path that works with `go get`): Part 11.
+  Check the names are still free then.
 
 ---
 
@@ -497,6 +508,39 @@ The commits on `v2/part_6`, in order:
 - Decisions: the user chose three (server chapter); the rest are pending review at the end of
   `docs/reference/c-api.md` and `server.md`. Windows socket code is built only in CI.
 
+### 7.6 Part 7 (language bindings), done
+
+The commits on `v2/part_7`, in order: a shared library, typed bindings and the C++ wrapper; the
+shared example suite; Python; JavaScript; Go; Rust; CI toolchains. Everything is described in
+`docs/reference/bindings.md`.
+
+- **C API additions**: `mapsql_bind_typed` (a value of any type as text: how decimals and dates
+  go in, since text never converts to them by itself), `mapsql_bind_parameter_name`,
+  `mapsql_stmt_changes` (-1 for a statement that changes no rows). 40 functions now.
+- **The build**: the sources compile once into the object library `mapsql_objects`, which makes
+  `mapsql_core` (static) and `mapsql` (shared, exporting exactly the `MAPSQL_API` functions:
+  hidden visibility plus `src/capi/exports.map`/`exports.txt`). The project declares C too.
+  `MAPSQL_BUILD_BINDINGS` (on by default; off in the fuzz preset) adds `bindings/*`, each of which
+  skips itself without its tools, on Windows (except Python in release builds) and in sanitizer
+  builds (the interpreters aren't sanitized).
+- **C++**: `include/mapsql.hpp`, header-only, namespace `mapsql::cpp`; tests in
+  `tests/unit/cpp/wrapper_test.cpp`.
+- **Python**: `bindings/python`, a C extension (`src/_mapsql.c`) plus DB-API in
+  `mapsql/__init__.py`, staged into the build tree; `tests/test_mapsql.py` (unittest).
+- **JavaScript**: `bindings/node`, a Node-API addon (`src/addon.c`) plus `index.js` and
+  `index.d.ts`; `test/mapsql.test.js` (node:test).
+- **Go**: `bindings/go`, cgo; `mapsql_static` build tag for tests; `CPATH`/`LIBRARY_PATH` carry
+  the paths because cgo flags can't hold spaces (this checkout's path has one).
+- **Rust**: `bindings/rust`, crates `mapsql-sys` (hand-written declarations; `static` feature)
+  and `mapsql`; `cargo test` runs with `MAPSQL_LIB_DIR` and a target dir in the build tree.
+- **Examples**: `examples/README.md` specifies the shop program, `examples/expected.txt` its
+  output, `tools/examples/run_example.py` runs each language against a file and against a real
+  `mapsqld` process. Tests `Example.<language>.<mode>`.
+- Decisions: the user chose four (bindings chapter); the rest are pending review at the end of
+  `docs/reference/bindings.md` and in the C API chapter's table.
+- Fixed on the way, on `v2/part_6`: `windows.h` before `bcrypt.h`; `SendMessage`, which
+  `windows.h` makes a macro, renamed `WriteMessage`; the server closes its database on Stop.
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row; joins read their right side
@@ -533,25 +577,28 @@ The commits on `v2/part_6`, in order:
 
 ## 9. Reviews for the user
 
-**The review stop for Parts 4, 5 and 6 is now.** Ask the user to review, in this order:
+**The review stop for Parts 4 to 7 is now.** Ask the user to review, in this order:
 
 1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
-   `functions.md` (Parts 4 and 5), `c-api.md` and `server.md` (Part 6).
-2. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
+   `functions.md` (Parts 4 and 5), `c-api.md` and `server.md` (Parts 6 and 7), and
+   `bindings.md` (Part 7).
+2. The security list in section 11: which to fix now, which to leave for Part 10 or 11.
+3. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
    statements do; Part 5 added `scripting`, `routines`, `script_errors`, Part 6 `users`), the
-   differential test's list of known SQLite differences (its header), and Part 6's
+   differential test's list of known SQLite differences (its header), Part 6's
    `tests/capi/capi_test.c`, `tests/unit/net/protocol_test.cpp` and
-   `tests/unit/server/server_test.cpp`.
-3. Permission to push `v2/part_6`, so CI runs on all platforms (Windows sockets are untested
-   until then).
+   `tests/unit/server/server_test.cpp`, and Part 7's binding tests
+   (`tests/unit/cpp/wrapper_test.cpp`, `bindings/python/tests/`, `bindings/node/test/`,
+   `bindings/go/mapsql_test.go`, `bindings/rust/mapsql/tests/api.rs`) with the example suite
+   (`examples/README.md`, `examples/expected.txt`).
 
 Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
-they want changed with its tests), then start Part 7.
+they want changed with its tests), then start Part 8.
 
 ## 10. Parts 5–11: notes for later
 
 The ROADMAP has the goals and "done when" criteria; these notes add what this codebase means for
-each part. Revise them as Part 4 settles the engine's shape.
+each part. Parts 8 and 9 are next, so their notes are the longest.
 
 - **Part 5, scripting runtime.** Done (section 7.4). The original plan, kept for reference: statements run through
   `Session::Execute`, so blocks (IF/WHILE/FOR/TRY) can be a small interpreter in `engine/` that
@@ -568,24 +615,62 @@ each part. Revise them as Part 4 settles the engine's shape.
 - **Part 6, C API, wire protocol and server.** Done (section 7.5). Left for later: a cursor
   instead of whole results (`mapsql_step` and the Results message would both batch), IPv6
   listening, TLS, and connecting the shell to a server (`mapsql mapsql://...`).
-- **Part 7, bindings.** C (the header) and C++ (RAII); Python (DB-API 2.0), most simply over the
-  shared library with `ctypes` (the build makes only a static `mapsql_core` so far: add a shared
-  library, or compile the amalgamation, exporting just the `mapsql_*` symbols); JavaScript through plain Node-API in C; Rust as a `-sys` crate
-  plus a safe crate; Go as a `database/sql` driver over cgo. One shared example suite and a guide
-  per language. Check package names again before publishing.
-- **Part 8, indexes.** B+tree pages through the pager, hash indexes, and zone maps (per row group
-  min/max: row groups already exist). `ChangeApplier` (engine/changes.cpp) is where unique and
-  foreign key checks switch from whole-table scans to index lookups, and the optimizer's scan
-  filters are where index selection plugs in. Indexes declared in layout JSON or with `CREATE INDEX`;
-  index selection in the optimizer; constraints through indexes, replacing Part 4's per-statement
-  hash sets. Because an UPDATE gives a row a new ID, every update deletes and re-inserts index
-  entries, and `ChangeLayout` rebuilds indexes. Done when results match with and without indexes.
-- **Part 9, ACID transactions.** Page-level write-ahead log with commit frames, checkpoints and
-  recovery (SQLite's WAL design is the model), one writer with snapshot readers, file locking
-  (`fcntl` on POSIX, `LockFileEx` on Windows), BEGIN/COMMIT/ROLLBACK/SAVEPOINT. The Session's
-  flush after each statement becomes an autocommit. `TableStore`'s "refuse changes after a
-  half-done append" goes away once a failed statement rolls back. Crash tests with
-  `tests/support/fault_injecting_file.h` at every I/O point.
+- **Part 7, bindings.** Done (section 7.6). Left for later: the Windows builds of the
+  JavaScript, Go and Rust bindings, packages, and an async JavaScript API once statements can run
+  concurrently.
+- **Part 8, indexes.** B+tree, hash and zone-map indexes; index selection; constraints through
+  indexes; `CREATE INDEX` and indexes in layout JSON. Done when results match with and without
+  indexes, and B+tree model tests pass. What this codebase means for it:
+  - **Spec first.** `CREATE INDEX`/`DROP INDEX` grammar and the layout JSON's index field are
+    language changes: write them into `docs/reference/statements.md` and `layouts.md` (and
+    `docs/layout.schema.json`) and get the user's review before the code, as every chapter was.
+    Never touch `documentation/` (the user's book).
+  - **Storage.** B+tree pages are a new page type through the pager (`docs/internals/storage.md`
+    numbers the types; keep the CRC-32C on every page). Keys need an order-preserving byte
+    encoding (memcmp order equals SQL order, composite keys included; integers with the sign bit
+    flipped, big-endian; text as bytes, so the binary comparison MapSQL already uses), with
+    NULLs placed as ORDER BY places them. Long TEXT keys need a prefix plus overflow, or a key
+    length limit (a decision for the user). Model tests: a B+tree against `std::map` under random
+    inserts and deletes, with splits and merges at small page sizes.
+  - **Row IDs change** on UPDATE, `ChangeLayout` and ALTER TABLE (section 6), so an update
+    deletes and re-inserts index entries, and those two rebuild every index of the table.
+  - **Catalog.** Root slots 0–6 are used (`mapsql_settings` is 6); an index table
+    (`mapsql_indexes`: name, table, columns, kind, root) takes slot 7 of 16, created on open for
+    older files as the others were.
+  - **Constraints.** `ChangeApplier` (`engine/changes.cpp`) checks UNIQUE and FOREIGN KEY by
+    reading whole tables into hash sets per statement; with indexes those become lookups, and
+    PRIMARY KEY/UNIQUE should create their index automatically (a decision to confirm).
+  - **Zone maps.** Column and PAX layouts already have row groups; per-group min/max (kept
+    conservative on delete: stale bounds only cost a wasted read) let a scan skip groups.
+  - **Optimizer.** Filters are already pushed into scans (`planner/optimizer.cpp`); an index scan
+    is a new `PlanNode<Derived, Kind>` that replaces a scan plus filter. EXPLAIN's golden files
+    will change. The differential test needs a switch that disables index selection, so the same
+    queries can be compared with and without indexes against SQLite.
+  - **Amalgamation**: helper names in anonymous namespaces must stay unique across files (CI
+    builds the amalgamation and runs the C suite against it).
+- **Part 9, ACID transactions.** `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`; a page-level WAL with
+  commit frames, checkpoints and recovery (SQLite's WAL is the model); one writer with snapshot
+  readers; file locking. Done when a crash injected at every I/O point recovers to exactly the
+  committed transactions. What this codebase means for it:
+  - **Autocommit.** `Session` flushes (two fsyncs) after every changing statement; that becomes
+    the autocommit of a one-statement transaction. `TableStore`'s "refuse changes after a
+    half-done append" goes away once a failed statement rolls back. Catalog changes (CREATE,
+    ALTER, users, `mapsql_settings`) must be transactional too.
+  - **Locks and files.** `fcntl` on POSIX, `LockFileEx` on Windows. Windows already refuses to
+    open a file another handle holds (it broke a Part 6 test), so the file's share modes and the
+    WAL file's need care. `MAPSQL_BUSY` (9) is reserved for lock conflicts, and every binding
+    already maps it (Python: `OperationalError`).
+  - **The server becomes concurrent.** It answers one request at a time on one thread
+    (`server/server.cpp`), with a session per connection; with locking it can take a thread per
+    connection or a pool. That also removes the stall issue in section 11.
+  - **Cursors.** With snapshot reads, `mapsql_step` can stream batches instead of holding whole
+    results (section 6), and the protocol can send results in batches; the C API doesn't change.
+  - **Bindings.** Turn on what each waits for: Python's `commit`/`rollback` (and `with` keeping
+    its close-on-exit or not: a decision), Go's `Begin` (it fails now), the C++ and Rust APIs'
+    transaction helpers, JavaScript's `db.transaction(fn)` if wanted. `docs/reference/bindings.md`
+    says "Part 9" where each changes.
+  - **Tests.** `tests/support/fault_injecting_file.h` fails any read, write, sync or truncate;
+    crash at every I/O point and check recovery. Run them under the sanitizers too.
 - **Part 10, access control.** Users and roles in the catalog; GRANT/REVOKE on databases, tables
   and columns; privilege checks in the binder, where every table and column is resolved anyway.
   Real security only in server mode.
@@ -595,7 +680,30 @@ each part. Revise them as Part 4 settles the engine's shape.
 
 ---
 
-## 11. Memory
+## 11. Security review (for the user's decision)
+
+Found while building Parts 6 and 7; nothing here is fixed yet unless it says so. Severity is for
+a server reachable from a network, which the default (listening on every address) makes likely.
+
+| # | Issue | Severity | Suggested fix |
+|---|---|---|---|
+| 1 | Traffic is unencrypted (the user's choice): statements and rows can be read, and after login a man in the middle can inject statements into the session (SCRAM protects the login, not what follows). | High on untrusted networks | TLS later; until then the docs say: listen on 127.0.0.1 and use an SSH tunnel or a VPN |
+| 2 | The server listens on 0.0.0.0 by default (the user's choice, against the 127.0.0.1 recommendation). | Medium | Keep, with the warning `mapsqld` prints; or default to 127.0.0.1 |
+| 3 | No privileges until Part 10: any user who logs in can do anything, including `ALTER USER` on other users (taking over their accounts) and `DROP USER`. | High with more than one user | Part 10; until then, a server should have one user, or only trusted ones |
+| 4 | Memory exhaustion before login: a frame header may announce up to 1 GiB, and the server allocates that before reading it, for anyone who connects. | High | A small limit (say 64 KiB) until a connection has logged in |
+| 5 | One stalled client stalls everyone: the server is single-threaded and waits up to 30 s for a message to finish, so a client sending a byte every 29 s blocks every other client indefinitely. | High (easy denial of service) | Non-blocking reads with per-connection buffers now, or Part 9's concurrency; a limit on connections |
+| 6 | No limit on login attempts or connections (online password guessing; the PBKDF2 cost falls on the guesser's machine, which slows them a little). | Medium | Per-address backoff or a lockout, and a connection cap |
+| 7 | New database files are created world-readable (0644 with the usual umask), and they hold each user's salt, StoredKey and ServerKey: enough for an offline dictionary attack, and to impersonate the server to clients. SQL can't read `mapsql_users`, but anyone who can read the file can. | Medium | Create files 0600 (and the WAL in Part 9); document it |
+| 8 | Unknown users' made-up salts come from a secret made at each start, so across a restart they change while real users' salts don't; someone watching across restarts can tell real names. The unknown-user path also skips one HMAC, a tiny timing difference. | Low | Keep the secret in `mapsql_settings`; compute the proof check for unknown users too |
+| 9 | Passwords in SQL text (`CREATE USER ... WITH PASSWORD '...'`) can end up in shell history, logs and scripts. `mapsqld --add-user` avoids it (stdin, no echo). | Low | Document; a shell that keeps history should leave such lines out |
+| 10 | The protocol reader and the server have unit tests but no fuzzing; they parse bytes from anyone who connects. | Medium | A libFuzzer target for `MessageReader` and the server's message handling (Part 11, or now) |
+| 11 | Bindings pass lengths to the C API as `int`, so a single text or blob over 2 GiB would be cut or misread. | Low | Check lengths in the bindings and refuse values over `INT_MAX` with a clear error |
+| 12 | Embedded mode has no authentication at all: anyone who can open the file has everything (by design; Part 10's privileges only bind in server mode). | By design | Document, as the roadmap does |
+
+Recommended to fix before anyone runs a server on a network: 4, 5 and 7 (small, contained
+changes), then 6. 1 and 3 are Part 10/11 work the docs already warn about.
+
+## 12. Memory
 
 The agent memory for this project
 (`~/.claude/projects/-home-archuserbtw-Github-Projects-Custom-SQL-Journey/memory/`) holds the

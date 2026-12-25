@@ -240,5 +240,12 @@ The order after Part 4 can change.
     (`tools/amalgamate`).
   - Done-when criterion met: `tests/capi/capi_test.c` passes in embedded and server mode, built
     from the library and from the amalgamation.
-- **Next:** the reviews of Parts 4, 5 and 6, then Part 7 (language bindings). See
-  [HANDOFF.md](HANDOFF.md).
+- **Part 7: in review** (branch `v2/part_7`, from `v2/part_6`).
+  - Bindings for C (header and shared library), C++ (RAII), Python (DB-API 2.0, a C extension),
+    JavaScript (Node-API, for Node, Bun and Deno), Go (`database/sql`) and Rust (`mapsql-sys`
+    and `mapsql`); see [the bindings reference](docs/reference/bindings.md).
+  - Done-when criterion met on Linux and macOS: the shop example (`examples/`) prints the same
+    output in all six languages, embedded and against a server. On Windows, C, C++ and Python
+    so far.
+- **Next:** the reviews of Parts 4 to 7 and the security list in [HANDOFF.md](HANDOFF.md)
+  (section 11), then Part 8 (indexes).

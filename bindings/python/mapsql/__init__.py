@@ -9,7 +9,7 @@
             print(item_id, price)
 
 connect() takes the same URIs as the C API: file:PATH, PATH, :memory: or
-mapsql://USER@HOST[:PORT] with a password. See docs/reference/python-api.md.
+mapsql://USER@HOST[:PORT] with a password. See docs/reference/bindings.md.
 """
 
 import datetime as _datetime

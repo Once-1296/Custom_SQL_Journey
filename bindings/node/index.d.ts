@@ -1,4 +1,4 @@
-// Types for MapSQL's JavaScript binding (index.js). See docs/reference/javascript-api.md.
+// Types for MapSQL's JavaScript binding (index.js). See docs/reference/bindings.md.
 
 /** A value a parameter takes. Numbers bind as BIGINT when whole and safe, else DOUBLE; a Date
  * binds as a TIMESTAMP in UTC; Typed values (decimal(), date(), ...) as their type. */

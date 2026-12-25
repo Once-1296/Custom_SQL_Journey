@@ -16,7 +16,7 @@
 //! ```
 //!
 //! Rust has no standard decimal or date types, so DECIMAL, DATE, TIME and TIMESTAMP values are
-//! their exact text, tagged by the [`Value`] variant. See docs/reference/rust-api.md.
+//! their exact text, tagged by the [`Value`] variant. See docs/reference/bindings.md.
 
 use std::ffi::{CStr, CString};
 use std::fmt;

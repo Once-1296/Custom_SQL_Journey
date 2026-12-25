@@ -8,7 +8,7 @@
 //     for (mapsql::cpp::Statement rows = db.Prepare("SELECT id, name FROM items"); rows.Step();)
 //         std::cout << rows.Int64(0) << ' ' << rows.Text(0).value_or("NULL") << '\n';
 //
-// See docs/reference/cpp-api.md. The classes live in mapsql::cpp because the library's own C++
+// See docs/reference/bindings.md. The classes live in mapsql::cpp because the library's own C++
 // classes use the namespace mapsql.
 
 #pragma once

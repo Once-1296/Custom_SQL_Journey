@@ -11,7 +11,7 @@
 // static one (libmapsql_core) and the C++ standard library instead. Build MapSQL, then show the
 // compiler mapsql.h and the library, for example with CPATH=<repo>/include and
 // LIBRARY_PATH=<build>/src (which, unlike CGO_CFLAGS, allow spaces in paths). See
-// docs/reference/go-api.md.
+// docs/reference/bindings.md.
 package mapsql
 
 /*

@@ -2,7 +2,7 @@
  * types, Connection and Statement, and converts values between Python and MapSQL; the DB-API 2.0
  * layer (mapsql/__init__.py) is Python on top of it.
  *
- * Values, both ways (docs/reference/python-api.md):
+ * Values, both ways (docs/reference/bindings.md):
  *   None <-> NULL, bool <-> BOOLEAN, int <-> SMALLINT/INTEGER/BIGINT, float <-> REAL/DOUBLE,
  *   decimal.Decimal <-> DECIMAL, str <-> TEXT/VARCHAR, bytes (any buffer going in) <-> BLOB,
  *   datetime.date <-> DATE, datetime.time <-> TIME, datetime.datetime <-> TIMESTAMP.

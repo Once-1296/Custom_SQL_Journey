@@ -9,7 +9,7 @@
  *
  * Values coming out: numbers for integers, which throw a RangeError beyond 2^53 - 1 unless the
  * statement wants BigInts; numbers for REAL and DOUBLE; exact text for DECIMAL, DATE, TIME and
- * TIMESTAMP; strings; Buffers for BLOBs (docs/reference/javascript-api.md). */
+ * TIMESTAMP; strings; Buffers for BLOBs (docs/reference/bindings.md). */
 #define NAPI_VERSION 8
 #include "mapsql.h"
 

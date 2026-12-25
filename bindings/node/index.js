@@ -7,7 +7,7 @@
 //   db.prepare('INSERT INTO items VALUES (?, ?)').run(1, decimal('19.90'));
 //   for (const item of db.prepare('SELECT id, price FROM items').iterate()) console.log(item);
 //
-// The calls are synchronous, like the C API's. See docs/reference/javascript-api.md.
+// The calls are synchronous, like the C API's. See docs/reference/bindings.md.
 
 const native = require(process.env.MAPSQL_NODE_ADDON || './mapsql.node');
 
