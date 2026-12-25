@@ -17,9 +17,9 @@ INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"\s*$')
 
 def core_sources(src: pathlib.Path) -> list[pathlib.Path]:
     text = (src / "CMakeLists.txt").read_text()
-    block = re.search(r"add_library\(mapsql_core\s+(.*?)\)", text, re.S)
+    block = re.search(r"add_library\(mapsql_objects\s+OBJECT\s+(.*?)\)", text, re.S)
     if block is None:
-        sys.exit("amalgamate.py: can't find add_library(mapsql_core ...) in src/CMakeLists.txt")
+        sys.exit("amalgamate.py: can't find add_library(mapsql_objects OBJECT ...) in src/CMakeLists.txt")
     return [src / name for name in block.group(1).split() if name.endswith(".cpp")]
 
 

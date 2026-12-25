@@ -52,6 +52,7 @@ endif()
 add_executable(mapsql_unit_tests
     unit/binder/expression_golden_test.cpp
     unit/catalog/database_test.cpp
+    unit/cpp/wrapper_test.cpp
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
     unit/common/checked_math_test.cpp
@@ -118,6 +119,24 @@ mapsql_configure_target(mapsql_capi_test)
 foreach(mode IN ITEMS embedded server)
     add_test(NAME CapiTest.${mode}
              COMMAND mapsql_capi_test ${mode} ${CMAKE_CURRENT_BINARY_DIR})
+endforeach()
+
+# And against the shared library, which shows it exports the whole API.
+add_executable(mapsql_capi_shared_test capi/capi_test.c)
+set_target_properties(mapsql_capi_shared_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_link_libraries(mapsql_capi_shared_test PRIVATE mapsql::shared)
+mapsql_configure_target(mapsql_capi_shared_test)
+if(WIN32)
+    add_custom_command(TARGET mapsql_capi_shared_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:mapsql_capi_shared_test>
+                $<TARGET_FILE_DIR:mapsql_capi_shared_test>
+        COMMAND_EXPAND_LISTS)
+endif()
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/shared_test)
+foreach(mode IN ITEMS embedded server)
+    add_test(NAME CapiSharedTest.${mode}
+             COMMAND mapsql_capi_shared_test ${mode} ${CMAKE_CURRENT_BINARY_DIR}/shared_test)
 endforeach()
 
 # The amalgamation (tools/amalgamate), checked by running the C API's suite against it too, so it

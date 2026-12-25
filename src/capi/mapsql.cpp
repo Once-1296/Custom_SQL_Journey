@@ -5,7 +5,9 @@
 
 #include "capi/uri.h"
 #include "client/connection.h"
+#include "common/sql_text.h"
 #include "common/version.h"
+#include "execution/cast.h"
 #include "server/server.h"
 #include "types/number.h"
 
@@ -88,6 +90,69 @@ int Guarded(mapsql_db *db, Body &&body)
     catch (...)
     {
         return Fail(db, Status(ErrorCode::kInternal, "an unexpected exception"));
+    }
+}
+
+// mapsql_bind_typed's value.
+mapsql::Result<Value> ValueFromText(int type, std::string_view text)
+{
+    if (type == MAPSQL_TYPE_DECIMAL)
+    {
+        std::string_view digits = mapsql::TrimSpace(text);
+        const bool negative = !digits.empty() && digits.front() == '-';
+        if (!digits.empty() && (digits.front() == '-' || digits.front() == '+'))
+        {
+            digits.remove_prefix(1);
+        }
+        mapsql::Result<Value> number = mapsql::NumericLiteral(digits, negative);
+        if (!number.IsOk() || number->Type().Id() == mapsql::TypeId::kDouble)
+        {
+            return Status(ErrorCode::kDataError,
+                          "can't read " + mapsql::TextForMessage(text) +
+                              " as a DECIMAL: it needs digits with an optional point, at most 18");
+        }
+        if (number->Type().Id() == mapsql::TypeId::kBigInt)
+        {
+            const std::int64_t value = number->GetInteger();
+            MAPSQL_ASSIGN_OR_RETURN(
+                const std::int64_t unscaled,
+                mapsql::IntegerToDecimal(value, mapsql::LogicalType::Decimal(18, 0)));
+            return Value::Decimal(unscaled, mapsql::LogicalType::Decimal(18, 0));
+        }
+        return number;
+    }
+    using mapsql::LogicalType;
+    const auto cast = [&](LogicalType target)
+    { return mapsql::CastValue(Value::Text(std::string(text)), target); };
+    switch (type)
+    {
+    case MAPSQL_TYPE_BOOLEAN:
+        return cast(LogicalType::Boolean());
+    case MAPSQL_TYPE_SMALLINT:
+        return cast(LogicalType::SmallInt());
+    case MAPSQL_TYPE_INTEGER:
+        return cast(LogicalType::Integer());
+    case MAPSQL_TYPE_BIGINT:
+        return cast(LogicalType::BigInt());
+    case MAPSQL_TYPE_REAL:
+        return cast(LogicalType::Real());
+    case MAPSQL_TYPE_DOUBLE:
+        return cast(LogicalType::Double());
+    case MAPSQL_TYPE_DATE:
+        return cast(LogicalType::Date());
+    case MAPSQL_TYPE_TIME:
+        return cast(LogicalType::Time());
+    case MAPSQL_TYPE_TIMESTAMP:
+        return cast(LogicalType::Timestamp());
+    case MAPSQL_TYPE_TEXT:
+        return Value::Text(std::string(text));
+    case MAPSQL_TYPE_BLOB:
+        return Value::Blob(std::string(text));
+    default:
+        return Status(ErrorCode::kInvalidArgument,
+                      "mapsql_bind_typed needs a MAPSQL_TYPE_* constant other than "
+                      "MAPSQL_TYPE_NULL and MAPSQL_TYPE_VARCHAR, not " +
+                          std::to_string(type));
     }
 }
 
@@ -314,6 +379,29 @@ extern "C"
         return Bind(stmt, index,
                     Value::Blob(std::string(static_cast<const char *>(bytes),
                                             static_cast<std::size_t>(length < 0 ? 0 : length))));
+    }
+
+    int mapsql_bind_typed(mapsql_stmt *stmt, int index, int type, const char *text, int length)
+    {
+        if (stmt == nullptr)
+        {
+            return MAPSQL_INVALID_ARGUMENT;
+        }
+        if (text == nullptr)
+        {
+            return Bind(stmt, index, Value());
+        }
+        mapsql::Result<Value> value = Status(ErrorCode::kInternal, "");
+        const int read = Guarded(
+            stmt->db,
+            [&]
+            {
+                value = ValueFromText(
+                    type, std::string_view(text, length < 0 ? std::strlen(text)
+                                                            : static_cast<std::size_t>(length)));
+                return value.IsOk() ? MAPSQL_OK : Fail(stmt->db, value.GetStatus());
+            });
+        return read != MAPSQL_OK ? read : Bind(stmt, index, std::move(*value));
     }
 
     int mapsql_clear_bindings(mapsql_stmt *stmt)

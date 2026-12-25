@@ -27,6 +27,22 @@
 #ifndef MAPSQL_H
 #define MAPSQL_H
 
+/* MAPSQL_API marks what the shared library exports. A program using MapSQL as a Windows DLL
+ * defines MAPSQL_DLL (CMake's mapsql::shared does that); nothing else needs defining. */
+#if defined(_WIN32)
+#if defined(MAPSQL_BUILDING)
+#define MAPSQL_API __declspec(dllexport)
+#elif defined(MAPSQL_DLL)
+#define MAPSQL_API __declspec(dllimport)
+#else
+#define MAPSQL_API
+#endif
+#elif defined(__GNUC__)
+#define MAPSQL_API __attribute__((visibility("default")))
+#else
+#define MAPSQL_API
+#endif
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -75,83 +91,89 @@ extern "C"
 #define MAPSQL_TYPE_TIMESTAMP 13
 
     /* "2.0.0-dev" */
-    const char *mapsql_version(void);
+    MAPSQL_API const char *mapsql_version(void);
     /* The name of a result code: "DataError", "Row", "Done". */
-    const char *mapsql_errstr(int code);
+    MAPSQL_API const char *mapsql_errstr(int code);
 
     /* Opens a connection. *db is set even when opening fails, so the error can be read; close it
      * either way. `password` is for mapsql:// URIs and ignored otherwise (may be NULL). */
-    int mapsql_open(const char *uri, const char *password, mapsql_db **db);
+    MAPSQL_API int mapsql_open(const char *uri, const char *password, mapsql_db **db);
     /* Closes the connection and frees it (NULL is fine). Finalize its statements first. */
-    int mapsql_close(mapsql_db *db);
+    MAPSQL_API int mapsql_close(mapsql_db *db);
 
     /* Runs a script: every statement in `sql`, in order, stopping at the first error. Rows are
      * discarded. */
-    int mapsql_exec(mapsql_db *db, const char *sql);
+    MAPSQL_API int mapsql_exec(mapsql_db *db, const char *sql);
 
     /* Prepares one statement (a trailing ';' is fine). */
-    int mapsql_prepare(mapsql_db *db, const char *sql, mapsql_stmt **stmt);
+    MAPSQL_API int mapsql_prepare(mapsql_db *db, const char *sql, mapsql_stmt **stmt);
     /* Frees a statement (NULL is fine). */
-    int mapsql_finalize(mapsql_stmt *stmt);
+    MAPSQL_API int mapsql_finalize(mapsql_stmt *stmt);
 
     /* Parameters are numbered from 1 (see docs/reference/c-api.md); ones not bound are NULL.
      * Binding resets a statement that has started. */
-    int mapsql_bind_parameter_count(mapsql_stmt *stmt);
+    MAPSQL_API int mapsql_bind_parameter_count(mapsql_stmt *stmt);
     /* The number of the parameter named ":name" (with the colon), or 0. */
-    int mapsql_bind_parameter_index(mapsql_stmt *stmt, const char *name);
-    int mapsql_bind_null(mapsql_stmt *stmt, int index);
-    int mapsql_bind_bool(mapsql_stmt *stmt, int index, int value);
-    int mapsql_bind_int64(mapsql_stmt *stmt, int index, int64_t value);
-    int mapsql_bind_double(mapsql_stmt *stmt, int index, double value);
+    MAPSQL_API int mapsql_bind_parameter_index(mapsql_stmt *stmt, const char *name);
+    MAPSQL_API int mapsql_bind_null(mapsql_stmt *stmt, int index);
+    MAPSQL_API int mapsql_bind_bool(mapsql_stmt *stmt, int index, int value);
+    MAPSQL_API int mapsql_bind_int64(mapsql_stmt *stmt, int index, int64_t value);
+    MAPSQL_API int mapsql_bind_double(mapsql_stmt *stmt, int index, double value);
     /* `length` in bytes, or -1 for a NUL-terminated string. The text is copied. */
-    int mapsql_bind_text(mapsql_stmt *stmt, int index, const char *text, int length);
-    int mapsql_bind_blob(mapsql_stmt *stmt, int index, const void *bytes, int length);
-    int mapsql_clear_bindings(mapsql_stmt *stmt);
+    MAPSQL_API int mapsql_bind_text(mapsql_stmt *stmt, int index, const char *text, int length);
+    MAPSQL_API int mapsql_bind_blob(mapsql_stmt *stmt, int index, const void *bytes, int length);
+    /* A value of `type` (a MAPSQL_TYPE_* constant) written as text, read as CAST(text AS type)
+     * reads it: "2026-12-24" as a DATE, "12:30:00" as a TIME. A DECIMAL keeps the scale written:
+     * "12.30" is DECIMAL(4, 2). This is how bindings pass exact decimals and dates. */
+    MAPSQL_API int mapsql_bind_typed(mapsql_stmt *stmt, int index, int type, const char *text,
+                                     int length);
+    MAPSQL_API int mapsql_clear_bindings(mapsql_stmt *stmt);
 
     /* Runs the statement (on the first call) and moves to its next row: MAPSQL_ROW while there is
      * one, then MAPSQL_DONE. A script statement that produces several results gives the rows of the
      * last one that has columns. */
-    int mapsql_step(mapsql_stmt *stmt);
+    MAPSQL_API int mapsql_step(mapsql_stmt *stmt);
     /* Makes the statement ready to run again, keeping its bindings. */
-    int mapsql_reset(mapsql_stmt *stmt);
+    MAPSQL_API int mapsql_reset(mapsql_stmt *stmt);
 
     /* The current row's columns, counted from 0. */
-    int mapsql_column_count(mapsql_stmt *stmt);
-    const char *mapsql_column_name(mapsql_stmt *stmt, int column);
-    int mapsql_column_type(mapsql_stmt *stmt, int column);
+    MAPSQL_API int mapsql_column_count(mapsql_stmt *stmt);
+    MAPSQL_API const char *mapsql_column_name(mapsql_stmt *stmt, int column);
+    MAPSQL_API int mapsql_column_type(mapsql_stmt *stmt, int column);
     /* The column's type as SQL writes it: "DECIMAL(10, 2)". */
-    const char *mapsql_column_decltype(mapsql_stmt *stmt, int column);
-    int mapsql_column_is_null(mapsql_stmt *stmt, int column);
+    MAPSQL_API const char *mapsql_column_decltype(mapsql_stmt *stmt, int column);
+    MAPSQL_API int mapsql_column_is_null(mapsql_stmt *stmt, int column);
     /* Integers and booleans as they are; DECIMAL, REAL and DOUBLE rounded half away from zero;
      * other types and NULL give 0. */
-    int64_t mapsql_column_int64(mapsql_stmt *stmt, int column);
+    MAPSQL_API int64_t mapsql_column_int64(mapsql_stmt *stmt, int column);
     /* Numbers converted; other types and NULL give 0.0. */
-    double mapsql_column_double(mapsql_stmt *stmt, int column);
+    MAPSQL_API double mapsql_column_double(mapsql_stmt *stmt, int column);
     /* Any value as the shell shows it ("12.30", "2026-12-24", "TRUE"); NULL for NULL. */
-    const char *mapsql_column_text(mapsql_stmt *stmt, int column);
+    MAPSQL_API const char *mapsql_column_text(mapsql_stmt *stmt, int column);
     /* The bytes of a BLOB, TEXT or VARCHAR (NULL for other types and NULL), and their count. */
-    const void *mapsql_column_blob(mapsql_stmt *stmt, int column);
-    int mapsql_column_bytes(mapsql_stmt *stmt, int column);
+    MAPSQL_API const void *mapsql_column_blob(mapsql_stmt *stmt, int column);
+    MAPSQL_API int mapsql_column_bytes(mapsql_stmt *stmt, int column);
 
     /* Rows changed by the last INSERT, UPDATE or DELETE that finished on this connection. */
-    int64_t mapsql_changes(mapsql_db *db);
+    MAPSQL_API int64_t mapsql_changes(mapsql_db *db);
 
     /* The last error on the connection (or on one of its statements). */
-    int mapsql_errcode(mapsql_db *db);
-    const char *mapsql_errmsg(mapsql_db *db);
+    MAPSQL_API int mapsql_errcode(mapsql_db *db);
+    MAPSQL_API const char *mapsql_errmsg(mapsql_db *db);
     /* The byte offset in the statement's text that the error is about, or -1. */
-    int mapsql_error_offset(mapsql_db *db);
+    MAPSQL_API int mapsql_error_offset(mapsql_db *db);
 
     /* A server, inside this process (as mapsqld runs one): serves the database at `uri` (a file or
      * :memory:) on `address` ("0.0.0.0" for every address, "127.0.0.1" for this machine only) and
      * `port` (0 picks a free one). It answers connections on a thread of its own until stopped. */
     typedef struct mapsql_server mapsql_server;
-    int mapsql_server_start(const char *uri, const char *address, int port, mapsql_server **server);
-    int mapsql_server_port(mapsql_server *server);
+    MAPSQL_API int mapsql_server_start(const char *uri, const char *address, int port,
+                                       mapsql_server **server);
+    MAPSQL_API int mapsql_server_port(mapsql_server *server);
     /* The error that stopped mapsql_server_start, when it returned one. */
-    const char *mapsql_server_errmsg(mapsql_server *server);
+    MAPSQL_API const char *mapsql_server_errmsg(mapsql_server *server);
     /* Stops the server, closes its connections and frees it (NULL is fine). */
-    int mapsql_server_stop(mapsql_server *server);
+    MAPSQL_API int mapsql_server_stop(mapsql_server *server);
 
 #ifdef __cplusplus
 }

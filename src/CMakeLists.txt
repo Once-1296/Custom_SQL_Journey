@@ -1,4 +1,6 @@
-add_library(mapsql_core
+# The sources, compiled once: into mapsql_core, the static library the tools and tests link, and
+# into mapsql, the shared library for C programs, which exports only the C API.
+add_library(mapsql_objects OBJECT
     binder/binder.cpp
     binder/bound_expr.cpp
     binder/expression_binder.cpp
@@ -56,25 +58,59 @@ add_library(mapsql_core
     types/type.cpp
     types/value.cpp
 )
-add_library(mapsql::core ALIAS mapsql_core)
+# Position-independent so they can go into the shared library; hidden so that only the functions
+# marked MAPSQL_API (mapsql.h) leave it.
+set_target_properties(mapsql_objects PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
 
 # Internal headers are included relative to src/, e.g. #include "common/version.h".
-target_include_directories(mapsql_core PUBLIC
+target_include_directories(mapsql_objects PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     # The public C API, mapsql.h.
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
 )
 
-target_compile_definitions(mapsql_core PRIVATE
+target_compile_definitions(mapsql_objects PRIVATE
     MAPSQL_VERSION_STRING="${MAPSQL_VERSION_STRING}"
+    MAPSQL_BUILDING # mapsql.h: export the API from a DLL
 )
 
-mapsql_configure_target(mapsql_core)
+mapsql_configure_target(mapsql_objects)
 
 # Secure random bytes come from the system: BCrypt on Windows (common/crypto.cpp).
 # Sockets are Winsock on Windows; the server runs on a thread of its own.
 if(WIN32)
-    target_link_libraries(mapsql_core PRIVATE bcrypt ws2_32)
+    target_link_libraries(mapsql_objects PUBLIC bcrypt ws2_32)
 endif()
 find_package(Threads REQUIRED)
-target_link_libraries(mapsql_core PUBLIC Threads::Threads)
+target_link_libraries(mapsql_objects PUBLIC Threads::Threads)
+
+add_library(mapsql_core STATIC)
+target_link_libraries(mapsql_core PUBLIC mapsql_objects)
+add_library(mapsql::core ALIAS mapsql_core)
+
+add_library(mapsql_shared SHARED)
+target_link_libraries(mapsql_shared PRIVATE mapsql_objects)
+target_include_directories(mapsql_shared PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>)
+# A C program using the DLL on Windows defines MAPSQL_DLL (mapsql.h); this passes it on.
+target_compile_definitions(mapsql_shared INTERFACE $<$<PLATFORM_ID:Windows>:MAPSQL_DLL>)
+set_target_properties(mapsql_shared PROPERTIES
+    OUTPUT_NAME mapsql
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    # The C++ standard library comes along inside it.
+    LINKER_LANGUAGE CXX)
+# Visibility alone still lets the C++ standard library's template instances out; the linker keeps
+# them in.
+if(APPLE)
+    target_link_options(mapsql_shared PRIVATE
+        -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.txt)
+elseif(UNIX)
+    target_link_options(mapsql_shared PRIVATE
+        -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.map)
+endif()
+set_property(TARGET mapsql_shared APPEND PROPERTY LINK_DEPENDS
+             ${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.map ${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.txt)
+add_library(mapsql::shared ALIAS mapsql_shared)

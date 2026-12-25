@@ -198,6 +198,57 @@ static void TestParameters(mapsql_db *db)
     mapsql_finalize(stmt);
 }
 
+static void TestTypedBindings(mapsql_db *db)
+{
+    mapsql_stmt *stmt = NULL;
+    Begin("typed bindings");
+    /* Exact decimals and dates go in as text, read as their type. */
+    CHECK_CODE(mapsql_prepare(db, "SELECT ?, ?, ?, ?, ?, ?", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 1, MAPSQL_TYPE_DECIMAL, "12.30", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 2, MAPSQL_TYPE_DECIMAL, " -0.05 ", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 3, MAPSQL_TYPE_DECIMAL, "42", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 4, MAPSQL_TYPE_DATE, "2026-12-24", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 5, MAPSQL_TYPE_TIMESTAMP, "2026-12-24 18:30:00.5", -1),
+               MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 6, MAPSQL_TYPE_TIME, "07:05:00", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
+    CHECK_TEXT(mapsql_column_text(stmt, 0), "12.30");
+    CHECK_TEXT(mapsql_column_decltype(stmt, 0), "DECIMAL(4, 2)");
+    CHECK_TEXT(mapsql_column_text(stmt, 1), "-0.05");
+    CHECK_TEXT(mapsql_column_decltype(stmt, 2), "DECIMAL(18, 0)");
+    CHECK(mapsql_column_type(stmt, 3) == MAPSQL_TYPE_DATE);
+    CHECK_TEXT(mapsql_column_text(stmt, 3), "2026-12-24");
+    CHECK_TEXT(mapsql_column_text(stmt, 4), "2026-12-24 18:30:00.5");
+    CHECK_TEXT(mapsql_column_text(stmt, 5), "07:05:00");
+    mapsql_finalize(stmt);
+
+    /* They go into columns of their type, which text can't. */
+    CHECK_CODE(mapsql_exec(db, "CREATE TABLE days (d DATE, amount DECIMAL(8, 2))"), MAPSQL_OK);
+    CHECK_CODE(mapsql_prepare(db, "INSERT INTO days VALUES (?, ?)", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_text(stmt, 1, "2026-01-02", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_TYPE_ERROR);
+    CHECK_CODE(mapsql_bind_typed(stmt, 1, MAPSQL_TYPE_DATE, "2026-01-02", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 2, MAPSQL_TYPE_DECIMAL, "0.1", -1), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_DONE);
+    mapsql_finalize(stmt);
+    CHECK_TEXT(One(db, "SELECT CAST(d AS TEXT) || ' ' || CAST(amount * 3 AS TEXT) FROM days"),
+               "2026-01-02 0.30");
+
+    /* Text that isn't its type, and types it can't be. */
+    CHECK_CODE(mapsql_prepare(db, "SELECT ?", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_bind_typed(stmt, 1, MAPSQL_TYPE_DECIMAL, "1e5", -1), MAPSQL_DATA_ERROR);
+    CHECK_TEXT(mapsql_errmsg(db),
+               "can't read `'1e5'` as a DECIMAL: it needs digits with an optional point, at most "
+               "18");
+    CHECK_CODE(mapsql_bind_typed(stmt, 1, MAPSQL_TYPE_DATE, "2026-02-30", -1), MAPSQL_DATA_ERROR);
+    CHECK_CODE(mapsql_bind_typed(stmt, 1, MAPSQL_TYPE_VARCHAR, "x", -1), MAPSQL_INVALID_ARGUMENT);
+    CHECK_CODE(mapsql_bind_typed(stmt, 9, MAPSQL_TYPE_TEXT, "x", -1), MAPSQL_INVALID_ARGUMENT);
+    CHECK_CODE(mapsql_bind_typed(stmt, 1, MAPSQL_TYPE_TEXT, NULL, 0), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
+    CHECK(mapsql_column_is_null(stmt, 0));
+    mapsql_finalize(stmt);
+}
+
 static void TestPrepareMistakes(mapsql_db *db)
 {
     mapsql_stmt *stmt = NULL;
@@ -306,6 +357,7 @@ int main(int argc, char **argv)
     TestExecAndErrors(db);
     TestColumns(db);
     TestParameters(db);
+    TestTypedBindings(db);
     TestPrepareMistakes(db);
     TestScriptsKeepTheirVariables(db);
     TestOpenMistakes();
