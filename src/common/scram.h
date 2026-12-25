@@ -13,6 +13,10 @@
 // HMAC(StoredKey, AuthMessage); the server checks that SHA-256(ClientProof XOR
 // HMAC(StoredKey, AuthMessage)) is StoredKey, and proves itself with HMAC(ServerKey,
 // AuthMessage). A captured exchange can't be replayed, since the nonces change every time.
+//
+// The AuthMessage also holds the encrypted connection's handshake hash (net/noise.h), as
+// SCRAM's channel binding does with TLS: a proof only works on the connection it was made for,
+// so someone in the middle, who has two connections with two different hashes, can't pass it on.
 
 #include "common/status.h"
 
@@ -38,10 +42,11 @@ struct ScramCredentials
 // New credentials for a password, with a fresh salt.
 Result<ScramCredentials> MakeScramCredentials(std::string_view password, std::uint32_t iterations);
 
-// What both sides sign: the user, both nonces, the salt and the iteration count.
+// What both sides sign: the user, both nonces, the salt, the iteration count and the
+// connection's handshake hash.
 std::string ScramAuthMessage(std::string_view user, std::string_view client_nonce,
                              std::string_view server_nonce, std::string_view salt,
-                             std::uint32_t iterations);
+                             std::uint32_t iterations, std::string_view channel_binding);
 
 struct ScramClientResult
 {

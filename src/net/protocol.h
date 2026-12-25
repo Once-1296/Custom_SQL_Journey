@@ -7,9 +7,13 @@
 //
 // Payloads are built from integers (little-endian), strings and blobs (a 4-byte length, then the
 // bytes) and values (their type as SQL writes it, a NULL flag, then the payload).
+//
+// A connection starts with a handshake in the clear (Handshake, HandshakeReply: net/noise.h);
+// every message after it travels encrypted (net/secure_channel.h).
 
 #include "common/status.h"
 #include "engine/session.h"
+#include "net/byte_queue.h"
 #include "net/socket.h"
 #include "types/value.h"
 
@@ -22,25 +26,29 @@
 namespace mapsql
 {
 
-inline constexpr std::uint32_t kProtocolVersion = 1;
+inline constexpr std::uint32_t kProtocolVersion = 2;
 inline constexpr std::uint32_t kMaxFrameSize = 1u << 30;
+// Before logging in, nobody needs more: the largest message is a Hello with a long user name.
+inline constexpr std::uint32_t kMaxLoginFrameSize = 64 * 1024;
 
 enum class MessageType : std::uint8_t
 {
     // Client to server.
-    kHello = 1,   // protocol version, user, client nonce
+    kHello = 1,   // user, client nonce
     kProof = 2,   // the SCRAM client proof
     kPrepare = 3, // SQL
     kExecute = 4, // SQL, parameter values
     kScript = 5,  // SQL
     kGoodbye = 6,
+    kHandshake = 7, // in the clear: protocol version, the Noise handshake's first message
     // Server to client.
-    kChallenge = 64,  // salt, iterations, server nonce
-    kWelcome = 65,    // the SCRAM server signature
-    kError = 66,      // code, message, offset in the statement (-1 for none)
-    kParameters = 67, // parameter names
-    kResults = 68,    // the results of an execution
-    kChanged = 69,    // a script's last changed-row count, if it had one
+    kChallenge = 64,      // salt, iterations, server nonce
+    kWelcome = 65,        // the SCRAM server signature
+    kError = 66,          // code, message, offset in the statement (-1 for none)
+    kParameters = 67,     // parameter names
+    kResults = 68,        // the results of an execution
+    kChanged = 69,        // a script's last changed-row count, if it had one
+    kHandshakeReply = 70, // in the clear: the Noise handshake's second message
 };
 
 class MessageWriter
@@ -86,13 +94,21 @@ struct Message
     MessageReader reader;
 };
 
-// Not SendMessage and ReceiveMessage: windows.h makes SendMessage a macro, which would rename it
-// in part of the amalgamation.
-Status WriteMessage(Socket &socket, MessageType type, const MessageWriter &payload = {});
-Result<Message> ReadMessage(Socket &socket);
+// Appends a message's frame to `out`.
+void AppendFrame(std::vector<std::uint8_t> &out, MessageType type,
+                 const MessageWriter &payload = {});
+// Takes the frame at the front of `bytes` once all of it has arrived (nullopt until then).
+// kIoError for a frame whose length is over `limit`, as soon as its header is in.
+Result<std::optional<Message>> TakeFrame(ByteQueue &bytes, std::uint32_t limit);
 
-// An error as a kError message, and back.
-Status SendError(Socket &socket, const Status &status);
+// Frames over a blocking socket, in the clear: the handshake and its errors. Not SendMessage and
+// ReceiveMessage: windows.h makes SendMessage a macro, which would rename it in part of the
+// amalgamation.
+Status WriteMessage(Socket &socket, MessageType type, const MessageWriter &payload = {});
+Result<Message> ReadMessage(Socket &socket, std::uint32_t limit = kMaxFrameSize);
+
+// An error as a kError message's payload, and back.
+MessageWriter ErrorPayload(const Status &status);
 Status ReadError(MessageReader &reader);
 
 } // namespace mapsql

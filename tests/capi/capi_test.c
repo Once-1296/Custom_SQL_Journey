@@ -311,6 +311,15 @@ static void TestOpenMistakes(void)
     CHECK_TEXT(mapsql_errmsg(db),
                "the URI mapsql://nobody needs a user: mapsql://USER@HOST[:PORT]");
     mapsql_close(db);
+    CHECK_CODE(mapsql_open("mapsql://ada@localhost?server_key=abc", NULL, &db),
+               MAPSQL_INVALID_ARGUMENT);
+    CHECK_TEXT(mapsql_errmsg(db), "the URI mapsql://ada@localhost?server_key=abc has a server_key "
+                                  "that isn't 64 hexadecimal digits");
+    mapsql_close(db);
+    CHECK_CODE(mapsql_open("mapsql://ada@localhost?key=abc", NULL, &db), MAPSQL_INVALID_ARGUMENT);
+    CHECK_TEXT(mapsql_errmsg(db),
+               "the URI mapsql://ada@localhost?key=abc has an unknown option key");
+    mapsql_close(db);
     CHECK_CODE(mapsql_open("file:", NULL, &db), MAPSQL_INVALID_ARGUMENT);
     mapsql_close(db);
     CHECK_CODE(mapsql_open("file:/nonexistent-dir/x.db", NULL, &db), MAPSQL_NOT_FOUND);

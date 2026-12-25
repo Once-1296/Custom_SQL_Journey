@@ -3,7 +3,7 @@
 #include "common/crypto.h"
 #include "common/scram.h"
 #include "net/protocol.h"
-#include "net/socket.h"
+#include "net/secure_channel.h"
 
 namespace mapsql
 {
@@ -16,11 +16,11 @@ Status Unexpected()
 }
 
 // Sends a request and reads the reply, which must be `expected` (or an error).
-Result<MessageReader> Ask(Socket &socket, MessageType request, const MessageWriter &payload,
+Result<MessageReader> Ask(SecureStream &stream, MessageType request, const MessageWriter &payload,
                           MessageType expected)
 {
-    MAPSQL_RETURN_IF_ERROR(WriteMessage(socket, request, payload));
-    MAPSQL_ASSIGN_OR_RETURN(Message reply, ReadMessage(socket));
+    MAPSQL_RETURN_IF_ERROR(stream.Write(request, payload));
+    MAPSQL_ASSIGN_OR_RETURN(Message reply, stream.Read());
     if (reply.type == MessageType::kError)
     {
         return ReadError(reply.reader);
@@ -35,18 +35,15 @@ Result<MessageReader> Ask(Socket &socket, MessageType request, const MessageWrit
 class RemoteConnection final : public Connection
 {
 public:
-    explicit RemoteConnection(Socket socket) : socket_(std::move(socket)) {}
+    explicit RemoteConnection(SecureStream stream) : stream_(std::move(stream)) {}
 
-    ~RemoteConnection() override
-    {
-        static_cast<void>(WriteMessage(socket_, MessageType::kGoodbye));
-    }
+    ~RemoteConnection() override { static_cast<void>(stream_.Write(MessageType::kGoodbye)); }
 
     Result<std::vector<std::string>> Prepare(std::string_view sql) override
     {
         MessageWriter request;
         request.Bytes(sql);
-        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(socket_, MessageType::kPrepare, request,
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(stream_, MessageType::kPrepare, request,
                                                          MessageType::kParameters));
         MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t count, reply.U32());
         std::vector<std::string> names;
@@ -68,7 +65,7 @@ public:
         {
             request.Write(value);
         }
-        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(socket_, MessageType::kExecute, request,
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(stream_, MessageType::kExecute, request,
                                                          MessageType::kResults));
         MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t count, reply.U32());
         std::vector<StatementResult> results;
@@ -85,31 +82,33 @@ public:
         MessageWriter request;
         request.Bytes(sql);
         MAPSQL_ASSIGN_OR_RETURN(MessageReader reply,
-                                Ask(socket_, MessageType::kScript, request, MessageType::kChanged));
+                                Ask(stream_, MessageType::kScript, request, MessageType::kChanged));
         MAPSQL_ASSIGN_OR_RETURN(const std::uint8_t has, reply.U8());
         MAPSQL_ASSIGN_OR_RETURN(const std::uint64_t count, reply.U64());
         return has != 0 ? std::optional<std::uint64_t>(count) : std::nullopt;
     }
 
 private:
-    Socket socket_;
+    SecureStream stream_;
 };
 
 } // namespace
 
 Result<std::unique_ptr<Connection>> OpenRemote(const std::string &user, const std::string &host,
-                                               std::uint16_t port, std::string_view password)
+                                               std::uint16_t port, std::string_view password,
+                                               const std::optional<X25519Key> &server_key)
 {
-    MAPSQL_ASSIGN_OR_RETURN(Socket socket, Socket::Connect(host, port));
+    MAPSQL_ASSIGN_OR_RETURN(SecureStream stream, SecureStream::Connect(host, port, server_key));
+    const Sha256Digest &binding = stream.Channel().Binding();
     // SCRAM: hello with our nonce; the challenge with the salt and the server's nonce; our proof;
-    // the server's signature, which shows it knows the password's keys too.
+    // the server's signature, which shows it knows the password's keys too. Both sign the
+    // handshake's hash as well, so the login only works on this connection.
     MAPSQL_ASSIGN_OR_RETURN(const std::string client_nonce, RandomString(24));
     MessageWriter hello;
-    hello.U32(kProtocolVersion);
     hello.Bytes(user);
     hello.Bytes(client_nonce);
     MAPSQL_ASSIGN_OR_RETURN(MessageReader challenge,
-                            Ask(socket, MessageType::kHello, hello, MessageType::kChallenge));
+                            Ask(stream, MessageType::kHello, hello, MessageType::kChallenge));
     MAPSQL_ASSIGN_OR_RETURN(const std::string salt, challenge.Bytes());
     MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t iterations, challenge.U32());
     MAPSQL_ASSIGN_OR_RETURN(const std::string server_nonce, challenge.Bytes());
@@ -118,12 +117,13 @@ Result<std::unique_ptr<Connection>> OpenRemote(const std::string &user, const st
         return Status(ErrorCode::kIoError, "the server asked for " + std::to_string(iterations) +
                                                " password rounds, which isn't sensible");
     }
-    const std::string auth = ScramAuthMessage(user, client_nonce, server_nonce, salt, iterations);
+    const std::string auth = ScramAuthMessage(user, client_nonce, server_nonce, salt, iterations,
+                                              std::string(binding.begin(), binding.end()));
     const ScramClientResult client = ScramClientProof(password, salt, iterations, auth);
     MessageWriter proof;
     proof.Bytes(client.proof);
     MAPSQL_ASSIGN_OR_RETURN(MessageReader welcome,
-                            Ask(socket, MessageType::kProof, proof, MessageType::kWelcome));
+                            Ask(stream, MessageType::kProof, proof, MessageType::kWelcome));
     MAPSQL_ASSIGN_OR_RETURN(const std::string signature, welcome.Bytes());
     if (!ConstantTimeEqual(AsBytes(signature), AsBytes(client.server_signature)))
     {
@@ -131,7 +131,7 @@ Result<std::unique_ptr<Connection>> OpenRemote(const std::string &user, const st
                       "the server couldn't prove it knows the password: it may not be the server "
                       "it claims to be");
     }
-    return std::unique_ptr<Connection>(std::make_unique<RemoteConnection>(std::move(socket)));
+    return std::unique_ptr<Connection>(std::make_unique<RemoteConnection>(std::move(stream)));
 }
 
 } // namespace mapsql

@@ -242,47 +242,96 @@ Result<StatementResult> MessageReader::ReadResult()
     return result;
 }
 
-Status WriteMessage(Socket &socket, MessageType type, const MessageWriter &payload)
+void AppendFrame(std::vector<std::uint8_t> &out, MessageType type, const MessageWriter &payload)
 {
     const std::vector<std::uint8_t> &bytes = payload.Payload();
-    std::vector<std::uint8_t> frame;
-    frame.reserve(5 + bytes.size());
-    frame.push_back(static_cast<std::uint8_t>(type));
+    out.push_back(static_cast<std::uint8_t>(type));
     const auto size = static_cast<std::uint32_t>(bytes.size());
     for (int i = 0; i < 4; ++i)
     {
-        frame.push_back(static_cast<std::uint8_t>(size >> (8 * i)));
+        out.push_back(static_cast<std::uint8_t>(size >> (8 * i)));
     }
-    frame.insert(frame.end(), bytes.begin(), bytes.end());
-    return socket.SendAll(frame);
+    out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
-Result<Message> ReadMessage(Socket &socket)
+namespace
 {
-    std::uint8_t header[5];
-    MAPSQL_RETURN_IF_ERROR(socket.ReceiveAll(header));
+
+constexpr std::size_t kFrameHeaderSize = 5;
+
+std::uint32_t FrameLength(std::span<const std::uint8_t> header)
+{
     std::uint32_t size = 0;
-    for (int i = 0; i < 4; ++i)
+    for (std::size_t i = 0; i < 4; ++i)
     {
         size |= std::uint32_t{header[1 + i]} << (8 * i);
     }
-    if (size > kMaxFrameSize)
+    return size;
+}
+
+Status FrameTooLarge(std::uint32_t limit)
+{
+    return Status(ErrorCode::kIoError,
+                  limit == kMaxFrameSize ? "a message larger than 1 GiB arrived"
+                                         : "a message larger than " + std::to_string(limit / 1024) +
+                                               " KiB arrived before logging in");
+}
+
+} // namespace
+
+Result<std::optional<Message>> TakeFrame(ByteQueue &bytes, std::uint32_t limit)
+{
+    if (bytes.Size() < kFrameHeaderSize)
     {
-        return Status(ErrorCode::kIoError, "a message larger than 1 GiB arrived");
+        return std::optional<Message>();
+    }
+    const std::span<const std::uint8_t> data = bytes.Data();
+    const std::uint32_t size = FrameLength(data);
+    if (size > limit)
+    {
+        return FrameTooLarge(limit);
+    }
+    if (data.size() - kFrameHeaderSize < size)
+    {
+        return std::optional<Message>();
+    }
+    std::vector<std::uint8_t> payload(data.begin() + kFrameHeaderSize,
+                                      data.begin() + kFrameHeaderSize + size);
+    const auto type = static_cast<MessageType>(data[0]);
+    bytes.Consume(kFrameHeaderSize + size);
+    return std::optional<Message>(Message{type, MessageReader(std::move(payload))});
+}
+
+Status WriteMessage(Socket &socket, MessageType type, const MessageWriter &payload)
+{
+    std::vector<std::uint8_t> frame;
+    frame.reserve(kFrameHeaderSize + payload.Payload().size());
+    AppendFrame(frame, type, payload);
+    return socket.SendAll(frame);
+}
+
+Result<Message> ReadMessage(Socket &socket, std::uint32_t limit)
+{
+    std::uint8_t header[kFrameHeaderSize];
+    MAPSQL_RETURN_IF_ERROR(socket.ReceiveAll(header));
+    const std::uint32_t size = FrameLength(header);
+    if (size > limit)
+    {
+        return FrameTooLarge(limit);
     }
     std::vector<std::uint8_t> payload(size);
     MAPSQL_RETURN_IF_ERROR(socket.ReceiveAll(payload));
     return Message{static_cast<MessageType>(header[0]), MessageReader(std::move(payload))};
 }
 
-Status SendError(Socket &socket, const Status &status)
+MessageWriter ErrorPayload(const Status &status)
 {
     MessageWriter writer;
     writer.U8(static_cast<std::uint8_t>(status.Code()));
     writer.Bytes(status.Message());
     writer.U32(status.Span() ? status.Span()->offset : 0xFFFF'FFFF);
     writer.U32(status.Span() ? status.Span()->length : 0);
-    return WriteMessage(socket, MessageType::kError, writer);
+    return writer;
 }
 
 Status ReadError(MessageReader &reader)

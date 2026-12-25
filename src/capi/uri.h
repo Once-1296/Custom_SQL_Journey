@@ -1,13 +1,15 @@
 #pragma once
 
 // The URIs mapsql_open takes (include/mapsql.h): file:PATH, a plain PATH, :memory:, or
-// mapsql://USER@HOST[:PORT].
+// mapsql://USER@HOST[:PORT][?server_key=KEY].
 
 #include "client/connection.h"
 #include "common/status.h"
+#include "common/x25519.h"
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -23,6 +25,7 @@ struct Uri
     std::string user;
     std::string host;
     std::uint16_t port = kDefaultPort;
+    std::optional<X25519Key> server_key; // the key the server must have
     DatabaseOptions options;
 };
 

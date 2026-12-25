@@ -3,11 +3,8 @@
 `mapsqld` serves one database file to clients on other machines, or in other programs, that
 connect with a `mapsql://USER@HOST:PORT` URI (see the [C API](c-api.md)).
 
-> **Warning: traffic is not encrypted.** Logging in never sends the password (see below), but
-> every statement and every row crosses the network as plain bytes that anyone on the path can
-> read or change. And by default `mapsqld` listens on **every address** of the machine. On a
-> network you don't fully trust, start it with `--listen 127.0.0.1` and reach it through an SSH
-> tunnel (`ssh -L 5480:localhost:5480 host`) or a VPN.
+Traffic is encrypted, and logging in never sends the password. A client that pins the server's
+key (below) knows it reaches this server and no other.
 
 ## Running it
 
@@ -15,6 +12,7 @@ connect with a `mapsql://USER@HOST:PORT` URI (see the [C API](c-api.md)).
 mapsqld FILE --add-user NAME                    add a user, or change their password
 mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE
 mapsqld FILE --password-iterations N            set the rounds for passwords set from now on
+mapsqld FILE --show-key                         print the server's key
 mapsqld --version | --help
 ```
 
@@ -31,8 +29,50 @@ $ mapsqld shop.db --add-user ada
 Password:
 added the user ada
 $ mapsqld shop.db --listen 127.0.0.1
-mapsqld 2.0.0-dev serving shop.db on 127.0.0.1:5480 (unencrypted)
+mapsqld 2.0.0-dev serving shop.db on 127.0.0.1:5480 (encrypted)
+server key: 3e5c…(64 hexadecimal digits)…9a01
 ```
+
+## Encryption and the server's key
+
+Every connection starts with a handshake that gives both sides keys nobody watching can learn
+([the wire protocol](../internals/protocol.md) has the details): after it, every statement and
+every row travels encrypted, and a changed, dropped or replayed message ends the connection. The
+keys are new for every connection and thrown away after it, so recording traffic today and
+stealing the server's key later doesn't decrypt it.
+
+The server also has a **long-term key**, made the first time it serves a file and kept in the
+file, so it stays the same across restarts. `mapsqld` prints its public half when it starts, and
+`mapsqld FILE --show-key` prints it any time. A client that names it in the URI refuses any server
+that doesn't have it:
+
+```text
+mapsql://ada@db.example.com:5480?server_key=3e5c…9a01
+```
+
+Without it, the connection is still encrypted, and the login still protects it: it signs the
+handshake, so someone in the middle can neither log in with what the client sends nor answer the
+way the real server would, and the client stops before sending any statement. But such a fake
+server does get a proof it can try to guess the password from, offline. Pinning the key closes
+that gap: give clients the key the way you give them the address, through a channel you trust.
+
+## Limits
+
+One client, or many, can't take the server down; these limits are fixed for `mapsqld` (tests
+change them through `Server::Options`):
+
+| Limit | Value |
+|---|---|
+| Connections | 64 at once; more get "the server has as many connections as it takes (64); try again later" |
+| Connections logging in from one address | 8 at once; more get "too many connections from ADDRESS are logging in at once; try again later" |
+| Time to log in | 10 seconds from connecting; then the connection closes |
+| A message before logging in | 64 KiB; a larger one closes the connection as soon as its header arrives |
+| A message after logging in | 1 GiB |
+| Failed logins from one address | the first 3 are answered at once; then each answer waits 1 second, then 2, 4, 8, … up to 30 seconds. They are forgotten after 15 minutes without a failure |
+
+The server never waits for one client: its sockets don't block, and it keeps what each
+connection has sent so far until a whole message is in. A client that stops in the middle of a
+message holds up only itself, until the login time runs out or, after logging in, it closes.
 
 ## Users and logging in
 
@@ -71,7 +111,12 @@ passwords set from now on get 200000 rounds
 
 The server can't upgrade them by itself: it never sees a password, only keys derived from it.
 
-What the login does *not* protect is everything after it; see the warning above.
+The login also signs the encrypted connection's handshake (SCRAM's *channel binding*), so a
+proof only works on the connection it was made for.
+
+Unknown users' made-up challenges derive from a secret kept in the file, so they stay the same
+across restarts, as real users' do; and the server checks their proofs the way it checks real
+ones, so the answer takes as long.
 
 ## Sessions
 
@@ -80,15 +125,21 @@ belong to that connection. Tables, views, routines and users belong to the datab
 connection sees them.
 
 The server handles one request at a time, on one thread; concurrent transactions arrive with
-Part 9. A client that stops in the middle of sending a message is dropped after 30 seconds.
+Part 9. A statement that runs long holds up the others until it finishes.
+
+When a user is dropped, their connections close at their next statement ("the user ada no
+longer exists").
 
 Until Part 10, any user that logs in can do anything: privileges (`GRANT`, `REVOKE`) aren't
 checked yet.
 
 ## Decisions
 
-The user chose, at the start of Part 6: logging in with a challenge (SCRAM) and no encryption,
-users stored in the database file, and listening on every address by default.
+The user chose, at the start of Part 6: logging in with a challenge (SCRAM), users stored in the
+database file, and listening on every address by default. On 2026-12-25 they chose encryption
+written in MapSQL itself, Noise-style (X25519 and ChaCha20-Poly1305 with the Noise NX handshake,
+SCRAM bound to it, and a long-term server key clients can pin), over TLS through OpenSSL, which
+would have been the core library's first dependency.
 
 ## Decisions pending review
 
@@ -96,12 +147,20 @@ Made while building Part 6.
 
 | Decision | Alternatives | Why |
 |---|---|---|
-| The SCRAM exchange is RFC 5802's arithmetic in MapSQL's own binary framing, with no channel binding | RFC 5802's text messages (as PostgreSQL uses) | The wire protocol is binary anyway; the framing signs every field with its length, so nothing can be confused. Without TLS there is no channel to bind |
-| Unknown users get a made-up challenge: a stable salt (an HMAC of the name under a per-start secret) and the database's iteration count | Say "no such user" | Names can't be probed |
+| The SCRAM exchange is RFC 5802's arithmetic in MapSQL's own binary framing, binding the Noise handshake hash | RFC 5802's text messages (as PostgreSQL uses) | The wire protocol is binary anyway; the framing signs every field with its length, so nothing can be confused |
+| Unknown users get a made-up challenge: a stable salt (an HMAC of the name under a secret kept in the file) and the database's iteration count, and their proofs are checked against made-up keys | Say "no such user"; a secret made at each start | Names can't be probed, not even by watching across restarts or timing the answer |
+| The server's long-term key and the login secret live in `mapsql_settings`, made the first time a server starts | A key file next to the database; a new key per start | The file is self-contained, as with users; a key per start would make pinning useless |
+| Pinning the server key is optional, through the URI's `server_key` | Required; trust on first use (a known-hosts file) | Encryption and channel binding protect every connection anyway; pinning only closes the offline guessing gap, and a known-hosts file would make the library write files |
+| The handshake has no payloads; the version goes in the clear frame and in the prologue | Negotiate versions inside the handshake | One version at a time is enough; a mismatch gets a clear error |
+| Records are 2-byte lengths and Noise transport messages, with no associated data | TLS-style record headers | Noise's own limit (65535) and framing; a changed length makes the record fail to decrypt |
 | One iteration count per database, kept in the file; changing it is a deliberate command, and a user moves to the new count when their password changes (your choice "A+C" after the Part 6 build) | Per-user counts from each open's options; made-up counts drawn from the real users' counts | Different counts would let a challenge tell real users from unknown names. The only gap left is after a deliberate change, and `mapsqld` says how many users it affects |
 | Users without a password can't log in to a server | Let them in with an empty password | `CREATE USER x` without a password is for Part 10's privileges, not a way in |
 | One thread answers every connection, one request at a time | A thread per connection | Without Part 9's locking, statements must not run at the same time anyway |
-| A client that stalls in the middle of a message for 30 seconds is dropped | No timeout; a configurable one | One stalled client would otherwise stop the whole single-threaded server |
+| Non-blocking sockets and a buffer per connection | A thread per connection | Without Part 9's locking, statements must not run at the same time anyway; a stalled client costs only its buffer |
+| The limits in the table above, fixed in `mapsqld` | Command-line options for each | Sensible defaults first; options when someone needs other values |
+| Failed logins slow down per address (3 free, then 1 s doubling to 30 s, forgotten after 15 minutes); there is no lockout | Lock the account after N failures; per-user delays | A lockout lets anyone lock a user out; per-address delays plus the per-address connection limit hold a guesser to a few tries a minute |
+| A refused connection gets an Error in the clear, once it has sent its first message | Close at once | The client learns why, and the error arrives before the close, not lost to a reset |
+| A dropped user's connections close at their next statement | Keep them until they close | Dropping a user should end their access |
 | `--listen` takes IPv4 addresses only; clients connect over IPv4 or IPv6 | IPv6 listening too | Keeps the first server simple; `0.0.0.0` covers the usual case |
 | A whole result travels in one message, up to 1 GiB | Results in batches | Matches the C API's whole-result step; batching comes with a cursor |
 | A connection keeps one session, so its top-level variables last between calls | A new session per request | It's what the embedded connection does, so both modes behave the same |

@@ -1,6 +1,7 @@
 #include "capi/uri.h"
 
 #include "client/remote.h"
+#include "net/secure_channel.h"
 
 #include <charconv>
 
@@ -24,6 +25,31 @@ Result<Uri> ParseUri(std::string_view text)
     {
         uri.remote = true;
         std::string_view rest = text.substr(9);
+        if (const std::size_t question = rest.find('?'); question != std::string_view::npos)
+        {
+            std::string_view options = rest.substr(question + 1);
+            rest = rest.substr(0, question);
+            while (!options.empty())
+            {
+                const std::size_t amp = std::min(options.find('&'), options.size());
+                const std::string_view option = options.substr(0, amp);
+                options = amp < options.size() ? options.substr(amp + 1) : std::string_view();
+                const std::size_t equals = option.find('=');
+                const std::string_view key = option.substr(0, equals);
+                const std::string_view value = equals == std::string_view::npos
+                                                   ? std::string_view()
+                                                   : option.substr(equals + 1);
+                if (key != "server_key")
+                {
+                    return InvalidUri(text, "has an unknown option " + std::string(key));
+                }
+                uri.server_key = ParseServerKey(value);
+                if (!uri.server_key)
+                {
+                    return InvalidUri(text, "has a server_key that isn't 64 hexadecimal digits");
+                }
+            }
+        }
         if (const std::size_t slash = rest.find('/'); slash != std::string_view::npos)
         {
             rest = rest.substr(0, slash); // a database name is for later: the server has one
@@ -100,7 +126,7 @@ Result<std::unique_ptr<Connection>> OpenUri(std::string_view text, std::string_v
     MAPSQL_ASSIGN_OR_RETURN(const Uri uri, ParseUri(text));
     if (uri.remote)
     {
-        return OpenRemote(uri.user, uri.host, uri.port, password);
+        return OpenRemote(uri.user, uri.host, uri.port, password, uri.server_key);
     }
     return OpenEmbedded(uri.path, uri.options);
 }

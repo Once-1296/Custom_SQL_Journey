@@ -202,7 +202,8 @@ struct DatabaseOptions
 //   mapsql_views (name TEXT, columns TEXT, sql TEXT)
 //   mapsql_routines (name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT)
 //   mapsql_users (name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB)
-//   mapsql_settings (name TEXT, value TEXT): password_iterations
+//   mapsql_settings (name TEXT, value TEXT): password_iterations, and the server's secrets in
+//                   hexadecimal (server_key, login_secret)
 // (column lists as positions: "0,2"; a view's column names separated by U+001F). A file from
 // before constraints, views or routines gets those tables when it is opened. A routine's
 // parameters are "name TYPE" pairs separated by U+001F.
@@ -277,6 +278,10 @@ public:
     // Changes the rounds for passwords set from now on; users keep their old count until their
     // passwords change.
     Status SetPasswordIterations(std::uint32_t iterations);
+    // A secret of `size` random bytes kept in the file under `name` (in mapsql_settings), made
+    // the first time it is asked for: the server's long-term key and its login secret. Like the
+    // users' keys, they are only as safe as the file (docs/reference/server.md).
+    Result<std::string> Secret(std::string_view name, std::size_t size);
     // The table, or nullptr.
     Table *FindTable(std::string_view name) const;
     // Every user table, by name.

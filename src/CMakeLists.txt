@@ -35,7 +35,9 @@ add_library(mapsql_objects OBJECT
     execution/functions.cpp
     execution/vector.cpp
     layout/layout.cpp
+    net/noise.cpp
     net/protocol.cpp
+    net/secure_channel.cpp
     net/socket.cpp
     parser/ast.cpp
     parser/lexer.cpp
@@ -45,6 +47,7 @@ add_library(mapsql_objects OBJECT
     planner/logical_plan.cpp
     planner/optimizer.cpp
     server/server.cpp
+    server/server_connection.cpp
     storage/buffer_pool.cpp
     storage/file.cpp
     storage/overflow.cpp

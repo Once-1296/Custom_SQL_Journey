@@ -38,7 +38,7 @@ def start_server(mapsqld: str, database: pathlib.Path) -> tuple[subprocess.Popen
         [mapsqld, str(database), "--listen", "127.0.0.1", "--port", "0"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     line = server.stdout.readline()
-    match = re.search(r":(\d+) \(unencrypted\)", line)
+    match = re.search(r":(\d+) \(encrypted\)", line)
     if match is None:
         server.kill()
         sys.exit(f"mapsqld didn't start: {line}{server.stdout.read()}")

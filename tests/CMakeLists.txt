@@ -78,7 +78,9 @@ add_executable(mapsql_unit_tests
     unit/execution/expression_executor_test.cpp
     unit/layout/layout_docs_test.cpp
     unit/layout/layout_test.cpp
+    unit/net/noise_test.cpp
     unit/net/protocol_test.cpp
+    unit/net/secure_channel_test.cpp
     unit/parser/ast_test.cpp
     unit/parser/lexer_golden_test.cpp
     unit/parser/lexer_test.cpp

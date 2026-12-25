@@ -31,19 +31,35 @@ public:
     bool IsOpen() const noexcept;
     // The port a listening socket got.
     Result<std::uint16_t> LocalPort() const;
-    Result<Socket> Accept();
-    // Gives up on a read that waits longer than this (and fails it).
-    Status SetReadTimeout(std::chrono::milliseconds timeout);
+    // A connection waiting on a listening socket; `peer` gets the other side's address. With a
+    // non-blocking socket, kIoError "no connection is waiting" when there is none.
+    Result<Socket> Accept(std::string *peer = nullptr);
+    // Makes sends and receives return at once instead of waiting (the server's sockets).
+    Status SetNonBlocking();
 
+    // Sends every byte, waiting as needed (blocking sockets only).
     Status SendAll(std::span<const std::uint8_t> bytes);
     // Reads exactly `out.size()` bytes; kIoError if the other side closes first.
     Status ReceiveAll(std::span<std::uint8_t> out);
+    // Sends what the connection takes now: the count, 0 if it takes nothing yet.
+    Result<std::size_t> SendSome(std::span<const std::uint8_t> bytes);
+    // Reads what has arrived, up to `out.size()` bytes: the count, at least 1 for a blocking
+    // socket and 0 for a non-blocking one with nothing to read. kIoError "the connection was
+    // closed" when the other side has closed it.
+    Result<std::size_t> ReceiveSome(std::span<std::uint8_t> out);
     void Close() noexcept;
 
-    // Waits up to `timeout` for any of `sockets` to have something to read (or a connection to
-    // accept, or to have closed); sets `ready[i]` for each one that does.
-    static Status WaitReadable(std::span<Socket *const> sockets, std::chrono::milliseconds timeout,
-                               std::vector<bool> &ready);
+    // What Wait watches a socket for, and what it found.
+    struct Waiting
+    {
+        Socket *socket = nullptr;
+        bool read = true;   // something to read, a connection to accept, or the other side closed
+        bool write = false; // room to send
+        bool readable = false;
+        bool writable = false;
+    };
+    // Waits up to `timeout` for any of `sockets` to be ready as asked.
+    static Status Wait(std::span<Waiting> sockets, std::chrono::milliseconds timeout);
 
 private:
 #ifdef _WIN32

@@ -12,12 +12,12 @@
 #else
 #include <arpa/inet.h>
 #include <cerrno>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
 #endif
 
@@ -39,6 +39,11 @@ std::string LastError()
 void CloseRaw(RawHandle handle)
 {
     closesocket(handle);
+}
+
+bool WouldBlock()
+{
+    return WSAGetLastError() == WSAEWOULDBLOCK;
 }
 
 // Winsock needs starting once per process.
@@ -72,6 +77,11 @@ std::string LastError()
 void CloseRaw(RawHandle handle)
 {
     ::close(handle);
+}
+
+bool WouldBlock()
+{
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 }
 
 Status StartNetwork()
@@ -215,30 +225,42 @@ Result<std::uint16_t> Socket::LocalPort() const
     return static_cast<std::uint16_t>(ntohs(where.sin_port));
 }
 
-Result<Socket> Socket::Accept()
+Result<Socket> Socket::Accept(std::string *peer)
 {
-    const RawHandle raw = ::accept(static_cast<RawHandle>(handle_), nullptr, nullptr);
+    sockaddr_in where{};
+    AddressSize size = sizeof(where);
+    const RawHandle raw =
+        ::accept(static_cast<RawHandle>(handle_), reinterpret_cast<sockaddr *>(&where), &size);
     if (raw == kInvalid)
     {
+        if (WouldBlock())
+        {
+            return Status(ErrorCode::kIoError, "no connection is waiting");
+        }
         return Failed("can't accept a connection");
     }
     Prepare(raw);
+    if (peer != nullptr)
+    {
+        char text[INET_ADDRSTRLEN] = {};
+        *peer = ::inet_ntop(AF_INET, &where.sin_addr, text, sizeof(text)) != nullptr
+                    ? std::string(text)
+                    : std::string("unknown");
+    }
     return Socket(static_cast<Handle>(raw));
 }
 
-Status Socket::SetReadTimeout(std::chrono::milliseconds timeout)
+Status Socket::SetNonBlocking()
 {
 #ifdef _WIN32
-    const DWORD value = static_cast<DWORD>(timeout.count());
+    u_long yes = 1;
+    if (::ioctlsocket(static_cast<RawHandle>(handle_), FIONBIO, &yes) != 0)
 #else
-    timeval value{};
-    value.tv_sec = static_cast<decltype(value.tv_sec)>(timeout.count() / 1000);
-    value.tv_usec = static_cast<decltype(value.tv_usec)>((timeout.count() % 1000) * 1000);
+    const int flags = ::fcntl(static_cast<RawHandle>(handle_), F_GETFL, 0);
+    if (flags < 0 || ::fcntl(static_cast<RawHandle>(handle_), F_SETFL, flags | O_NONBLOCK) != 0)
 #endif
-    if (::setsockopt(static_cast<RawHandle>(handle_), SOL_SOCKET, SO_RCVTIMEO,
-                     reinterpret_cast<const char *>(&value), sizeof(value)) != 0)
     {
-        return Failed("can't set the socket's timeout");
+        return Failed("can't make the socket non-blocking");
     }
     return Status::Ok();
 }
@@ -291,14 +313,65 @@ Status Socket::ReceiveAll(std::span<std::uint8_t> out)
     return Status::Ok();
 }
 
-Status Socket::WaitReadable(std::span<Socket *const> sockets, std::chrono::milliseconds timeout,
-                            std::vector<bool> &ready)
+Result<std::size_t> Socket::SendSome(std::span<const std::uint8_t> bytes)
+{
+    if (bytes.empty())
+    {
+        return std::size_t{0};
+    }
+#ifdef _WIN32
+    const int chunk = static_cast<int>(std::min<std::size_t>(bytes.size(), 1 << 30));
+    const int done = ::send(static_cast<RawHandle>(handle_),
+                            reinterpret_cast<const char *>(bytes.data()), chunk, 0);
+#else
+    const ssize_t done =
+        ::send(static_cast<RawHandle>(handle_), bytes.data(), bytes.size(), kSendFlags);
+#endif
+    if (done < 0)
+    {
+        if (WouldBlock())
+        {
+            return std::size_t{0};
+        }
+        return Failed("the connection was lost while sending");
+    }
+    return static_cast<std::size_t>(done);
+}
+
+Result<std::size_t> Socket::ReceiveSome(std::span<std::uint8_t> out)
+{
+#ifdef _WIN32
+    const int chunk = static_cast<int>(std::min<std::size_t>(out.size(), 1 << 30));
+    const int done =
+        ::recv(static_cast<RawHandle>(handle_), reinterpret_cast<char *>(out.data()), chunk, 0);
+#else
+    const ssize_t done = ::recv(static_cast<RawHandle>(handle_), out.data(), out.size(), 0);
+#endif
+    if (done == 0 && !out.empty())
+    {
+        return Status(ErrorCode::kIoError, "the connection was closed");
+    }
+    if (done < 0)
+    {
+        if (WouldBlock())
+        {
+            return std::size_t{0};
+        }
+        return Failed("the connection was lost while receiving");
+    }
+    return static_cast<std::size_t>(done);
+}
+
+Status Socket::Wait(std::span<Waiting> sockets, std::chrono::milliseconds timeout)
 {
     std::vector<pollfd> waits(sockets.size());
     for (std::size_t i = 0; i < sockets.size(); ++i)
     {
-        waits[i].fd = static_cast<RawHandle>(sockets[i]->handle_);
-        waits[i].events = POLLIN;
+        waits[i].fd = static_cast<RawHandle>(sockets[i].socket->handle_);
+        waits[i].events =
+            static_cast<short>((sockets[i].read ? POLLIN : 0) | (sockets[i].write ? POLLOUT : 0));
+        sockets[i].readable = false;
+        sockets[i].writable = false;
     }
 #ifdef _WIN32
     const int result =
@@ -312,16 +385,17 @@ Status Socket::WaitReadable(std::span<Socket *const> sockets, std::chrono::milli
 #ifndef _WIN32
         if (errno == EINTR)
         {
-            ready.assign(sockets.size(), false);
             return Status::Ok();
         }
 #endif
         return Failed("can't wait for connections");
     }
-    ready.assign(sockets.size(), false);
     for (std::size_t i = 0; i < sockets.size(); ++i)
     {
-        ready[i] = (waits[i].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+        // A closed or failed connection counts as readable, so the read finds out.
+        const short events = waits[i].revents;
+        sockets[i].readable = (events & (POLLIN | POLLHUP | POLLERR)) != 0;
+        sockets[i].writable = (events & (POLLOUT | POLLERR)) != 0;
     }
     return Status::Ok();
 }

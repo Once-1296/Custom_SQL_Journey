@@ -16,8 +16,9 @@
  *   file:PATH or a plain PATH   a database file, opened in this process (created if missing)
  *   :memory:                    a database in memory, gone when it is closed
  *   mapsql://USER@HOST[:PORT]   a mapsqld server (port 5480 by default), logging in as USER with
- *                               the password passed to mapsql_open
- * A file URI may end with ?password_iterations=N, the PBKDF2 rounds for new passwords.
+ *                               the password passed to mapsql_open, over an encrypted connection
+ * A file URI may end with ?password_iterations=N, the PBKDF2 rounds for new passwords; a server
+ * URI with ?server_key=KEY, the key the server must have (mapsqld prints it).
  *
  * Results: MAPSQL_OK (0), an error code (below), or MAPSQL_ROW / MAPSQL_DONE from mapsql_step.
  * After an error, mapsql_errcode, mapsql_errmsg and mapsql_error_offset describe it. A handle is

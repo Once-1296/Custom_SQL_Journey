@@ -1,5 +1,6 @@
 #include "catalog/database.h"
 
+#include "common/crypto.h"
 #include "common/utf8.h"
 #include "storage/value_codec.h"
 
@@ -1497,6 +1498,42 @@ Status Database::SetPasswordIterations(std::uint32_t iterations)
         SetSetting(std::string(kPasswordIterationsSetting), std::to_string(iterations)));
     password_iterations_ = iterations;
     return Status::Ok();
+}
+
+Result<std::string> Database::Secret(std::string_view name, std::size_t size)
+{
+    if (const auto it = settings_by_name_.find(name); it != settings_by_name_.end())
+    {
+        const std::string &hex = it->second.first;
+        const auto digit = [](char c) -> int
+        {
+            if (c >= '0' && c <= '9')
+            {
+                return c - '0';
+            }
+            return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        };
+        std::string bytes;
+        for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
+        {
+            const int high = digit(hex[i]);
+            const int low = digit(hex[i + 1]);
+            if (high < 0 || low < 0)
+            {
+                break;
+            }
+            bytes += static_cast<char>(high * 16 + low);
+        }
+        if (bytes.size() != size || hex.size() != 2 * size)
+        {
+            return DamagedFile("the catalog's " + std::string(name) + " setting isn't " +
+                               std::to_string(size) + " bytes in hexadecimal");
+        }
+        return bytes;
+    }
+    MAPSQL_ASSIGN_OR_RETURN(std::string bytes, RandomString(size));
+    MAPSQL_RETURN_IF_ERROR(SetSetting(std::string(name), ToHex(AsBytes(bytes))));
+    return bytes;
 }
 
 Status Database::SetSetting(const std::string &name, std::string value)

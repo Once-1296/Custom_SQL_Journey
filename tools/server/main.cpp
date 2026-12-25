@@ -4,6 +4,7 @@
 #include "catalog/database.h"
 #include "common/scram.h"
 #include "common/version.h"
+#include "net/secure_channel.h"
 #include "server/server.h"
 
 #include <atomic>
@@ -44,10 +45,11 @@ void PrintUsage(std::ostream &out)
            "                                                  reading the password from stdin\n"
            "  mapsqld FILE --password-iterations N            set the PBKDF2 rounds for passwords\n"
            "                                                  set from now on\n"
+           "  mapsqld FILE --show-key                         print the server's key\n"
            "  mapsqld --version | --help\n"
            "ADDRESS is 0.0.0.0 (every address, the default) or one address such as 127.0.0.1;\n"
-           "PORT is 5480 by default. Traffic is NOT encrypted: on a network you don't trust,\n"
-           "listen on 127.0.0.1 and reach the server through an SSH tunnel or a VPN.\n";
+           "PORT is 5480 by default. Traffic is encrypted. Clients that pin the server's key\n"
+           "(mapsql://USER@HOST?server_key=KEY) know they reach this server and no other.\n";
 }
 
 // Reads a line from stdin without echoing it when stdin is a terminal.
@@ -175,6 +177,27 @@ int SetIterations(const std::string &path, std::uint32_t iterations)
     return 0;
 }
 
+// The server's key, made the first time, for clients to pin.
+int ShowKey(const std::string &path)
+{
+    mapsql::Result<std::unique_ptr<mapsql::Database>> database =
+        mapsql::Database::OpenPath(path, {});
+    if (!database.IsOk())
+    {
+        std::cerr << "mapsqld: " << database.GetStatus().Message() << '\n';
+        return 1;
+    }
+    const mapsql::Result<mapsql::X25519KeyPair> key = mapsql::ServerKeyOf(**database);
+    const mapsql::Status flushed = key.IsOk() ? (*database)->Flush() : key.GetStatus();
+    if (!flushed.IsOk())
+    {
+        std::cerr << "mapsqld: " << flushed.Message() << '\n';
+        return 1;
+    }
+    std::cout << mapsql::ServerKeyText(key->public_key) << '\n';
+    return 0;
+}
+
 int Serve(const mapsql::Server::Options &options)
 {
     mapsql::Result<std::unique_ptr<mapsql::Server>> server = mapsql::Server::Start(options);
@@ -186,7 +209,8 @@ int Serve(const mapsql::Server::Options &options)
     std::signal(SIGINT, RequestStop);
     std::signal(SIGTERM, RequestStop);
     std::cout << "mapsqld " << mapsql::VersionString() << " serving " << options.path << " on "
-              << options.address << ':' << (*server)->Port() << " (unencrypted)" << std::endl;
+              << options.address << ':' << (*server)->Port() << " (encrypted)\n"
+              << "server key: " << mapsql::ServerKeyText((*server)->Key()) << std::endl;
     while (!stop_requested)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -220,6 +244,7 @@ int main(int argc, char **argv)
     options.path = std::string(args[0]);
     std::string add_user;
     std::optional<std::uint32_t> iterations;
+    bool show_key = false;
     for (std::size_t i = 1; i < args.size(); ++i)
     {
         const bool has_value = i + 1 < args.size();
@@ -256,16 +281,26 @@ int main(int argc, char **argv)
         {
             add_user = std::string(args[++i]);
         }
+        else if (args[i] == "--show-key")
+        {
+            show_key = true;
+        }
         else
         {
             PrintUsage(std::cerr);
             return 2;
         }
     }
-    if (iterations && !add_user.empty())
+    if (static_cast<int>(iterations.has_value()) + static_cast<int>(!add_user.empty()) +
+            static_cast<int>(show_key) >
+        1)
     {
         PrintUsage(std::cerr);
         return 2;
+    }
+    if (show_key)
+    {
+        return ShowKey(options.path);
     }
     if (iterations)
     {

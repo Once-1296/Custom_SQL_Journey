@@ -123,7 +123,9 @@ TEST(ProtocolTest, FramesAndErrorsCrossASocket)
     EXPECT_EQ(received->reader.Bytes().Value(), "ada");
 
     ASSERT_TRUE(
-        SendError(*server, Status(ErrorCode::kNotFound, "there is no column nope").WithSpan({7, 4}))
+        WriteMessage(
+            *server, MessageType::kError,
+            ErrorPayload(Status(ErrorCode::kNotFound, "there is no column nope").WithSpan({7, 4})))
             .IsOk());
     Result<Message> error = ReadMessage(*client);
     ASSERT_TRUE(error.IsOk());
@@ -137,6 +139,46 @@ TEST(ProtocolTest, FramesAndErrorsCrossASocket)
 
     server->Close();
     EXPECT_EQ(ReadMessage(*client).GetStatus().Message(), "the connection was closed");
+}
+
+// The server takes frames from what has arrived so far: nothing until a whole one is in.
+TEST(ProtocolTest, AFrameIsTakenOnlyOnceAllOfItHasArrived)
+{
+    MessageWriter hello;
+    hello.Bytes("ada");
+    std::vector<std::uint8_t> frame;
+    AppendFrame(frame, MessageType::kHello, hello);
+    AppendFrame(frame, MessageType::kGoodbye);
+    ByteQueue arrived;
+    for (std::size_t i = 0; i < 11; ++i) // the first frame is 12 bytes: 5 of header, 7 of payload
+    {
+        arrived.Append(std::span(frame).subspan(i, 1));
+        EXPECT_FALSE(TakeFrame(arrived, kMaxFrameSize).Value().has_value()) << i;
+    }
+    arrived.Append(std::span(frame).subspan(11));
+    std::optional<Message> first = TakeFrame(arrived, kMaxFrameSize).Value();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->type, MessageType::kHello);
+    EXPECT_EQ(first->reader.Bytes().Value(), "ada");
+    std::optional<Message> second = TakeFrame(arrived, kMaxFrameSize).Value();
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(second->type, MessageType::kGoodbye);
+    EXPECT_TRUE(arrived.Empty());
+}
+
+// A frame over the limit is refused as soon as its header says so, before any of its payload has
+// to arrive (or be allocated).
+TEST(ProtocolTest, AFrameOverTheLimitIsRefusedFromItsHeader)
+{
+    ByteQueue arrived;
+    arrived.Append(std::vector<std::uint8_t>{1, 0x01, 0x00, 0x01, 0x00}); // 65537 bytes
+    EXPECT_EQ(TakeFrame(arrived, kMaxLoginFrameSize).GetStatus().Message(),
+              "a message larger than 64 KiB arrived before logging in");
+    EXPECT_FALSE(TakeFrame(arrived, kMaxFrameSize).Value().has_value()); // fine after logging in
+    ByteQueue huge;
+    huge.Append(std::vector<std::uint8_t>{1, 0x01, 0x00, 0x00, 0x40}); // 1 GiB + 1
+    EXPECT_EQ(TakeFrame(huge, kMaxFrameSize).GetStatus().Message(),
+              "a message larger than 1 GiB arrived");
 }
 
 } // namespace

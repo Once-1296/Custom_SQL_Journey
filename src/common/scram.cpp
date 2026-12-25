@@ -53,13 +53,13 @@ Result<ScramCredentials> MakeScramCredentials(std::string_view password, std::ui
 
 std::string ScramAuthMessage(std::string_view user, std::string_view client_nonce,
                              std::string_view server_nonce, std::string_view salt,
-                             std::uint32_t iterations)
+                             std::uint32_t iterations, std::string_view channel_binding)
 {
     // Each part with its length first, so no two exchanges give the same message.
-    std::string message = "MAPSQL-SCRAM-SHA-256";
+    std::string message = "MAPSQL-SCRAM-SHA-256-PLUS";
     const std::string count = std::to_string(iterations);
     for (const std::string_view part :
-         {user, client_nonce, server_nonce, salt, std::string_view(count)})
+         {user, client_nonce, server_nonce, salt, std::string_view(count), channel_binding})
     {
         message += std::to_string(part.size()) + ":";
         message += part;

@@ -52,7 +52,10 @@ endif()
 
 if(MAPSQL_GO AND MAPSQL_GO_ENV)
     set(go_shop ${CMAKE_CURRENT_BINARY_DIR}/go/shop${CMAKE_EXECUTABLE_SUFFIX})
+    # Go doesn't notice when only the C library changed, so it would keep an old program: removing
+    # it makes Go link again.
     add_custom_target(mapsql_example_go ALL
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${go_shop}
         COMMAND ${CMAKE_COMMAND} -E env ${MAPSQL_GO_ENV}
                 ${MAPSQL_GO} build -tags mapsql_static -o ${go_shop} .
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/go
