@@ -1,0 +1,151 @@
+# INSERT, UPDATE, DELETE and TRUNCATE.
+
+statement ok
+CREATE TABLE items (id INTEGER NOT NULL, name VARCHAR(5), price DECIMAL(6, 2) DEFAULT 1.5, made DATE)
+
+# INSERT with every column, with a column list (the others get their DEFAULT or NULL), and
+# DEFAULT VALUES.
+statement ok
+INSERT INTO items VALUES (1, 'pen', 2.25, CAST('2026-01-05' AS DATE))
+
+statement ok
+INSERT INTO items (name, id) VALUES ('ink', 2), ('cap', 3)
+
+query ITD?
+SELECT * FROM items ORDER BY id
+----
+1	pen	2.25	2026-01-05
+2	ink	1.50	NULL
+3	cap	1.50	NULL
+
+statement error the column items.id can't be NULL
+INSERT INTO items DEFAULT VALUES
+
+# Values convert to the column types: numbers like CAST, rounding; text to VARCHAR, checking the
+# length.
+statement ok
+INSERT INTO items VALUES (4, 'nib', 3.456, NULL), (5, 'x', 7, NULL)
+
+query ID
+SELECT id, price FROM items WHERE id >= 4 ORDER BY id
+----
+4	3.46
+5	7.00
+
+statement error `'eraser'` has 6 characters, more than VARCHAR(5) holds
+INSERT INTO items (id, name) VALUES (6, 'eraser')
+
+statement error 12345.6 is out of range for DECIMAL(6, 2) (-9999.99 to 9999.99)
+INSERT INTO items (id, price) VALUES (6, 12345.6)
+
+statement error the column items.made is DATE and can't take a TEXT; convert it with CAST(... AS DATE)
+INSERT INTO items (id, made) VALUES (6, '2026-01-05')
+
+statement error the column items.name is VARCHAR(5) and can't take a BIGINT; convert it with CAST(... AS VARCHAR(5))
+INSERT INTO items (id, name) VALUES (6, 7)
+
+statement error INSERT into 2 columns got rows of 3 values
+INSERT INTO items (id, name) VALUES (6, 'a', 1)
+
+statement error the table items has no column nope
+INSERT INTO items (nope) VALUES (1)
+
+statement error the column id is listed twice
+INSERT INTO items (id, id) VALUES (1, 2)
+
+# A failing row stops the whole INSERT: nothing was added.
+statement error the column items.id can't be NULL
+INSERT INTO items (id) VALUES (7), (NULL)
+
+query I
+SELECT count(*) FROM items
+----
+5
+
+# INSERT ... SELECT, and RETURNING.
+statement ok
+CREATE TABLE copy (id INTEGER, name TEXT)
+
+query IT
+INSERT INTO copy SELECT id, name FROM items WHERE id <= 2 RETURNING id, name
+----
+1	pen
+2	ink
+
+query IT rowsort
+INSERT INTO copy SELECT id + 100, upper(name) FROM copy RETURNING *
+----
+101	PEN
+102	INK
+
+# UPDATE changes the rows WHERE picks, computing from their old values.
+statement ok
+UPDATE items SET price = price * 2 WHERE id > 3
+
+query ID
+SELECT id, price FROM items ORDER BY id
+----
+1	2.25
+2	1.50
+3	1.50
+4	6.92
+5	14.00
+
+# Each row is updated once, although an update gives it a new place.
+statement ok
+UPDATE copy SET id = id + 1
+
+query I rowsort
+SELECT id FROM copy
+----
+102
+103
+2
+3
+
+query IT rowsort
+UPDATE copy AS c SET name = c.name || '!' WHERE c.id > 100 RETURNING c.id, name
+----
+102	PEN!
+103	INK!
+
+statement error the column id is assigned twice
+UPDATE copy SET id = 1, id = 2
+
+statement error the table copy has no column nope
+UPDATE copy SET nope = 1
+
+statement error the column items.id can't be NULL
+UPDATE items SET id = NULL WHERE id = 1
+
+# DELETE removes the rows WHERE picks, or all of them.
+query IT rowsort
+DELETE FROM copy WHERE id > 100 RETURNING *
+----
+102	PEN!
+103	INK!
+
+query IT rowsort
+SELECT * FROM copy
+----
+2	pen
+3	ink
+
+statement ok
+DELETE FROM copy
+
+query I
+SELECT count(*) FROM copy
+----
+0
+
+statement ok
+TRUNCATE items
+
+query I
+SELECT count(*) FROM items
+----
+0
+
+statement error there is no table nothing
+DELETE FROM nothing

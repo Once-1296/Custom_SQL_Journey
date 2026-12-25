@@ -1,0 +1,189 @@
+# SELECT: the select list, WHERE, DISTINCT, ORDER BY, LIMIT and OFFSET.
+
+statement ok
+CREATE TABLE people (id INTEGER NOT NULL, name TEXT, age INTEGER, city TEXT)
+
+statement ok
+INSERT INTO people VALUES (1, 'ada', 36, 'london'), (2, 'bob', 25, 'paris'), (3, 'cy', NULL, 'london'), (4, 'dee', 25, NULL)
+
+# * selects every column, in the table's order.
+query ITIT rowsort
+SELECT * FROM people
+----
+1	ada	36	london
+2	bob	25	paris
+3	cy	NULL	london
+4	dee	25	NULL
+
+query TI rowsort
+SELECT name, age + 1 FROM people
+----
+ada	37
+bob	26
+cy	NULL
+dee	26
+
+# SELECT without FROM reads one row of no columns.
+query IT
+SELECT 1 + 1, 'x'
+----
+2	x
+
+# A qualified star, and a table alias.
+query IT rowsort
+SELECT p.id, p.name FROM people AS p WHERE p.id > 2
+----
+3	cy
+4	dee
+
+# WHERE keeps the rows where the condition is TRUE: not FALSE, not NULL.
+query T rowsort
+SELECT name FROM people WHERE age > 30
+----
+ada
+
+query T rowsort
+SELECT name FROM people WHERE NOT (age > 30)
+----
+bob
+dee
+
+query T rowsort
+SELECT name FROM people WHERE age IS NULL OR city IS NULL
+----
+cy
+dee
+
+query T rowsort
+SELECT name FROM people WHERE city IN ('paris', 'rome') OR name LIKE 'd%'
+----
+bob
+dee
+
+query I rowsort
+SELECT id FROM people WHERE age BETWEEN 20 AND 30
+----
+2
+4
+
+# DISTINCT treats NULLs as equal.
+query T rowsort
+SELECT DISTINCT city FROM people
+----
+NULL
+london
+paris
+
+query I rowsort
+SELECT DISTINCT age FROM people WHERE age IS NOT NULL
+----
+25
+36
+
+# ORDER BY a column, an alias, a position or an expression; NULL sorts first ascending.
+query TI
+SELECT name, age FROM people ORDER BY age, name
+----
+cy	NULL
+bob	25
+dee	25
+ada	36
+
+query TI
+SELECT name, age FROM people ORDER BY age DESC, name
+----
+ada	36
+bob	25
+dee	25
+cy	NULL
+
+query TI
+SELECT name, age AS years FROM people ORDER BY years NULLS LAST, 1 DESC
+----
+dee	25
+bob	25
+ada	36
+cy	NULL
+
+query T
+SELECT name FROM people ORDER BY length(name) DESC, id
+----
+ada
+bob
+dee
+cy
+
+query T
+SELECT name FROM people ORDER BY city NULLS FIRST, id
+----
+dee
+ada
+cy
+bob
+
+# LIMIT and OFFSET.
+query I
+SELECT id FROM people ORDER BY id LIMIT 2
+----
+1
+2
+
+query I
+SELECT id FROM people ORDER BY id LIMIT 2 OFFSET 3
+----
+4
+
+query I
+SELECT id FROM people ORDER BY id OFFSET 2
+----
+3
+4
+
+query I
+SELECT id FROM people ORDER BY id LIMIT 0
+----
+
+query I
+SELECT id FROM people ORDER BY id LIMIT NULL
+----
+1
+2
+3
+4
+
+# Column names come from the column, the alias, or the expression as written.
+statement error there is no column nosuch
+SELECT nosuch FROM people
+
+statement error there is no table nobody
+SELECT * FROM nobody
+
+statement error people has no column x
+SELECT people.x FROM people
+
+statement error there is no table q in this query
+SELECT q.id FROM people
+
+statement error SELECT * needs a FROM clause
+SELECT *
+
+statement error ORDER BY 3 is out of range: the select list has 2 columns
+SELECT id, name FROM people ORDER BY 3
+
+statement error with SELECT DISTINCT, ORDER BY expressions must appear in the select list
+SELECT DISTINCT name FROM people ORDER BY age
+
+statement error LIMIT can't be negative (-1)
+SELECT id FROM people LIMIT -1
+
+statement error LIMIT needs an integer, not TEXT
+SELECT id FROM people LIMIT 'a'
+
+statement error OFFSET needs an integer, not DECIMAL(2, 1)
+SELECT id FROM people OFFSET 1.5
+
+statement error aggregates such as `count` aren't allowed in WHERE
+SELECT id FROM people WHERE count(*) > 1
+
+statement error WHERE needs a BOOLEAN, not INTEGER
+SELECT id FROM people WHERE age

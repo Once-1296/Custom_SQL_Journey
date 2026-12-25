@@ -268,6 +268,113 @@ public:
     std::optional<bool> NullsFirst() const noexcept;
 };
 
+// Whether a node is one of the FROM clause's items: table-ref, subquery-ref, join or paren-join.
+bool IsFromItem(NodeKind kind) noexcept;
+
+// A table named in FROM: orders, or orders AS o.
+class TableRef : public Node
+{
+public:
+    MAPSQL_AST_VIEW(TableRef)
+    std::optional<NameChain> Table() const;
+    std::optional<Name> Alias() const;
+};
+
+// A query in FROM: (SELECT ...) AS s.
+class SubqueryRef : public Node
+{
+public:
+    MAPSQL_AST_VIEW(SubqueryRef)
+    std::optional<ast::Query> Query() const;
+    std::optional<Name> Alias() const;
+};
+
+// A parenthesized join in FROM: (a JOIN b ON ...).
+class ParenJoin : public Node
+{
+public:
+    MAPSQL_AST_VIEW(ParenJoin)
+    // The FROM item inside, or nullptr after a syntax error.
+    const SyntaxNode *Inner() const noexcept;
+};
+
+class Join : public Node
+{
+public:
+    MAPSQL_AST_VIEW(Join)
+    enum class Type : std::uint8_t
+    {
+        kInner,
+        kLeft,
+        kRight,
+        kFull,
+        kCross,
+    };
+    Type GetType() const noexcept;
+    // The two FROM items it joins; nullptr after a syntax error.
+    const SyntaxNode *Left() const noexcept;
+    const SyntaxNode *Right() const noexcept;
+    std::optional<Expr> On() const;
+    bool HasUsing() const noexcept;
+    std::vector<Name> Using() const;
+};
+
+class Row : public Node
+{
+public:
+    MAPSQL_AST_VIEW(Row)
+    std::vector<Expr> Values() const;
+};
+
+class ValuesCore : public Node
+{
+public:
+    MAPSQL_AST_VIEW(ValuesCore)
+    std::vector<Row> Rows() const;
+};
+
+class ParenQuery : public Node
+{
+public:
+    MAPSQL_AST_VIEW(ParenQuery)
+    std::optional<ast::Query> Inner() const;
+};
+
+class SetOperation : public Node
+{
+public:
+    MAPSQL_AST_VIEW(SetOperation)
+    enum class Op : std::uint8_t
+    {
+        kUnion,
+        kIntersect,
+        kExcept,
+    };
+    Op GetOp() const noexcept;
+    bool IsAll() const noexcept;
+    // The two sides: select-core, values-core, set-operation or paren-query nodes.
+    const SyntaxNode *Left() const noexcept;
+    const SyntaxNode *Right() const noexcept;
+};
+
+// A common table expression: name [(columns)] AS (query).
+class Cte : public Node
+{
+public:
+    MAPSQL_AST_VIEW(Cte)
+    std::optional<ast::Name> Name() const;
+    std::vector<ast::Name> Columns() const;
+    std::optional<ast::Query> Query() const;
+};
+
+class WithClause : public Node
+{
+public:
+    MAPSQL_AST_VIEW(WithClause)
+    bool IsRecursive() const noexcept;
+    std::vector<Cte> Ctes() const;
+};
+
 class Query : public Node
 {
 public:
@@ -278,6 +385,7 @@ public:
     std::optional<Expr> Limit() const;
     std::optional<Expr> Offset() const;
     bool HasWith() const noexcept;
+    std::optional<WithClause> With() const;
 };
 
 // ----- Statements ---------------------------------------------------------------------------
@@ -332,6 +440,8 @@ public:
     std::vector<Name> Columns() const;
     std::optional<ast::Query> Query() const; // absent for DEFAULT VALUES
     bool IsDefaultValues() const noexcept;
+    bool HasReturning() const noexcept;
+    std::vector<SelectItem> Returning() const;
 };
 
 class Assignment : public Node
@@ -347,8 +457,11 @@ class UpdateStmt : public Node
 public:
     MAPSQL_AST_VIEW(UpdateStmt)
     std::optional<NameChain> Table() const;
+    std::optional<Name> Alias() const;
     std::vector<Assignment> Assignments() const;
     std::optional<Expr> Where() const;
+    bool HasReturning() const noexcept;
+    std::vector<SelectItem> Returning() const;
 };
 
 class DeleteStmt : public Node
@@ -356,7 +469,25 @@ class DeleteStmt : public Node
 public:
     MAPSQL_AST_VIEW(DeleteStmt)
     std::optional<NameChain> Table() const;
+    std::optional<Name> Alias() const;
     std::optional<Expr> Where() const;
+    bool HasReturning() const noexcept;
+    std::vector<SelectItem> Returning() const;
+};
+
+class TruncateStmt : public Node
+{
+public:
+    MAPSQL_AST_VIEW(TruncateStmt)
+    std::optional<NameChain> Table() const;
+};
+
+class ExplainStmt : public Node
+{
+public:
+    MAPSQL_AST_VIEW(ExplainStmt)
+    // The statement explained, or nullptr after a syntax error.
+    const SyntaxNode *Statement() const noexcept;
 };
 
 class SetLayout : public Node

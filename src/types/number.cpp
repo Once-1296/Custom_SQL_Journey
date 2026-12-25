@@ -600,6 +600,43 @@ double DecimalToFloat(std::int64_t unscaled, int scale) noexcept
     return static_cast<double>(unscaled) / static_cast<double>(PowerOfTen(scale));
 }
 
+bool DivideDecimal(std::int64_t a, int a_scale, std::int64_t b, int b_scale,
+                   const LogicalType &result, std::int64_t &quotient) noexcept
+{
+    const auto magnitude = [](std::int64_t value)
+    {
+        return value < 0 ? 0 - static_cast<std::uint64_t>(value)
+                         : static_cast<std::uint64_t>(value);
+    };
+    // The result's unscaled number is |a| × 10^digits / |b|: the whole part, then one digit at a
+    // time, then one more to round with.
+    const int digits = result.Scale() - a_scale + b_scale;
+    const auto limit = static_cast<std::uint64_t>(PowerOfTen(result.Precision()));
+    const std::uint64_t divisor = magnitude(b);
+    std::uint64_t value = magnitude(a) / divisor;
+    std::uint64_t remainder = magnitude(a) % divisor;
+    for (int i = 0; i < digits; ++i)
+    {
+        if (value >= limit) // it only grows from here
+        {
+            return false;
+        }
+        value = value * 10 + remainder * 10 / divisor;
+        remainder = remainder * 10 % divisor;
+    }
+    if (digits >= 0 && remainder * 10 / divisor >= 5)
+    {
+        ++value;
+    }
+    if (value >= limit)
+    {
+        return false;
+    }
+    const auto signed_value = static_cast<std::int64_t>(value);
+    quotient = (a < 0) != (b < 0) ? -signed_value : signed_value;
+    return true;
+}
+
 Result<double> FloatToReal(double value)
 {
     // Values below 2^128 - 2^103 round to at most the largest float; from there on, to infinity.

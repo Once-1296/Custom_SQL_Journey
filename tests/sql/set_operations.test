@@ -1,0 +1,127 @@
+# UNION, INTERSECT and EXCEPT, with and without ALL, and VALUES.
+
+statement ok
+CREATE TABLE l (v INTEGER)
+
+statement ok
+CREATE TABLE r (v INTEGER)
+
+statement ok
+INSERT INTO l VALUES (1), (2), (2), (3), (NULL)
+
+statement ok
+INSERT INTO r VALUES (2), (3), (3), (4), (NULL)
+
+query I rowsort
+SELECT v FROM l UNION SELECT v FROM r
+----
+1
+2
+3
+4
+NULL
+
+query I rowsort
+SELECT v FROM l UNION ALL SELECT v FROM r
+----
+1
+2
+2
+2
+3
+3
+3
+4
+NULL
+NULL
+
+query I rowsort
+SELECT v FROM l INTERSECT SELECT v FROM r
+----
+2
+3
+NULL
+
+query I rowsort
+SELECT v FROM l INTERSECT ALL SELECT v FROM r
+----
+2
+3
+NULL
+
+query I rowsort
+SELECT v FROM l EXCEPT SELECT v FROM r
+----
+1
+
+query I rowsort
+SELECT v FROM l EXCEPT ALL SELECT v FROM r
+----
+1
+2
+
+# INTERSECT binds tighter than UNION and EXCEPT, which go left to right.
+query I rowsort
+SELECT 1 UNION SELECT 2 INTERSECT SELECT 3
+----
+1
+
+query I rowsort
+SELECT 1 UNION SELECT 2 EXCEPT SELECT 1
+----
+2
+
+# ORDER BY and LIMIT apply to the whole result; names come from the left side.
+query I
+SELECT v AS n FROM l UNION SELECT v FROM r ORDER BY n DESC LIMIT 3
+----
+4
+3
+2
+
+query I
+SELECT v FROM l UNION SELECT v FROM r ORDER BY 1 NULLS LAST
+----
+1
+2
+3
+4
+NULL
+
+# The sides' columns combine into the type both share.
+query D rowsort
+SELECT 1 UNION SELECT 2.5
+----
+1.0
+2.5
+
+statement error both sides of UNION must have the same number of columns, not 1 and 2
+SELECT 1 UNION SELECT 1, 2
+
+statement error UNION can't combine BIGINT and TEXT in column 1
+SELECT 1 UNION SELECT 'a'
+
+# VALUES makes rows; its columns are column1, column2, ...
+query IT
+VALUES (1, 'a'), (2, NULL)
+----
+1	a
+2	NULL
+
+query TI
+SELECT column2, column1 FROM (VALUES (1, 'x'), (2, 'y')) AS v ORDER BY column1 DESC
+----
+y	2
+x	1
+
+query D
+VALUES (1), (2.5)
+----
+1.0
+2.5
+
+statement error every row of VALUES must have the same number of values: this one has 1, the first 2
+VALUES (1, 2), (3)
+
+statement error VALUES can't mix BIGINT and TEXT in column 1
+VALUES (1), ('a')

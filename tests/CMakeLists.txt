@@ -55,6 +55,7 @@ add_executable(mapsql_unit_tests
     unit/parser/syntax_tree_test.cpp
     unit/parser/token_test.cpp
     unit/shell/shell_test.cpp
+    unit/sql/sql_logic_test.cpp
     unit/storage/buffer_pool_test.cpp
     unit/storage/file_test.cpp
     unit/storage/overflow_test.cpp

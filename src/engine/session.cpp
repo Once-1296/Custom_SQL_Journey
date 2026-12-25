@@ -1,7 +1,9 @@
 #include "engine/session.h"
 
+#include "binder/binder.h"
 #include "common/casting.h"
 #include "common/source_text.h"
+#include "execution/executor.h"
 #include "parser/ast.h"
 #include "parser/parser.h"
 #include "storage/file.h"
@@ -25,18 +27,9 @@ Status NotSupported(const SyntaxNode *statement)
 {
     switch (statement->Kind())
     {
-    case NodeKind::kQueryStmt:
-        return NotYet("queries", 4);
-    case NodeKind::kInsertStmt:
-    case NodeKind::kUpdateStmt:
-    case NodeKind::kDeleteStmt:
-    case NodeKind::kTruncateStmt:
-        return NotYet("INSERT, UPDATE, DELETE and TRUNCATE", 4);
     case NodeKind::kCreateViewStmt:
     case NodeKind::kDropViewStmt:
         return NotYet("views", 4);
-    case NodeKind::kExplainStmt:
-        return NotYet("EXPLAIN and query plans", 4);
     case NodeKind::kCreateIndexStmt:
     case NodeKind::kDropIndexStmt:
         return NotYet("indexes", 8);
@@ -104,10 +97,11 @@ Result<std::string> ReadTextFile(const std::string &path)
 }
 
 // The layout a layout clause names: a built-in one, inline JSON (text starting with `{`), or a
-// JSON file; the row layout if there is no clause.
+// JSON file; the default layout if there is no clause.
 Result<Layout> ResolveLayout(const std::optional<std::string> &text,
                              const std::optional<ast::Name> &built_in,
-                             std::span<const std::string> columns)
+                             std::span<const std::string> columns,
+                             std::string_view default_layout = "row")
 {
     if (built_in)
     {
@@ -115,7 +109,7 @@ Result<Layout> ResolveLayout(const std::optional<std::string> &text,
     }
     if (!text)
     {
-        return RowLayout(columns.size());
+        return BuiltInLayout(default_layout, columns.size());
     }
     const std::string trimmed = Trim(*text);
     if (trimmed.starts_with('{'))
@@ -131,12 +125,14 @@ Result<Layout> ResolveLayout(const std::optional<std::string> &text,
     return layout;
 }
 
-Result<StatementResult> CreateTable(Database &database, const ast::CreateTableStmt &statement)
+Result<StatementResult> CreateTable(Database &database, const ast::CreateTableStmt &statement,
+                                    std::string_view default_layout)
 {
     MAPSQL_ASSIGN_OR_RETURN(const std::string name, TableName(statement.Table()));
     if (database.FindTable(name) != nullptr && statement.IfNotExists())
     {
-        return StatementResult{{}, {}, "the table " + name + " already exists; nothing to do"};
+        return StatementResult{
+            {}, {}, {}, std::nullopt, "the table " + name + " already exists; nothing to do"};
     }
     if (!statement.Constraints().empty())
     {
@@ -199,9 +195,10 @@ Result<StatementResult> CreateTable(Database &database, const ast::CreateTableSt
     const std::optional<ast::LayoutClause> clause = statement.Layout();
     MAPSQL_ASSIGN_OR_RETURN(Layout layout,
                             ResolveLayout(clause ? clause->LayoutText() : std::nullopt,
-                                          clause ? clause->BuiltIn() : std::nullopt, names));
+                                          clause ? clause->BuiltIn() : std::nullopt, names,
+                                          default_layout));
     MAPSQL_RETURN_IF_ERROR(database.CreateTable(std::move(schema), std::move(layout)).GetStatus());
-    return StatementResult{{}, {}, "CREATE TABLE"};
+    return StatementResult{{}, {}, {}, std::nullopt, "CREATE TABLE"};
 }
 
 Result<StatementResult> DropTable(Database &database, const ast::DropTableStmt &statement)
@@ -224,7 +221,7 @@ Result<StatementResult> DropTable(Database &database, const ast::DropTableStmt &
     {
         MAPSQL_RETURN_IF_ERROR(database.DropTable(name));
     }
-    return StatementResult{{}, {}, "DROP TABLE"};
+    return StatementResult{{}, {}, {}, std::nullopt, "DROP TABLE"};
 }
 
 Result<StatementResult> AlterTable(Database &database, const ast::AlterTableStmt &statement)
@@ -244,7 +241,7 @@ Result<StatementResult> AlterTable(Database &database, const ast::AlterTableStmt
         Layout layout,
         ResolveLayout(set_layout->LayoutText(), set_layout->BuiltIn(), table->ColumnNames()));
     MAPSQL_RETURN_IF_ERROR(database.ChangeLayout(name, std::move(layout)));
-    return StatementResult{{}, {}, "ALTER TABLE"};
+    return StatementResult{{}, {}, {}, std::nullopt, "ALTER TABLE"};
 }
 
 Result<StatementResult> Show(Database &database, const ast::ShowStmt &statement)
@@ -258,11 +255,13 @@ Result<StatementResult> Show(Database &database, const ast::ShowStmt &statement)
     if (*what == ast::ShowStmt::What::kTables)
     {
         result.columns = {"name", "layout", "rows"};
+        result.types = {LogicalType::Text(), LogicalType::Text(), LogicalType::BigInt()};
         for (const Table *table : database.Tables())
         {
-            result.rows.push_back({table->Name(),
-                                   std::string(LayoutKindName(table->GetLayout().kind)),
-                                   std::to_string(table->RowCount())});
+            result.rows.push_back(
+                {Value::Text(table->Name()),
+                 Value::Text(std::string(LayoutKindName(table->GetLayout().kind))),
+                 Value::BigInt(static_cast<std::int64_t>(table->RowCount()))});
         }
         return result;
     }
@@ -278,12 +277,116 @@ Result<StatementResult> Show(Database &database, const ast::ShowStmt &statement)
         return result;
     }
     result.columns = {"name", "type", "nullable", "default"};
+    result.types = {LogicalType::Text(), LogicalType::Text(), LogicalType::Text(),
+                    LogicalType::Text()};
     for (const ColumnSchema &column : table->Columns())
     {
-        result.rows.push_back({column.name, column.type.ToString(), column.not_null ? "no" : "yes",
-                               column.default_sql.value_or("")});
+        result.rows.push_back({Value::Text(column.name), Value::Text(column.type.ToString()),
+                               Value::Text(column.not_null ? "no" : "yes"),
+                               column.default_sql ? Value::Text(*column.default_sql)
+                                                  : Value::Null(LogicalType::Text())});
     }
     return result;
+}
+
+// Binds a statement that has a plan: a query, INSERT, UPDATE or DELETE.
+Result<BoundQuery> BindPlanned(Database &database, const SyntaxNode *statement)
+{
+    Binder binder(database);
+    switch (statement->Kind())
+    {
+    case NodeKind::kQueryStmt:
+    {
+        const std::optional<ast::Query> query =
+            ast::Query::Cast(statement->ChildOfKind(NodeKind::kQuery));
+        if (!query)
+        {
+            return Status(ErrorCode::kSyntaxError, "the query is incomplete");
+        }
+        return binder.BindQuery(*query);
+    }
+    case NodeKind::kInsertStmt:
+        return binder.BindInsert(ast::InsertStmt(statement));
+    case NodeKind::kUpdateStmt:
+        return binder.BindUpdate(ast::UpdateStmt(statement));
+    case NodeKind::kDeleteStmt:
+        return binder.BindDelete(ast::DeleteStmt(statement));
+    default:
+        return NotSupported(statement);
+    }
+}
+
+std::string_view ChangeWord(NodeKind kind) noexcept
+{
+    switch (kind)
+    {
+    case NodeKind::kInsertStmt:
+        return "INSERT";
+    case NodeKind::kUpdateStmt:
+        return "UPDATE";
+    default:
+        return "DELETE";
+    }
+}
+
+Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const BoundQuery bound, BindPlanned(database, statement));
+    ExecutionContext context(&database, ExecutorPlanRunner());
+    StatementResult result;
+    std::uint64_t count = 0;
+    MAPSQL_RETURN_IF_ERROR(RunPlan(*bound.plan, context,
+                                   [&](const DataChunk &batch) -> Result<bool>
+                                   {
+                                       count += batch.size;
+                                       if (bound.returns_rows)
+                                       {
+                                           for (std::size_t row = 0; row < batch.size; ++row)
+                                           {
+                                               result.rows.push_back(batch.Row(row));
+                                           }
+                                       }
+                                       return true;
+                                   }));
+    if (bound.returns_rows)
+    {
+        result.columns = bound.names;
+        result.types = bound.plan->Types();
+    }
+    if (statement->Kind() != NodeKind::kQueryStmt)
+    {
+        result.changed = count;
+        result.text = std::string(ChangeWord(statement->Kind())) + " " + std::to_string(count);
+    }
+    return result;
+}
+
+Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &explain)
+{
+    const SyntaxNode *statement = explain.Statement();
+    if (statement == nullptr)
+    {
+        return Status(ErrorCode::kSyntaxError, "EXPLAIN needs a statement");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const BoundQuery bound, BindPlanned(database, statement));
+    std::string plan = ExplainPlan(*bound.plan);
+    if (plan.ends_with('\n'))
+    {
+        plan.pop_back();
+    }
+    return StatementResult{{}, {}, {}, std::nullopt, std::move(plan)};
+}
+
+Result<StatementResult> Truncate(Database &database, const ast::TruncateStmt &statement)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const std::string name, TableName(statement.Table()));
+    Table *table = database.FindTable(name);
+    if (table == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no table " + name);
+    }
+    MAPSQL_RETURN_IF_ERROR(table->Truncate());
+    return StatementResult{{}, {}, {}, std::nullopt, "TRUNCATE"};
 }
 
 } // namespace
@@ -295,18 +398,29 @@ Result<StatementResult> Session::Execute(const SyntaxNode *statement)
         switch (statement->Kind())
         {
         case NodeKind::kCreateTableStmt:
-            return CreateTable(database_, ast::CreateTableStmt(statement));
+            return CreateTable(database_, ast::CreateTableStmt(statement), default_layout_);
         case NodeKind::kDropTableStmt:
             return DropTable(database_, ast::DropTableStmt(statement));
         case NodeKind::kAlterTableStmt:
             return AlterTable(database_, ast::AlterTableStmt(statement));
         case NodeKind::kShowStmt:
             return Show(database_, ast::ShowStmt(statement));
+        case NodeKind::kQueryStmt:
+        case NodeKind::kInsertStmt:
+        case NodeKind::kUpdateStmt:
+        case NodeKind::kDeleteStmt:
+            return RunPlanned(database_, statement);
+        case NodeKind::kTruncateStmt:
+            return Truncate(database_, ast::TruncateStmt(statement));
+        case NodeKind::kExplainStmt:
+            return Explain(database_, ast::ExplainStmt(statement));
         default:
             return NotSupported(statement);
         }
     }();
-    if (result.IsOk() && statement->Kind() != NodeKind::kShowStmt)
+    const NodeKind kind = statement->Kind();
+    if (result.IsOk() && kind != NodeKind::kShowStmt && kind != NodeKind::kQueryStmt &&
+        kind != NodeKind::kExplainStmt)
     {
         MAPSQL_RETURN_IF_ERROR(database_.Flush());
     }

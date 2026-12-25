@@ -34,8 +34,8 @@ column_list   = "(" name { "," name } ")" ;
 query         = [ with_clause ] compound [ order_by ] [ limit ] [ offset ] ;
 with_clause   = "WITH" [ "RECURSIVE" ] cte { "," cte } ;
 cte           = name [ column_list ] "AS" "(" query ")" ;
-compound      = intersection { ( "UNION" [ "ALL" ] | "EXCEPT" ) intersection } ;
-intersection  = select_core { "INTERSECT" select_core } ;
+compound      = intersection { ( "UNION" | "EXCEPT" ) [ "ALL" ] intersection } ;
+intersection  = select_core { "INTERSECT" [ "ALL" ] select_core } ;
 select_core   = "SELECT" [ "DISTINCT" | "ALL" ] select_item { "," select_item }
                 [ "FROM" table_ref { "," table_ref } ]
                 [ "WHERE" expression ]
@@ -59,6 +59,9 @@ offset        = "OFFSET" expression ;
 ```
 
 - `INTERSECT` binds tighter than `UNION` and `EXCEPT`, which group left to right.
+- Without `ALL`, a set operation removes duplicate rows (two `NULL`s count as equal). With `ALL`,
+  `UNION ALL` keeps every row, `INTERSECT ALL` keeps a row as many times as it appears on both
+  sides, and `EXCEPT ALL` removes one left row for each equal right row.
 - `SELECT *` selects every column, and `o.*` every column of `o`.
 - An alias may be written without `AS`: `SELECT count(*) total FROM orders o`.
 - A query is a statement on its own, and also appears inside `INSERT`, `CREATE VIEW`, `FOR` loops,
@@ -233,3 +236,17 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | `INTERSECT` binds tighter than `UNION`/`EXCEPT` | All equal (SQLite) | Standard SQL and PostgreSQL |
 | No `NATURAL JOIN` in v0 | Support it | It silently depends on column names matching; `USING` is explicit |
 | The last top-level `;` is optional | Always required | Convenient for one-line queries in bindings |
+
+## Decisions pending review
+
+Made while building Part 4.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| `INTERSECT ALL` and `EXCEPT ALL` are allowed, as standard SQL defines them (the accepted grammar allowed `ALL` only after `UNION`) | `UNION ALL` only, as in SQLite | Standard SQL and PostgreSQL have them, and they cost nothing once set operations count rows |
+| A select item without an alias is named after its column (`o.amount` → `amount`) or its text as written (`count(*)`, `a + 1`) | PostgreSQL's `?column?` and function names | The names SQLite gives, so results compare by name, and the shell's headings show what was computed |
+| `GROUP BY` may name a select-list alias or position (`GROUP BY 1`); an input column of the same name wins over an alias. `ORDER BY` prefers the select list's names and positions, and otherwise sorts by any input expression | Only input columns | What PostgreSQL and SQLite accept, and what people write |
+| `LIMIT NULL` means no limit; `LIMIT` and `OFFSET` must be constant integers of 0 or more | Expressions over the query's rows | PostgreSQL's rules; a limit that changes per row has no meaning |
+| In `SELECT *`, a `JOIN … USING` column appears once, where the left side has it; for a `RIGHT JOIN` it is the right side's value, and for a `FULL JOIN` `coalesce(left, right)` | The SQL standard's order (USING columns first) | SQLite's order, which keeps `SELECT *` predictable for anyone reading the left table first |
+| An INSERT or UPDATE value converts to its column's type as `CAST` converts numbers to numbers and text to `VARCHAR`/`TEXT` (rounding, and checking ranges and lengths); `DATE` and `TIMESTAMP` convert into each other; any other mismatch is a type error that suggests a `CAST` | Strict equality of types; SQLite's affinity | Numbers and text of the right kind are what people mean, while `'2026-12-24'` into a `DATE` column stays an explicit `CAST` as the types chapter promises |
+| INSERT, UPDATE and DELETE read all their target rows first and check every new row before changing anything, so a bad row leaves the table untouched | Apply row by row | Without transactions (Part 9), this is what keeps a failed statement from half-applying |

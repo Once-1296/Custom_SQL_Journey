@@ -1,0 +1,51 @@
+# WITH: common table expressions.
+
+statement ok
+CREATE TABLE t (id INTEGER, grp TEXT)
+
+statement ok
+INSERT INTO t VALUES (1, 'a'), (2, 'a'), (3, 'b')
+
+query TI rowsort
+WITH counts AS (SELECT grp, count(*) AS n FROM t GROUP BY grp) SELECT grp, n FROM counts WHERE n > 1
+----
+a	2
+
+# A CTE can be used twice, and a later one can use an earlier one.
+query II rowsort
+WITH s AS (SELECT id FROM t WHERE id < 3) SELECT x.id, y.id FROM s x, s y WHERE x.id < y.id
+----
+1	2
+
+query I
+WITH a AS (SELECT id FROM t), b AS (SELECT id * 10 AS id FROM a) SELECT sum(id) FROM b
+----
+60
+
+# Column names can be given in the WITH clause.
+query II
+WITH c (x, y) AS (SELECT 1, 2) SELECT y, x FROM c
+----
+2	1
+
+# A CTE hides a table of the same name.
+query I
+WITH t AS (SELECT 42 AS id) SELECT id FROM t
+----
+42
+
+# CTEs are visible in subqueries.
+query I rowsort
+WITH big AS (SELECT id FROM t WHERE id > 1) SELECT id FROM t WHERE id IN (SELECT id FROM big)
+----
+2
+3
+
+statement error c names 1 columns, but its query returns 2
+WITH c (x) AS (SELECT 1, 2) SELECT * FROM c
+
+statement error the WITH clause defines c twice
+WITH c AS (SELECT 1), c AS (SELECT 2) SELECT * FROM c
+
+statement error WITH RECURSIVE isn't supported yet
+WITH RECURSIVE c AS (SELECT 1) SELECT * FROM c

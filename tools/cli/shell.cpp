@@ -216,7 +216,16 @@ private:
             const Result<StatementResult> result = session_->Execute(statement);
             if (!result.IsOk())
             {
-                err_ << "error: " << result.GetStatus().Message() << '\n';
+                const Status &status = result.GetStatus();
+                if (status.Span())
+                {
+                    err_ << RenderDiagnostic({*status.Span(), status.Message()}, tree->Source(),
+                                             options_.input_name);
+                }
+                else
+                {
+                    err_ << "error: " << status.Message() << '\n';
+                }
                 failed_ = true;
                 continue;
             }
@@ -254,12 +263,16 @@ private:
         {
             widths.push_back(width(heading));
         }
-        for (const std::vector<std::string> &row : result.rows)
+        std::vector<std::vector<std::string>> table;
+        for (const std::vector<Value> &row : result.rows)
         {
+            std::vector<std::string> texts;
             for (std::size_t i = 0; i < row.size(); ++i)
             {
-                widths[i] = std::max(widths[i], width(row[i]));
+                texts.push_back(row[i].ToString());
+                widths[i] = std::max(widths[i], width(texts.back()));
             }
+            table.push_back(std::move(texts));
         }
         const auto line = [&](const std::vector<std::string> &cells)
         {
@@ -285,7 +298,7 @@ private:
             rule += (i == 0 ? "" : "+") + std::string(widths[i] + 2, '-');
         }
         out_ << rule << '\n';
-        for (const std::vector<std::string> &row : result.rows)
+        for (const std::vector<std::string> &row : table)
         {
             line(row);
         }

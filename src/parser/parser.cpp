@@ -717,12 +717,8 @@ private:
                 return;
             }
             StartNodeAt(checkpoint, NodeKind::kSetOperation);
-            const bool is_union = At(TokenKind::kKwUnion);
             Bump();
-            if (is_union)
-            {
-                Eat(TokenKind::kKwAll);
-            }
+            Eat(TokenKind::kKwAll);
             ParseCompound(power * 2 + 1);
             FinishNode();
         }

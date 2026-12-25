@@ -1,0 +1,171 @@
+# Aggregates, GROUP BY and HAVING.
+
+statement ok
+CREATE TABLE sales (region TEXT, item TEXT, qty INTEGER, price DECIMAL(6, 2))
+
+statement ok
+INSERT INTO sales VALUES ('north', 'pen', 10, 1.50), ('north', 'ink', 2, 4.00), ('south', 'pen', 5, 1.50), ('south', 'pen', NULL, 1.75), ('east', NULL, 1, NULL)
+
+# Without GROUP BY, one row for the whole table.
+query IIIDDT
+SELECT count(*), count(item), sum(qty), sum(price), avg(price), max(item) FROM sales
+----
+5	4	18	8.75	2.187500	pen
+
+query IRI
+SELECT count(qty), avg(qty), min(qty) FROM sales
+----
+4	4.5	1
+
+# Even for no rows: count is 0, the others NULL.
+query IIDT
+SELECT count(*), sum(qty), avg(price), min(item) FROM sales WHERE qty > 100
+----
+0	NULL	NULL	NULL
+
+query TII rowsort
+SELECT region, count(*), sum(qty) FROM sales GROUP BY region
+----
+east	1	1
+north	2	12
+south	2	5
+
+# GROUP BY with no rows gives no rows.
+query TI rowsort
+SELECT region, count(*) FROM sales WHERE qty > 100 GROUP BY region
+----
+
+# NULLs form one group.
+query TI rowsort
+SELECT item, count(*) FROM sales GROUP BY item
+----
+NULL	1
+ink	1
+pen	3
+
+query TTI rowsort
+SELECT region, item, count(*) FROM sales GROUP BY region, item
+----
+east	NULL	1
+north	ink	1
+north	pen	1
+south	pen	2
+
+# DISTINCT inside an aggregate.
+query IID
+SELECT count(DISTINCT item), count(DISTINCT region), sum(DISTINCT price) FROM sales
+----
+2	3	7.25
+
+# Grouped expressions, positions and select-list aliases.
+query II rowsort
+SELECT qty % 2, count(*) FROM sales WHERE qty IS NOT NULL GROUP BY qty % 2
+----
+0	2
+1	2
+
+query TI rowsort
+SELECT upper(region) AS r, count(*) FROM sales GROUP BY 1
+----
+EAST	1
+NORTH	2
+SOUTH	2
+
+query TI rowsort
+SELECT upper(region) AS r, count(*) FROM sales GROUP BY r
+----
+EAST	1
+NORTH	2
+SOUTH	2
+
+# Expressions over aggregates and group columns.
+query TD rowsort
+SELECT region, sum(qty * price) FROM sales GROUP BY region
+----
+east	NULL
+north	23.00
+south	7.50
+
+query TI rowsort
+SELECT region || '!', count(*) * 10 FROM sales GROUP BY region
+----
+east!	10
+north!	20
+south!	20
+
+# HAVING filters groups.
+query TI rowsort
+SELECT region, sum(qty) FROM sales GROUP BY region HAVING sum(qty) > 3
+----
+north	12
+south	5
+
+query TI rowsort
+SELECT region, count(*) FROM sales GROUP BY region HAVING max(item) = 'pen'
+----
+north	2
+south	2
+
+# HAVING without GROUP BY makes the whole table one group.
+query I
+SELECT count(*) FROM sales HAVING count(*) > 3
+----
+5
+
+query I
+SELECT count(*) FROM sales HAVING count(*) > 10
+----
+
+# ORDER BY an aggregate.
+query TI
+SELECT region, count(*) FROM sales GROUP BY region ORDER BY count(*) DESC, region
+----
+north	2
+south	2
+east	1
+
+query T
+SELECT region FROM sales GROUP BY region ORDER BY sum(qty)
+----
+east
+south
+north
+
+statement error qty must appear in GROUP BY or in an aggregate
+SELECT region, qty FROM sales GROUP BY region
+
+statement error sales.qty must appear in GROUP BY or in an aggregate
+SELECT count(*), sales.qty FROM sales
+
+statement error an aggregate can't contain another aggregate
+SELECT sum(count(*)) FROM sales
+
+statement error aggregates such as `sum` aren't allowed in GROUP BY
+SELECT count(*) FROM sales GROUP BY sum(qty)
+
+statement error `sum` needs numbers, not TEXT
+SELECT sum(item) FROM sales
+
+statement error `count` takes 1 argument, not 2
+SELECT count(qty, price) FROM sales
+
+statement error GROUP BY 3 is out of range: the select list has 1 columns
+SELECT region FROM sales GROUP BY 3
+
+statement error GROUP BY 1 refers to an aggregate
+SELECT count(*) FROM sales GROUP BY 1
+
+# Sums are checked for overflow.
+statement ok
+CREATE TABLE big (v BIGINT)
+
+statement ok
+INSERT INTO big VALUES (9223372036854775807), (1)
+
+statement error sum(v) is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+SELECT sum(v) FROM big
+
+query R
+SELECT avg(v) FROM big
+----
+4.611686018427388e+18

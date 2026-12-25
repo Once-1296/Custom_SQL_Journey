@@ -98,12 +98,36 @@ TEST(ShellTest, AStatementAfterAnErrorStillRuns)
 
 TEST(ShellTest, StatementsThatArriveLaterSaySo)
 {
-    const Session session = RunSession("SELECT 1;\nINSERT INTO t VALUES (1);\nBEGIN;\n");
+    const Session session = RunSession("CREATE INDEX i ON t (a);\nBEGIN;\n");
     EXPECT_EQ(session.exit_code, 1);
-    EXPECT_EQ(session.err, "error: queries arrive in Part 4 of the roadmap\n"
-                           "error: INSERT, UPDATE, DELETE and TRUNCATE arrive in Part 4 of the "
-                           "roadmap\n"
+    EXPECT_EQ(session.err, "error: indexes arrive in Part 8 of the roadmap\n"
                            "error: transactions arrive in Part 9 of the roadmap\n");
+}
+
+TEST(ShellTest, QueriesPrintTheirRowsWithNullShownAsNull)
+{
+    const Session session = RunSession("CREATE TABLE t (a INT, b TEXT);\n"
+                                       "INSERT INTO t VALUES (1, 'one'), (2, NULL);\n"
+                                       "SELECT a, b, a * 10 AS ten FROM t ORDER BY a;\n");
+    EXPECT_EQ(session.exit_code, 0) << session.err;
+    EXPECT_EQ(session.out, "CREATE TABLE\n"
+                           "INSERT 2\n"
+                           " a | b    | ten\n"
+                           "---+------+-----\n"
+                           " 1 | one  | 10\n"
+                           " 2 | NULL | 20\n"
+                           "(2 rows)\n");
+}
+
+TEST(ShellTest, ErrorsInAStatementPointAtTheirSource)
+{
+    const Session session = RunSession("SELECT 1 +\n  'a';\n");
+    EXPECT_EQ(session.exit_code, 1);
+    EXPECT_EQ(session.err, "error: `+` can't combine BIGINT and TEXT; it needs numbers\n"
+                           " --> <stdin>:1:8\n"
+                           "  |\n"
+                           "1 | SELECT 1 +\n"
+                           "  |        ^^^\n");
 }
 
 TEST(ShellTest, LayoutsCanBeShownAndChanged)

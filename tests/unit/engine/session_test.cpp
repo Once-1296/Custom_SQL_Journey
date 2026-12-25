@@ -12,6 +12,22 @@ namespace mapsql
 namespace
 {
 
+// Rows as the shell shows their values.
+std::vector<std::vector<std::string>> Texts(const std::vector<std::vector<Value>> &rows)
+{
+    std::vector<std::vector<std::string>> texts;
+    for (const std::vector<Value> &row : rows)
+    {
+        std::vector<std::string> cells;
+        for (const Value &value : row)
+        {
+            cells.push_back(value.ToString());
+        }
+        texts.push_back(std::move(cells));
+    }
+    return texts;
+}
+
 class SessionTest : public testing::Test
 {
 protected:
@@ -56,10 +72,11 @@ TEST_F(SessionTest, ShowListsTablesColumnsAndLayouts)
     MustRun("CREATE TABLE b (x INT) USING PAX; CREATE TABLE a (y TEXT NOT NULL DEFAULT 'z')");
     const StatementResult tables = MustRun("SHOW TABLES");
     EXPECT_EQ(tables.columns, (std::vector<std::string>{"name", "layout", "rows"}));
-    EXPECT_EQ(tables.rows,
+    EXPECT_EQ(Texts(tables.rows),
               (std::vector<std::vector<std::string>>{{"a", "row", "0"}, {"b", "pax", "0"}}));
     const StatementResult columns = MustRun("SHOW COLUMNS FROM a");
-    EXPECT_EQ(columns.rows, (std::vector<std::vector<std::string>>{{"y", "TEXT", "no", "'z'"}}));
+    EXPECT_EQ(Texts(columns.rows),
+              (std::vector<std::vector<std::string>>{{"y", "TEXT", "no", "'z'"}}));
     EXPECT_EQ(MustRun("SHOW LAYOUT b").text,
               "{\n  \"layout\": \"pax\",\n  \"row_group_size\": 2048\n}");
 }
@@ -125,7 +142,8 @@ TEST_F(SessionTest, AlterTableKeepsTheRows)
     }
     MustRun("ALTER TABLE t SET LAYOUT USING COLUMN");
     EXPECT_EQ(table->RowCount(), 50u);
-    EXPECT_EQ(MustRun("SHOW TABLES").rows[0], (std::vector<std::string>{"t", "column", "50"}));
+    EXPECT_EQ(Texts(MustRun("SHOW TABLES").rows)[0],
+              (std::vector<std::string>{"t", "column", "50"}));
 }
 
 TEST_F(SessionTest, IfNotExistsAndIfExists)
@@ -171,8 +189,9 @@ TEST_F(SessionTest, SyntaxErrorsComeWithTheirPosition)
 
 TEST_F(SessionTest, TheRunStopsAtTheFirstError)
 {
-    EXPECT_EQ(RunStatus("CREATE TABLE a (x INT); SELECT 1; CREATE TABLE b (x INT)").Message(),
-              "queries arrive in Part 4 of the roadmap");
+    EXPECT_EQ(
+        RunStatus("CREATE TABLE a (x INT); SELECT y FROM a; CREATE TABLE b (x INT)").Message(),
+        "there is no column y");
     EXPECT_NE(database_->FindTable("a"), nullptr);
     EXPECT_EQ(database_->FindTable("b"), nullptr);
 }

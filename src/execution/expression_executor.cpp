@@ -323,26 +323,13 @@ Status DecimalArithmetic(BinaryOp op, const Vector &left, const Vector &right, s
         {
             return DivisionByZero();
         }
-        // The result's unscaled number is |a| × 10^digits / |b|. Long division produces the
-        // whole part and then one digit at a time, plus one more to round with. The remainder
-        // stays below |b| < 10^18, so remainder × 10 fits in 64 bits.
-        const int digits = type.Scale() - ScaleOf(left.Type()) + ScaleOf(right.Type());
-        const std::uint64_t divisor = Magnitude(b);
-        std::uint64_t quotient = Magnitude(a) / divisor;
-        std::uint64_t remainder = Magnitude(a) % divisor;
-        for (int i = 0; i < digits && fits; ++i)
+        std::int64_t quotient = 0;
+        if (!DivideDecimal(a, ScaleOf(left.Type()), b, ScaleOf(right.Type()), type, quotient))
         {
-            fits = quotient < limit; // it only grows from here
-            quotient = quotient * 10 + remainder * 10 / divisor;
-            remainder = remainder * 10 % divisor;
+            return OutOfRangeError(Operation(left, row, op, right), type);
         }
-        if (fits && remainder * 10 / divisor >= 5)
-        {
-            ++quotient;
-        }
-        fits = fits && quotient < limit;
-        magnitude = quotient;
-        break;
+        out.SetInteger(row, quotient);
+        return Status::Ok();
     }
     default:
         return Status(ErrorCode::kInternal, "not a DECIMAL operator");

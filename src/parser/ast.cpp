@@ -477,6 +477,188 @@ std::optional<bool> OrderItem::NullsFirst() const noexcept
     return std::nullopt;
 }
 
+bool IsFromItem(NodeKind kind) noexcept
+{
+    switch (kind)
+    {
+    case NodeKind::kTableRef:
+    case NodeKind::kSubqueryRef:
+    case NodeKind::kJoin:
+    case NodeKind::kParenJoin:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::optional<NameChain> TableRef::Table() const
+{
+    return ViewOfKind<NameChain>(syntax_, NodeKind::kNameChain);
+}
+
+std::optional<Name> TableRef::Alias() const
+{
+    const SyntaxNode *alias = syntax_->ChildOfKind(NodeKind::kAlias);
+    return alias != nullptr ? ViewOfKind<Name>(alias, NodeKind::kName) : std::nullopt;
+}
+
+std::optional<ast::Query> SubqueryRef::Query() const
+{
+    return ViewOfKind<ast::Query>(syntax_, NodeKind::kQuery);
+}
+
+std::optional<Name> SubqueryRef::Alias() const
+{
+    const SyntaxNode *alias = syntax_->ChildOfKind(NodeKind::kAlias);
+    return alias != nullptr ? ViewOfKind<Name>(alias, NodeKind::kName) : std::nullopt;
+}
+
+const SyntaxNode *ParenJoin::Inner() const noexcept
+{
+    for (const SyntaxElement &child : syntax_->Children())
+    {
+        if (child.node != nullptr && IsFromItem(child.node->Kind()))
+        {
+            return child.node;
+        }
+    }
+    return nullptr;
+}
+
+Join::Type Join::GetType() const noexcept
+{
+    if (HasToken(syntax_, TokenKind::kKwCross))
+    {
+        return Type::kCross;
+    }
+    if (HasToken(syntax_, TokenKind::kKwLeft))
+    {
+        return Type::kLeft;
+    }
+    if (HasToken(syntax_, TokenKind::kKwRight))
+    {
+        return Type::kRight;
+    }
+    if (HasToken(syntax_, TokenKind::kKwFull))
+    {
+        return Type::kFull;
+    }
+    return Type::kInner;
+}
+
+const SyntaxNode *Join::Left() const noexcept
+{
+    const SyntaxNode *left = syntax_->NthChildNode(0);
+    return left != nullptr && IsFromItem(left->Kind()) ? left : nullptr;
+}
+
+const SyntaxNode *Join::Right() const noexcept
+{
+    const SyntaxNode *right = syntax_->NthChildNode(1);
+    return right != nullptr && IsFromItem(right->Kind()) ? right : nullptr;
+}
+
+std::optional<Expr> Join::On() const
+{
+    return ClauseExpr(syntax_, NodeKind::kOnClause);
+}
+
+bool Join::HasUsing() const noexcept
+{
+    return syntax_->ChildOfKind(NodeKind::kUsingClause) != nullptr;
+}
+
+std::vector<Name> Join::Using() const
+{
+    const SyntaxNode *clause = syntax_->ChildOfKind(NodeKind::kUsingClause);
+    const SyntaxNode *list =
+        clause != nullptr ? clause->ChildOfKind(NodeKind::kColumnList) : nullptr;
+    return list != nullptr ? ViewsOfKind<Name>(list, NodeKind::kName) : std::vector<Name>{};
+}
+
+std::vector<Expr> Row::Values() const
+{
+    return ExprChildren(syntax_);
+}
+
+std::vector<Row> ValuesCore::Rows() const
+{
+    return ViewsOfKind<Row>(syntax_, NodeKind::kRow);
+}
+
+std::optional<ast::Query> ParenQuery::Inner() const
+{
+    return ViewOfKind<ast::Query>(syntax_, NodeKind::kQuery);
+}
+
+SetOperation::Op SetOperation::GetOp() const noexcept
+{
+    if (HasToken(syntax_, TokenKind::kKwIntersect))
+    {
+        return Op::kIntersect;
+    }
+    if (HasToken(syntax_, TokenKind::kKwExcept))
+    {
+        return Op::kExcept;
+    }
+    return Op::kUnion;
+}
+
+bool SetOperation::IsAll() const noexcept
+{
+    return HasToken(syntax_, TokenKind::kKwAll);
+}
+
+const SyntaxNode *SetOperation::Left() const noexcept
+{
+    return syntax_->NthChildNode(0);
+}
+
+const SyntaxNode *SetOperation::Right() const noexcept
+{
+    return syntax_->NthChildNode(1);
+}
+
+std::optional<ast::Name> Cte::Name() const
+{
+    return ViewOfKind<ast::Name>(syntax_, NodeKind::kName);
+}
+
+std::vector<ast::Name> Cte::Columns() const
+{
+    const SyntaxNode *list = syntax_->ChildOfKind(NodeKind::kColumnList);
+    return list != nullptr ? ViewsOfKind<ast::Name>(list, NodeKind::kName)
+                           : std::vector<ast::Name>{};
+}
+
+std::optional<ast::Query> Cte::Query() const
+{
+    return ViewOfKind<ast::Query>(syntax_, NodeKind::kQuery);
+}
+
+bool WithClause::IsRecursive() const noexcept
+{
+    for (const SyntaxElement &child : syntax_->Children())
+    {
+        if (child.token != nullptr && child.token->Kind() == TokenKind::kName &&
+            FoldName(child.token->Text()) == "recursive")
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<Cte> WithClause::Ctes() const
+{
+    return ViewsOfKind<Cte>(syntax_, NodeKind::kCte);
+}
+
+std::optional<WithClause> Query::With() const
+{
+    return ViewOfKind<WithClause>(syntax_, NodeKind::kWithClause);
+}
+
 const SyntaxNode *Query::Body() const noexcept
 {
     for (const SyntaxElement &child : syntax_->Children())
@@ -761,6 +943,81 @@ std::optional<ast::Query> InsertStmt::Query() const
 bool InsertStmt::IsDefaultValues() const noexcept
 {
     return syntax_->ChildOfKind(NodeKind::kDefaultValues) != nullptr;
+}
+
+namespace
+{
+
+std::vector<SelectItem> ReturningItems(const SyntaxNode *statement)
+{
+    const SyntaxNode *clause = statement->ChildOfKind(NodeKind::kReturningClause);
+    return clause != nullptr ? ViewsOfKind<SelectItem>(clause, NodeKind::kSelectItem)
+                             : std::vector<SelectItem>{};
+}
+
+std::optional<Name> AliasName(const SyntaxNode *node)
+{
+    const SyntaxNode *alias = node->ChildOfKind(NodeKind::kAlias);
+    return alias != nullptr ? ViewOfKind<Name>(alias, NodeKind::kName) : std::nullopt;
+}
+
+} // namespace
+
+bool InsertStmt::HasReturning() const noexcept
+{
+    return syntax_->ChildOfKind(NodeKind::kReturningClause) != nullptr;
+}
+
+std::vector<SelectItem> InsertStmt::Returning() const
+{
+    return ReturningItems(syntax_);
+}
+
+std::optional<Name> UpdateStmt::Alias() const
+{
+    return AliasName(syntax_);
+}
+
+bool UpdateStmt::HasReturning() const noexcept
+{
+    return syntax_->ChildOfKind(NodeKind::kReturningClause) != nullptr;
+}
+
+std::vector<SelectItem> UpdateStmt::Returning() const
+{
+    return ReturningItems(syntax_);
+}
+
+std::optional<Name> DeleteStmt::Alias() const
+{
+    return AliasName(syntax_);
+}
+
+bool DeleteStmt::HasReturning() const noexcept
+{
+    return syntax_->ChildOfKind(NodeKind::kReturningClause) != nullptr;
+}
+
+std::vector<SelectItem> DeleteStmt::Returning() const
+{
+    return ReturningItems(syntax_);
+}
+
+std::optional<NameChain> TruncateStmt::Table() const
+{
+    return ViewOfKind<NameChain>(syntax_, NodeKind::kNameChain);
+}
+
+const SyntaxNode *ExplainStmt::Statement() const noexcept
+{
+    for (const SyntaxNode *child : syntax_->ChildNodes())
+    {
+        if (IsStatement(child->Kind()))
+        {
+            return child;
+        }
+    }
+    return nullptr;
 }
 
 std::optional<Name> Assignment::Column() const

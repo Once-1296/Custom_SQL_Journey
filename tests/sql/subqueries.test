@@ -1,0 +1,118 @@
+# Subqueries: scalar, EXISTS and IN, correlated or not, and derived tables in FROM.
+
+statement ok
+CREATE TABLE dept (id INTEGER, name TEXT)
+
+statement ok
+CREATE TABLE emp (id INTEGER, dept INTEGER, salary INTEGER)
+
+statement ok
+INSERT INTO dept VALUES (1, 'eng'), (2, 'ops'), (3, 'empty')
+
+statement ok
+INSERT INTO emp VALUES (10, 1, 100), (11, 1, 150), (12, 2, 90), (13, NULL, 80)
+
+# A scalar subquery is a value; with no rows it is NULL.
+query I
+SELECT (SELECT max(salary) FROM emp)
+----
+150
+
+query I
+SELECT (SELECT salary FROM emp WHERE id = 99)
+----
+NULL
+
+statement error a subquery used as a value returned more than one row
+SELECT (SELECT salary FROM emp)
+
+statement error a subquery used as a value must return one column, not 2
+SELECT (SELECT id, salary FROM emp WHERE id = 10)
+
+# Correlated: the subquery sees the enclosing row.
+query TI rowsort
+SELECT name, (SELECT count(*) FROM emp WHERE emp.dept = dept.id) FROM dept
+----
+empty	0
+eng	2
+ops	1
+
+query I rowsort
+SELECT id FROM emp e WHERE salary > (SELECT avg(salary) FROM emp WHERE dept = e.dept)
+----
+11
+
+# EXISTS and NOT EXISTS.
+query T rowsort
+SELECT name FROM dept d WHERE EXISTS (SELECT 1 FROM emp WHERE emp.dept = d.id)
+----
+eng
+ops
+
+query T rowsort
+SELECT name FROM dept d WHERE NOT EXISTS (SELECT 1 FROM emp WHERE emp.dept = d.id)
+----
+empty
+
+# IN with a subquery, and NOT IN with its NULL trap: a NULL in the subquery makes NOT IN NULL.
+query T rowsort
+SELECT name FROM dept WHERE id IN (SELECT dept FROM emp)
+----
+eng
+ops
+
+query T rowsort
+SELECT name FROM dept WHERE id NOT IN (SELECT dept FROM emp)
+----
+
+query T rowsort
+SELECT name FROM dept WHERE id NOT IN (SELECT dept FROM emp WHERE dept IS NOT NULL)
+----
+empty
+
+query B
+SELECT NULL IN (SELECT id FROM dept WHERE id > 10)
+----
+FALSE
+
+# IN compares numbers of different types by value.
+query I rowsort
+SELECT id FROM dept WHERE id IN (SELECT salary / 50.0 FROM emp)
+----
+2
+3
+
+statement error the subquery of IN must return one column, not 2
+SELECT 1 IN (SELECT id, name FROM dept)
+
+statement error can't compare INTEGER with TEXT
+SELECT id IN (SELECT name FROM dept) FROM dept
+
+# A correlated subquery in the select list of a grouped query sees the group columns.
+query II rowsort
+SELECT dept, (SELECT count(*) FROM emp e2 WHERE e2.dept = emp.dept) FROM emp WHERE dept IS NOT NULL GROUP BY dept
+----
+1	2
+2	1
+
+# Subqueries nest, and an inner one may refer to any enclosing query.
+query T rowsort
+SELECT name FROM dept d WHERE EXISTS (SELECT 1 FROM emp e WHERE e.dept = d.id AND e.salary > (SELECT min(salary) FROM emp WHERE dept = d.id))
+----
+eng
+
+# Derived tables in FROM need an alias, and can't see the other FROM items.
+query II rowsort
+SELECT s.dept, s.total FROM (SELECT dept, sum(salary) AS total FROM emp GROUP BY dept) AS s WHERE s.total > 85
+----
+1	250
+2	90
+
+query TI rowsort
+SELECT d.name, t.n FROM dept d JOIN (SELECT dept, count(*) AS n FROM emp GROUP BY dept) t ON t.dept = d.id
+----
+eng	2
+ops	1
+
+statement error there is no table d in this query
+SELECT * FROM dept d, (SELECT * FROM emp WHERE emp.dept = d.id) e

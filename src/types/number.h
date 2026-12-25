@@ -64,6 +64,12 @@ Result<std::int64_t> DecimalToDecimal(std::int64_t unscaled, int scale, LogicalT
 // though the nearest double is slightly below 1.005.
 Result<std::int64_t> FloatToDecimal(double value, LogicalType target);
 double DecimalToFloat(std::int64_t unscaled, int scale) noexcept;
+
+// a / b for unscaled DECIMALs of the given scales (b not 0), rounded half away from zero to the
+// scale of `result`. Returns false if the quotient doesn't fit `result`'s precision. The
+// remainder stays below |b| < 10^18, so long division needs only 64 bits.
+bool DivideDecimal(std::int64_t a, int a_scale, std::int64_t b, int b_scale,
+                   const LogicalType &result, std::int64_t &quotient) noexcept;
 // Rounds to REAL's precision. kDataError beyond REAL's range.
 Result<double> FloatToReal(double value);
 

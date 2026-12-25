@@ -181,7 +181,7 @@ TEST_P(LexerGoldenTest, Tokens)
     const Result<LexedSource> lexed = Lex(golden.input);
     ASSERT_TRUE(lexed.IsOk()) << lexed.GetStatus();
     EXPECT_TRUE(test::KeepsLexerPromises(golden.input, *lexed));
-    EXPECT_EQ(Render(golden.input, *lexed, golden.HasOption("whitespace")), golden.expected);
+    test::ExpectGolden(golden, Render(golden.input, *lexed, golden.HasOption("whitespace")));
 }
 
 INSTANTIATE_TEST_SUITE_P(Files, LexerGoldenTest,

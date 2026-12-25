@@ -156,6 +156,7 @@ public:
     void SetBinding(ColumnBinding binding) noexcept { binding_ = binding; }
     const std::string &Name() const noexcept { return name_; }
     std::uint32_t Depth() const noexcept { return depth_; }
+    void SetDepth(std::uint32_t depth) noexcept { depth_ = depth; }
     bool SameAs(const BoundColumnRef &other) const
     {
         return binding_ == other.binding_ && depth_ == other.depth_;

@@ -3,7 +3,11 @@
 #include "catalog/database.h"
 #include "common/status.h"
 #include "parser/syntax_tree.h"
+#include "types/type.h"
+#include "types/value.h"
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,25 +15,33 @@
 namespace mapsql
 {
 
-// What a statement produced: rows (for SHOW TABLES, say) or a piece of text (a confirmation such
-// as "CREATE TABLE", or SHOW LAYOUT's JSON).
+// What a statement produced: rows (for a query, SHOW TABLES or RETURNING), a count of changed rows
+// (for INSERT, UPDATE and DELETE), and a piece of text (a confirmation such as "CREATE TABLE",
+// "INSERT 3", or SHOW LAYOUT's JSON).
 struct StatementResult
 {
     std::vector<std::string> columns; // headings; empty when there are no rows
-    std::vector<std::vector<std::string>> rows;
+    std::vector<LogicalType> types;
+    std::vector<std::vector<Value>> rows;
+    std::optional<std::uint64_t> changed;
     std::string text;
 };
 
-// Runs statements against a database. Until the query engine (Part 4) it runs the statements
-// that define and inspect tables: CREATE TABLE (columns with NOT NULL and DEFAULT, and a layout),
-// DROP TABLE, ALTER TABLE ... SET LAYOUT, SHOW TABLES, SHOW COLUMNS and SHOW LAYOUT. Any other
-// statement fails with kNotSupported, naming the part of the roadmap that brings it.
+// Runs statements against a database: queries, INSERT, UPDATE, DELETE, TRUNCATE and EXPLAIN, and
+// the statements that define and inspect tables: CREATE TABLE (columns with NOT NULL and DEFAULT,
+// and a layout), DROP TABLE, ALTER TABLE ... SET LAYOUT, SHOW TABLES, SHOW COLUMNS and SHOW
+// LAYOUT. Any other statement fails with kNotSupported, naming the part of the roadmap that
+// brings it. Errors about a part of the statement carry its span (Status::Span).
 //
 // After each statement that changes the database, the session flushes it to its file.
 class Session
 {
 public:
     explicit Session(Database &database) : database_(database) {}
+
+    // The built-in layout (row, column or pax) of tables created without a layout clause; row
+    // unless changed. Tests run the same statements under every layout this way.
+    void SetDefaultLayout(std::string name) { default_layout_ = std::move(name); }
 
     // Runs one statement of a parsed script, which must have no syntax errors.
     Result<StatementResult> Execute(const SyntaxNode *statement);
@@ -40,6 +52,7 @@ public:
 
 private:
     Database &database_;
+    std::string default_layout_ = "row";
 };
 
 } // namespace mapsql

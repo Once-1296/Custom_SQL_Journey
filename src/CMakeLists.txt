@@ -1,4 +1,5 @@
 add_library(mapsql_core
+    binder/binder.cpp
     binder/bound_expr.cpp
     binder/expression_binder.cpp
     binder/type_rules.cpp
@@ -16,6 +17,7 @@ add_library(mapsql_core
     common/version.cpp
     engine/session.cpp
     execution/cast.cpp
+    execution/executor.cpp
     execution/expression_executor.cpp
     execution/functions.cpp
     execution/vector.cpp

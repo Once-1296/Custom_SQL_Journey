@@ -57,7 +57,7 @@ TEST_P(ParserGoldenTest, Tree)
         expression ? ParseExpression(golden.input) : ParseScript(golden.input);
     ASSERT_TRUE(tree.IsOk()) << tree.GetStatus();
     EXPECT_TRUE(test::KeepsTreePromises(*tree));
-    EXPECT_EQ(Render(*tree, expression), golden.expected);
+    test::ExpectGolden(golden, Render(*tree, expression));
 }
 
 INSTANTIATE_TEST_SUITE_P(Files, ParserGoldenTest,

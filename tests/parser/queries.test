@@ -420,3 +420,29 @@ script
           name-ref
             name a
     ;
+
+=== ALL may follow every set operation
+SELECT 1 INTERSECT ALL SELECT 2 EXCEPT ALL SELECT 3;
+---
+script
+  query-stmt
+    query
+      set-operation
+        set-operation
+          select-core
+            SELECT
+            select-item
+              literal 1
+          INTERSECT
+          ALL
+          select-core
+            SELECT
+            select-item
+              literal 2
+        EXCEPT
+        ALL
+        select-core
+          SELECT
+          select-item
+            literal 3
+    ;
