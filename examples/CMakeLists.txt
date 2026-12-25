@@ -61,3 +61,14 @@ if(MAPSQL_GO AND MAPSQL_GO_ENV)
     add_dependencies(mapsql_example_go mapsql_core)
     mapsql_add_example(go COMMAND ${go_shop} {uri})
 endif()
+
+if(MAPSQL_CARGO AND MAPSQL_RUST_ENV)
+    add_custom_target(mapsql_example_rust ALL
+        COMMAND ${CMAKE_COMMAND} -E env ${MAPSQL_RUST_ENV}
+                ${MAPSQL_CARGO} build --offline --features static
+                --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml
+        COMMENT "Building the Rust example"
+        VERBATIM)
+    add_dependencies(mapsql_example_rust mapsql_core)
+    mapsql_add_example(rust COMMAND ${MAPSQL_RUST_TARGET}/debug/shop {uri})
+endif()

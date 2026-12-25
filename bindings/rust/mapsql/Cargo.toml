@@ -1,0 +1,13 @@
+[package]
+name = "mapsql"
+version = "2.0.0-dev"
+edition = "2021"
+description = "MapSQL for Rust: a SQL database whose storage layout you choose"
+license = "MIT"
+
+[dependencies]
+mapsql-sys = { path = "../mapsql-sys", version = "2.0.0-dev" }
+
+[features]
+# Link the static library (see mapsql-sys).
+static = ["mapsql-sys/static"]

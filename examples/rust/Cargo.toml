@@ -1,0 +1,12 @@
+[package]
+name = "shop"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+mapsql = { path = "../../bindings/rust/mapsql" }
+
+[features]
+# Link MapSQL's static library (as the test suite does).
+static = ["mapsql/static"]

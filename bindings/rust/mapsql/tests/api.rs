@@ -1,0 +1,183 @@
+//! The Rust binding: its API, and how values cross between Rust and MapSQL.
+
+use mapsql::{params, Connection, Value};
+
+fn shop() -> Connection {
+    let db = Connection::open(":memory:").unwrap();
+    db.exec(
+        "CREATE TABLE items (id BIGINT PRIMARY KEY, name TEXT NOT NULL, price DECIMAL(8, 2));\
+         INSERT INTO items VALUES (1, 'lamp', 19.90), (2, 'desk', 120.00)",
+    )
+    .unwrap();
+    db
+}
+
+fn round_trip(sql_type: &str, value: Value) -> Value {
+    let db = Connection::open(":memory:").unwrap();
+    db.exec(&format!("CREATE TABLE t (v {sql_type})")).unwrap();
+    db.prepare("INSERT INTO t VALUES (?)")
+        .unwrap()
+        .execute(&[value])
+        .unwrap();
+    let row = db
+        .prepare("SELECT v FROM t")
+        .unwrap()
+        .query_row(params![])
+        .unwrap()
+        .unwrap();
+    row.get::<Value>(0).unwrap()
+}
+
+#[test]
+fn values_cross_unchanged() {
+    let cases = [
+        ("BOOLEAN", Value::Bool(true)),
+        ("BIGINT", Value::Int(9_007_199_254_740_993)),
+        ("DOUBLE", Value::Double(0.1)),
+        ("TEXT", Value::Text("Zoë 🐘 a\0b".into())),
+        ("BLOB", Value::Blob(vec![0, 255])),
+        ("DECIMAL(10, 2)", Value::Decimal("12.30".into())),
+        ("DATE", Value::Date("2026-12-24".into())),
+        ("TIME", Value::Time("07:05:00.5".into())),
+        ("TIMESTAMP", Value::Timestamp("2026-12-24 18:30:00".into())),
+        ("TEXT", Value::Null),
+    ];
+    for (sql_type, value) in cases {
+        assert_eq!(round_trip(sql_type, value.clone()), value, "{sql_type}");
+    }
+}
+
+#[test]
+fn rows_read_as_rust_types() {
+    let db = shop();
+    let mut statement = db
+        .prepare("SELECT id, name, price FROM items ORDER BY id")
+        .unwrap();
+    let rows: Vec<(i64, String, String)> = statement
+        .query(params![])
+        .unwrap()
+        .map(|row| {
+            let row = row.unwrap();
+            (
+                row.get(0).unwrap(),
+                row.get(1).unwrap(),
+                row.get_named("price").unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (1, "lamp".into(), "19.90".into()),
+            (2, "desk".into(), "120.00".into())
+        ]
+    );
+    assert_eq!(statement.column_names(), ["id", "name", "price"]);
+    assert_eq!(statement.column_type(2).as_deref(), Some("DECIMAL(8, 2)"));
+}
+
+#[test]
+fn nulls_read_as_options() {
+    let db = shop();
+    let row = db
+        .prepare("SELECT NULL, 1")
+        .unwrap()
+        .query_row(params![])
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.get::<Option<i64>>(0).unwrap(), None);
+    assert_eq!(row.get::<Option<i64>>(1).unwrap(), Some(1));
+    assert_eq!(row.get::<i64>(0).unwrap_err().code_name, "InvalidArgument");
+}
+
+#[test]
+fn parameters_in_order_or_by_name() {
+    let db = shop();
+    let mut find = db.prepare("SELECT name FROM items WHERE id = :id").unwrap();
+    find.bind_name(":id", 2).unwrap();
+    let row = find.query_row(params![]).unwrap().unwrap();
+    assert_eq!(row.get::<String>(0).unwrap(), "desk");
+    assert_eq!(
+        find.bind_name(":nope", 1).err().unwrap().message,
+        "the statement has no parameter :nope"
+    );
+    let mut two = db.prepare("SELECT ?, ?").unwrap();
+    assert_eq!(
+        two.query_row(params![1]).unwrap_err().message,
+        "the statement has 2 parameters, but 1 values were given"
+    );
+    let row = two
+        .query_row(params![Some(3), None::<i64>])
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.values(), [Value::Int(3), Value::Null]);
+}
+
+#[test]
+fn execute_reports_the_rows_changed() {
+    let db = shop();
+    assert_eq!(
+        db.prepare("UPDATE items SET price = price + 1")
+            .unwrap()
+            .execute(params![])
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        db.prepare("CREATE TABLE other (a BIGINT)")
+            .unwrap()
+            .execute(params![])
+            .unwrap(),
+        -1
+    );
+    assert_eq!(db.changes(), 2);
+    let mut insert = db.prepare("INSERT INTO other VALUES (?)").unwrap();
+    for n in 0..3 {
+        assert_eq!(insert.execute(params![n]).unwrap(), 1);
+    }
+}
+
+#[test]
+fn errors_carry_code_name_and_offset() {
+    let db = shop();
+    let error = db
+        .prepare("SELECT nope FROM items")
+        .unwrap()
+        .query(params![])
+        .err()
+        .unwrap();
+    assert_eq!(error.message, "there is no column nope");
+    assert_eq!(error.code_name, "NotFound");
+    assert_eq!(error.offset, 7);
+    assert_eq!(
+        db.exec("INSERT INTO items VALUES (1, 'again', 1)")
+            .unwrap_err()
+            .code_name,
+        "ConstraintViolation"
+    );
+    assert_eq!(
+        Connection::open("mapsql://nobody").err().unwrap().code_name,
+        "InvalidArgument"
+    );
+}
+
+#[test]
+fn data_survives_reopening() {
+    let path = std::env::temp_dir().join(format!("mapsql_rust_{}.db", std::process::id()));
+    let uri = format!("file:{}", path.display());
+    let _ = std::fs::remove_file(&path);
+    Connection::open(&uri)
+        .unwrap()
+        .exec("CREATE TABLE kept (a BIGINT); INSERT INTO kept VALUES (7)")
+        .unwrap();
+    let db = Connection::open(&uri).unwrap();
+    let row = db
+        .prepare("SELECT a FROM kept")
+        .unwrap()
+        .query_row(params![])
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.get::<i64>(0).unwrap(), 7);
+    drop(db);
+    let _ = std::fs::remove_file(&path);
+}

@@ -1,0 +1,12 @@
+[package]
+name = "mapsql-sys"
+version = "2.0.0-dev"
+edition = "2021"
+description = "Raw bindings to MapSQL's C API (mapsql.h)"
+license = "MIT"
+links = "mapsql"
+build = "build.rs"
+
+[features]
+# Link the static library (libmapsql_core) and the C++ standard library, instead of libmapsql.
+static = []
