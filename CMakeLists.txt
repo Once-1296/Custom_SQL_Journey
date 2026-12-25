@@ -4,7 +4,7 @@ project(MapSQL
     VERSION 2.0.0
     DESCRIPTION "A SQL database whose physical storage layout you map with JSON"
     HOMEPAGE_URL "https://github.com/Once-1296/Custom_SQL_Journey"
-    LANGUAGES CXX)
+    LANGUAGES C CXX)
 
 # Extract downloaded archives with the current time as timestamps (avoids stale rebuilds).
 if(POLICY CMP0135)
@@ -44,6 +44,7 @@ endif()
 if(MAPSQL_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+    add_subdirectory(examples)
 endif()
 
 if(MAPSQL_BUILD_FUZZERS)

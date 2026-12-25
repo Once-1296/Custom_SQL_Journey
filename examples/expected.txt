@@ -1,0 +1,10 @@
+inserted 3 customers
+inserted 3 orders
+Ada 2 25.00
+Grace 1 120.00
+Linus 0 NULL
+order 2 5.01 2026-12-03 false
+order 3 120.00 2026-12-02 true
+marked 1 orders paid
+error ConstraintViolation: the FOREIGN KEY orders_customer_fkey of orders needs a row of customers for (customer) = (99)
+big 9007199254740993
