@@ -1,0 +1,11 @@
+{
+  "name": "mapsql",
+  "version": "2.0.0-dev",
+  "description": "MapSQL for Node, Bun and Deno: a SQL database whose storage layout you choose",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "mapsql.node"],
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "private": true
+}

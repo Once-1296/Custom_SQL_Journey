@@ -98,7 +98,8 @@ extern "C"
     /* Opens a connection. *db is set even when opening fails, so the error can be read; close it
      * either way. `password` is for mapsql:// URIs and ignored otherwise (may be NULL). */
     MAPSQL_API int mapsql_open(const char *uri, const char *password, mapsql_db **db);
-    /* Closes the connection and frees it (NULL is fine). Finalize its statements first. */
+    /* Closes the connection and frees it (NULL is fine). Afterwards its statements may only be
+     * finalized. */
     MAPSQL_API int mapsql_close(mapsql_db *db);
 
     /* Runs a script: every statement in `sql`, in order, stopping at the first error. Rows are
@@ -107,7 +108,7 @@ extern "C"
 
     /* Prepares one statement (a trailing ';' is fine). */
     MAPSQL_API int mapsql_prepare(mapsql_db *db, const char *sql, mapsql_stmt **stmt);
-    /* Frees a statement (NULL is fine). */
+    /* Frees a statement (NULL is fine), even after its connection has closed. */
     MAPSQL_API int mapsql_finalize(mapsql_stmt *stmt);
 
     /* Parameters are numbered from 1 (see docs/reference/c-api.md); ones not bound are NULL.

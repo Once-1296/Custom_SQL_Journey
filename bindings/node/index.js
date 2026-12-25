@@ -1,0 +1,216 @@
+'use strict';
+// MapSQL for JavaScript: Node, Bun and Deno, through the Node-API addon in src/addon.c.
+//
+//   const { Database, decimal } = require('mapsql');
+//   const db = Database.open('file:shop.db');
+//   db.exec('CREATE TABLE items (id BIGINT PRIMARY KEY, price DECIMAL(8, 2))');
+//   db.prepare('INSERT INTO items VALUES (?, ?)').run(1, decimal('19.90'));
+//   for (const item of db.prepare('SELECT id, price FROM items').iterate()) console.log(item);
+//
+// The calls are synchronous, like the C API's. See docs/reference/javascript-api.md.
+
+const native = require(process.env.MAPSQL_NODE_ADDON || './mapsql.node');
+
+// The C API's type numbers (mapsql.h).
+const TYPES = {
+  BOOLEAN: 1, SMALLINT: 2, INTEGER: 3, BIGINT: 4, REAL: 5, DOUBLE: 6, DECIMAL: 7, TEXT: 8,
+  BLOB: 10, DATE: 11, TIME: 12, TIMESTAMP: 13,
+};
+
+/** Every error MapSQL reports: `code` is its name ('ConstraintViolation'), `errno` the C API's
+ * number, `offset` the byte offset in the statement it is about (-1 for none). */
+class MapsqlError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'MapsqlError';
+  }
+}
+native.setErrorClass(MapsqlError);
+
+function misuse(message) {
+  const error = new MapsqlError(message);
+  error.code = 'InvalidArgument';
+  error.errno = 11;
+  error.offset = -1;
+  return error;
+}
+
+/** A value of a MapSQL type written as text, for types JavaScript lacks: see decimal() etc. */
+class Typed {
+  constructor(type, text) {
+    if (!(type in TYPES)) throw misuse(`there is no type ${type}`);
+    this.type = type;
+    this.text = String(text);
+  }
+}
+
+/** An exact DECIMAL, from its text: decimal('19.99'). */
+const decimal = (text) => new Typed('DECIMAL', text);
+/** A DATE, from 'YYYY-MM-DD'. */
+const date = (text) => new Typed('DATE', text);
+/** A TIME, from 'HH:MM:SS[.ffffff]'. */
+const time = (text) => new Typed('TIME', text);
+/** A TIMESTAMP, from 'YYYY-MM-DD HH:MM:SS[.ffffff]'. */
+const timestamp = (text) => new Typed('TIMESTAMP', text);
+
+function bindOne(handle, index, value) {
+  if (value instanceof Typed) {
+    native.bindTyped(handle, index, TYPES[value.type], value.text);
+  } else if (value instanceof Date) {
+    // A Date is an instant: it binds as a TIMESTAMP in UTC.
+    native.bindTyped(handle, index, TYPES.TIMESTAMP, value.toISOString().replace('T', ' ').replace('Z', ''));
+  } else {
+    native.bind(handle, index, value);
+  }
+}
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+class Statement {
+  constructor(database, handle, sql, options) {
+    this.database = database;
+    this.sql = sql;
+    this._handle = handle;
+    this._bigint = Boolean(options.bigint);
+    this._arrays = Boolean(options.arrays);
+    this._names = native.parameterNames(handle);
+  }
+
+  /** Reads BIGINTs as BigInt (true) or as numbers that must be safe (false). */
+  bigint(on = true) {
+    this._bigint = Boolean(on);
+    return this;
+  }
+
+  /** Rows as arrays (true) instead of objects keyed by column name. */
+  arrays(on = true) {
+    this._arrays = Boolean(on);
+    return this;
+  }
+
+  /** The parameters' names (':name'), or null for positional ones, by number from 1. */
+  get parameters() {
+    return this._names.slice();
+  }
+
+  // Binds positional values, or one plain object for :name parameters (keys without the colon).
+  _bind(values) {
+    const handle = this._handle;
+    native.reset(handle);
+    native.clearBindings(handle);
+    if (values.length === 1 && isPlainObject(values[0])) {
+      const named = values[0];
+      this._names.forEach((name, i) => {
+        if (name === null) throw misuse(`parameter ${i + 1} is positional: pass values in order`);
+        const key = name.slice(1);
+        if (!(key in named)) throw misuse(`no value for the parameter ${name}`);
+        bindOne(handle, i + 1, named[key]);
+      });
+      return;
+    }
+    if (values.length !== this._names.length) {
+      throw misuse(`the statement has ${this._names.length} parameters, but ${values.length} values were given`);
+    }
+    values.forEach((value, i) => bindOne(handle, i + 1, value));
+  }
+
+  _row(values) {
+    if (values === null || this._arrays) return values;
+    const row = {};
+    this._columns.forEach(([name], i) => {
+      row[name] = values[i];
+    });
+    return row;
+  }
+
+  _start(values) {
+    this._bind(values);
+    const first = native.step(this._handle, this._bigint);
+    this._columns = native.columns(this._handle);
+    return first;
+  }
+
+  /** Runs it, returning { changes }: rows changed, or -1 for a statement that changes none. */
+  run(...values) {
+    this._start(values);
+    return { changes: native.statementChanges(this._handle) };
+  }
+
+  /** The first row, or undefined. */
+  get(...values) {
+    const first = this._start(values);
+    return first === null ? undefined : this._row(first);
+  }
+
+  /** Every row. */
+  all(...values) {
+    const rows = [];
+    for (const row of this.iterate(...values)) rows.push(row);
+    return rows;
+  }
+
+  /** The rows, one at a time. */
+  *iterate(...values) {
+    let next = this._start(values);
+    while (next !== null) {
+      yield this._row(next);
+      next = native.step(this._handle, this._bigint);
+    }
+  }
+
+  /** [{ name, type }] for the columns ('DECIMAL(10, 2)' and so on); after it has run. */
+  get columns() {
+    return (this._columns || native.columns(this._handle)).map(([name, type]) => ({ name, type }));
+  }
+
+  /** Frees it now rather than when it is collected. */
+  finalize() {
+    native.finalize(this._handle);
+  }
+}
+
+class Database {
+  /** Opens file:PATH, PATH, :memory: or mapsql://USER@HOST[:PORT] (with options.password).
+   * options.bigint makes every statement read BIGINTs as BigInt. */
+  static open(uri, options = {}) {
+    return new Database(native.open(String(uri), options.password ?? null), options);
+  }
+
+  constructor(handle, options) {
+    this._handle = handle;
+    this._bigint = Boolean(options.bigint);
+  }
+
+  /** Runs every statement of a script. */
+  exec(sql) {
+    native.exec(this._handle, String(sql));
+    return this;
+  }
+
+  /** Prepares one statement; options { bigint, arrays }. */
+  prepare(sql, options = {}) {
+    return new Statement(this, native.prepare(this._handle, String(sql)), sql, {
+      bigint: options.bigint ?? this._bigint,
+      arrays: options.arrays,
+    });
+  }
+
+  /** Rows changed by the last INSERT, UPDATE or DELETE. */
+  get changes() {
+    return native.changes(this._handle);
+  }
+
+  /** Closes it (twice is fine); its statements stop working. */
+  close() {
+    native.close(this._handle);
+  }
+}
+
+module.exports = {
+  Database, Statement, MapsqlError, Typed, decimal, date, time, timestamp,
+  version: native.version(),
+};

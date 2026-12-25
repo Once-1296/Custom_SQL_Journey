@@ -185,10 +185,8 @@ static int StatementIsOpen(Statement *self)
 
 static void StatementDealloc(Statement *self)
 {
-    if (self->connection->db != NULL)
-    {
-        mapsql_finalize(self->stmt);
-    }
+    /* Safe after the connection has closed: finalizing only frees the statement. */
+    mapsql_finalize(self->stmt);
     Py_DECREF(self->connection);
     Py_TYPE(self)->tp_free((PyObject *)self);
 }
@@ -224,10 +222,7 @@ static PyObject *ConnectionPrepare(Connection *self, PyObject *args)
 static PyObject *StatementClose(Statement *self, PyObject *unused)
 {
     (void)unused;
-    if (self->connection->db != NULL)
-    {
-        mapsql_finalize(self->stmt);
-    }
+    mapsql_finalize(self->stmt);
     self->stmt = NULL;
     Py_RETURN_NONE;
 }

@@ -44,3 +44,8 @@ if(TARGET mapsql_python AND MAPSQL_PYTHON_STAGE)
     mapsql_add_example(python ENVIRONMENT PYTHONPATH=${MAPSQL_PYTHON_STAGE}
                        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/python/shop.py {uri})
 endif()
+
+if(MAPSQL_NODE_STAGE)
+    mapsql_add_example(javascript ENVIRONMENT MAPSQL_NODE_PACKAGE=${MAPSQL_NODE_STAGE}
+                       COMMAND ${MAPSQL_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/javascript/shop.js {uri})
+endif()
