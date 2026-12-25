@@ -198,3 +198,4 @@ Made while building Part 4.
 | A LIKE escape must be followed by `%`, `_` or itself | Let it make any character ordinary (PostgreSQL) | An escape before an ordinary character is almost certainly a mistake in the pattern |
 | `AND`, `OR`, `CASE` and `IN` evaluate their parts only where needed, as described under "What gets evaluated" | Evaluate everything, leaving the order unspecified | Guarding a division with `CASE` or `AND` then works reliably |
 | `nullif(a, b)` has the type of `a` | The type `a` and `b` share (PostgreSQL promotes `a` in some cases) | It returns `a` or `NULL`, so it has `a`'s type |
+| `sum` and `avg` of `REAL` and `DOUBLE` use compensated (Kahan–Babuška–Neumaier) summation, so `sum` of 1e16, 1 and -1e16 is 1 | Plain addition, which gives 0 there | Accurate sums at almost no cost, and the answers SQLite gives |

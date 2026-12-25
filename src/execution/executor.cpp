@@ -593,6 +593,7 @@ private:
         std::vector<std::int64_t> counts; // values seen (rows, for count(*))
         std::vector<std::int64_t> sums;   // integer and DECIMAL sums
         std::vector<double> float_sums;   // REAL and DOUBLE sums, and averages of integers
+        std::vector<double> compensation; // what rounding has lost from float_sums so far
         Vector extreme;                   // min or max so far
         std::vector<std::unordered_set<std::string>> distinct;
     };
@@ -604,6 +605,7 @@ private:
             state.counts.push_back(0);
             state.sums.push_back(0);
             state.float_sums.push_back(0);
+            state.compensation.push_back(0);
             state.extreme.Resize(group_count_ + 1);
             if (state.aggregate->IsDistinct())
             {
@@ -658,6 +660,24 @@ private:
         return Status::Ok();
     }
 
+    // Kahan-Babuska-Neumaier summation: the rounding error of each addition is kept and added
+    // back at the end, so sums of many floats (or of terms that cancel) stay accurate. SQLite
+    // sums the same way.
+    static void AddFloat(State &state, std::size_t group, double value) noexcept
+    {
+        double &sum = state.float_sums[group];
+        const double total = sum + value;
+        state.compensation[group] +=
+            std::fabs(sum) >= std::fabs(value) ? (sum - total) + value : (value - total) + sum;
+        sum = total;
+    }
+
+    static double FloatSum(const State &state, std::size_t group) noexcept
+    {
+        const double sum = state.float_sums[group] + state.compensation[group];
+        return std::isfinite(sum) ? sum : state.float_sums[group];
+    }
+
     Status Update(State &state, const Vector *values, std::size_t row, std::size_t group)
     {
         const AggregateKind kind = state.aggregate->Aggregate();
@@ -689,11 +709,11 @@ private:
         case AggregateKind::kAvg:
             if (values->Physical() == PhysicalType::kFloat)
             {
-                state.float_sums[group] += values->GetFloat(row);
+                AddFloat(state, group, values->GetFloat(row));
             }
             else if (kind == AggregateKind::kAvg && values->Type().Id() != TypeId::kDecimal)
             {
-                state.float_sums[group] += static_cast<double>(values->GetInteger(row));
+                AddFloat(state, group, static_cast<double>(values->GetInteger(row)));
             }
             else if (!CheckedAdd(state.sums[group], values->GetInteger(row), state.sums[group]))
             {
@@ -747,11 +767,12 @@ private:
                     }
                     if (column.Physical() == PhysicalType::kFloat)
                     {
-                        if (!std::isfinite(state.float_sums[g]))
+                        const double sum = FloatSum(state, g);
+                        if (!std::isfinite(sum))
                         {
                             return OutOfRangeError(aggregate.ToString(), type);
                         }
-                        column.SetFloat(g, state.float_sums[g] == 0 ? 0.0 : state.float_sums[g]);
+                        column.SetFloat(g, sum == 0 ? 0.0 : sum);
                     }
                     else
                     {
@@ -781,7 +802,7 @@ private:
                     }
                     else
                     {
-                        const double average = state.float_sums[g] / static_cast<double>(count);
+                        const double average = FloatSum(state, g) / static_cast<double>(count);
                         if (!std::isfinite(average))
                         {
                             return OutOfRangeError(aggregate.ToString(), type);

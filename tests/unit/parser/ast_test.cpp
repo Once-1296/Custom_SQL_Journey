@@ -135,6 +135,21 @@ TEST(AstTest, PredicateViews)
     EXPECT_EQ(ast::Parenthesize(is.Other()->Syntax()), "d");
 }
 
+TEST(AstTest, AnInListIsntASubqueryEvenWhenTheOperandIsOne)
+{
+    Result<SyntaxTree> list = ParseExpression("(SELECT 1) IN (9)");
+    ASSERT_TRUE(list.IsOk());
+    const ast::InExpr in_list(list->Root()->NthChildNode(0));
+    EXPECT_FALSE(in_list.Subquery());
+    EXPECT_EQ(in_list.List().size(), 1u);
+
+    Result<SyntaxTree> subquery = ParseExpression("(SELECT 1) IN (SELECT 2)");
+    ASSERT_TRUE(subquery.IsOk());
+    const ast::InExpr in_subquery(subquery->Root()->NthChildNode(0));
+    ASSERT_TRUE(in_subquery.Subquery());
+    EXPECT_EQ(in_subquery.Subquery()->Text(), "SELECT 2");
+}
+
 TEST(AstTest, CallsCastsAndCase)
 {
     Result<SyntaxTree> tree = ParseExpression(

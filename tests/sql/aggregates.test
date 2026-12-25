@@ -169,3 +169,10 @@ query R
 SELECT avg(v) FROM big
 ----
 4.611686018427388e+18
+
+# Float sums are compensated (Kahan-Babuska-Neumaier, as SQLite sums): the 1 survives between two
+# huge numbers that cancel, where plain addition would lose it.
+query RR
+SELECT sum(column1), avg(column1) FROM (VALUES (1e16), (1e0), (-1e16)) AS v
+----
+1.0	0.3333333333333333

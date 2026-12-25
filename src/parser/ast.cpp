@@ -318,8 +318,21 @@ std::vector<Expr> InExpr::List() const
 
 std::optional<Query> InExpr::Subquery() const
 {
-    const SyntaxNode *subquery = syntax_->ChildOfKind(NodeKind::kSubqueryExpr);
-    return subquery != nullptr ? ViewOfKind<Query>(subquery, NodeKind::kQuery) : std::nullopt;
+    // The subquery after IN: the operand before it may be a subquery too, as in
+    // (SELECT 1) IN (2, 3).
+    bool after_in = false;
+    for (const SyntaxElement &child : syntax_->Children())
+    {
+        if (child.token != nullptr && child.token->Kind() == TokenKind::kKwIn)
+        {
+            after_in = true;
+        }
+        else if (after_in && child.node != nullptr && child.node->Kind() == NodeKind::kSubqueryExpr)
+        {
+            return ViewOfKind<Query>(child.node, NodeKind::kQuery);
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<Expr> LikeExpr::Operand() const

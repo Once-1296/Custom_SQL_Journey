@@ -25,6 +25,29 @@ endforeach()
 
 include(GoogleTest)
 
+# SQLite, the reference the differential tests compare MapSQL with. Only the test binary links it:
+# the core library stays free of dependencies. It is the official amalgamation, built as C with
+# its own defaults (no warnings: third-party code), optimized so long campaigns run fast.
+enable_language(C)
+FetchContent_Declare(sqlite
+    URL https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
+    URL_HASH SHA256=c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782
+)
+FetchContent_MakeAvailable(sqlite)
+add_library(mapsql_test_sqlite STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
+target_include_directories(mapsql_test_sqlite SYSTEM PUBLIC ${sqlite_SOURCE_DIR})
+target_compile_definitions(mapsql_test_sqlite PRIVATE
+    SQLITE_THREADSAFE=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0)
+if(MSVC)
+    target_compile_options(mapsql_test_sqlite PRIVATE /w /O2)
+else()
+    target_compile_options(mapsql_test_sqlite PRIVATE -w -O2)
+    find_library(MATH_LIBRARY m)
+    if(MATH_LIBRARY)
+        target_link_libraries(mapsql_test_sqlite PUBLIC ${MATH_LIBRARY})
+    endif()
+endif()
+
 add_executable(mapsql_unit_tests
     unit/binder/expression_golden_test.cpp
     unit/catalog/database_test.cpp
@@ -43,6 +66,7 @@ add_executable(mapsql_unit_tests
     unit/common/strong_id_test.cpp
     unit/common/utf8_test.cpp
     unit/common/version_test.cpp
+    unit/differential/sqlite_differential_test.cpp
     unit/engine/session_test.cpp
     unit/execution/expression_executor_test.cpp
     unit/layout/layout_docs_test.cpp
@@ -73,7 +97,8 @@ add_executable(mapsql_unit_tests
 target_include_directories(mapsql_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # Some tests read files from the repository, such as the spec in docs/.
 target_compile_definitions(mapsql_unit_tests PRIVATE MAPSQL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core mapsql_shell GTest::gtest_main)
+target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core mapsql_shell mapsql_test_sqlite
+                      GTest::gtest_main)
 mapsql_configure_target(mapsql_unit_tests)
 # Discover tests when CTest runs, so a case added to tests/lexer/ shows up without a rebuild.
 gtest_discover_tests(mapsql_unit_tests DISCOVERY_MODE PRE_TEST)
