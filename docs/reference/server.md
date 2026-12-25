@@ -67,3 +67,24 @@ Part 9. A client that stops in the middle of sending a message is dropped after 
 
 Until Part 10, any user that logs in can do anything: privileges (`GRANT`, `REVOKE`) aren't
 checked yet.
+
+## Decisions
+
+The user chose, at the start of Part 6: logging in with a challenge (SCRAM) and no encryption,
+users stored in the database file, and listening on every address by default.
+
+## Decisions pending review
+
+Made while building Part 6.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| The SCRAM exchange is RFC 5802's arithmetic in MapSQL's own binary framing, with no channel binding | RFC 5802's text messages (as PostgreSQL uses) | The wire protocol is binary anyway; the framing signs every field with its length, so nothing can be confused. Without TLS there is no channel to bind |
+| Unknown users get a made-up challenge: a stable salt (an HMAC of the name under a per-start secret) and the database's default iterations | Say "no such user" | Names can't be probed. A user created with non-default iterations is still distinguishable by the count; making that hidden too costs every login the larger count |
+| Users without a password can't log in to a server | Let them in with an empty password | `CREATE USER x` without a password is for Part 10's privileges, not a way in |
+| One thread answers every connection, one request at a time | A thread per connection | Without Part 9's locking, statements must not run at the same time anyway |
+| A client that stalls in the middle of a message for 30 seconds is dropped | No timeout; a configurable one | One stalled client would otherwise stop the whole single-threaded server |
+| `--listen` takes IPv4 addresses only; clients connect over IPv4 or IPv6 | IPv6 listening too | Keeps the first server simple; `0.0.0.0` covers the usual case |
+| A whole result travels in one message, up to 1 GiB | Results in batches | Matches the C API's whole-result step; batching comes with a cursor |
+| A connection keeps one session, so its top-level variables last between calls | A new session per request | It's what the embedded connection does, so both modes behave the same |
+| `--add-user` changes the password of a user that exists | Refuse, and need a separate `--set-password` | One command for the usual job; it says which it did |

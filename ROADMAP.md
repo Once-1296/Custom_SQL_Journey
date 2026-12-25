@@ -232,5 +232,13 @@ The order after Part 4 can change.
   - Done-when criterion met: `tests/sql/scripting.test`, `routines.test` and
     `script_errors.test` pass, error cases included; scripts run from the shell (`.read`, a pipe,
     `-c`).
-- **Next:** the reviews of Parts 4 and 5, then Part 6 (C API, wire protocol and server). See
+- **Part 6: in review** (branch `v2/part_6`, from `v2/part_5`).
+  - Prepared statements with `?`, `?N` and `:name` parameters; users with SCRAM-SHA-256
+    credentials (`CREATE USER ... WITH PASSWORD`), SHA-256, HMAC and PBKDF2 written in-house.
+  - The C API (`include/mapsql.h`, [reference](docs/reference/c-api.md)), the wire protocol, the
+    `mapsqld` [server](docs/reference/server.md) and `mapsql://` connections; the amalgamation
+    (`tools/amalgamate`).
+  - Done-when criterion met: `tests/capi/capi_test.c` passes in embedded and server mode, built
+    from the library and from the amalgamation.
+- **Next:** the reviews of Parts 4, 5 and 6, then Part 7 (language bindings). See
   [HANDOFF.md](HANDOFF.md).

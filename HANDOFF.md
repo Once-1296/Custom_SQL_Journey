@@ -1,24 +1,26 @@
-# Handoff: MapSQL v2, Parts 4 and 5 built and in review
+# Handoff: MapSQL v2, Parts 4, 5 and 6 built and in review
 
-This guide is for an agent resuming work with no memory of earlier sessions: **Part 4 (the query
-engine) is built and waits for the user's review**, and Part 5 comes next. It ends with notes for
+This guide is for an agent resuming work with no memory of earlier sessions: **Parts 4 (the query
+engine), 5 (scripting) and 6 (C API, wire protocol, server) are built and wait for the user's
+review**, and Part 7 (bindings) comes next. It ends with notes for
 Parts 5–11. Read it in full before touching code: it covers who you work with
 and how, what exists, how it fits together, how to build and test it, the engine's design so far,
 exactly where Part 4 stopped, and what comes next.
 
-Written 2026-12-24 and updated 2026-12-25, at the end of the second Part 4 session (branch `v2/part_4`).
+Written 2026-12-24 and updated 2026-12-25, after Part 6 was built (branch `v2/part_6`).
 
 ---
 
 ## 0. First steps
 
-1. `git switch v2/part_5` and read this whole file. `v2/part_4` is on GitHub and green in CI on
-   all five platforms (2026-12-25). `v2/part_5` is local; ask before pushing it (section 1).
+1. `git switch v2/part_6` and read this whole file. `v2/part_4` and `v2/part_5` are on GitHub and
+   green in CI on all five platforms. `v2/part_6` is local; ask before pushing it (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (748 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
+   (785 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
    every commit.
-3. **Parts 4 and 5 are built** (sections 7 and 7.4). They need the user's review (section 9).
-4. Then Part 6 (C API, wire protocol, server) on `v2/part_6`; section 10 has notes for it.
+3. **Parts 4, 5 and 6 are built** (sections 7, 7.4 and 7.5). They need the user's review
+   (section 9).
+4. Then Part 7 (bindings) on `v2/part_7`; section 10 has notes for it.
 
 ## 1. The project and the people
 
@@ -116,10 +118,11 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 2. Storage v2 | `v2/part_2` | Done |
 | 3. Layout maps and catalog | `v2/part_3` | Done; CI green on all five platforms |
 | 4. Query engine | `v2/part_4` (from `v2/part_3`) | **Built, in review**; done-when met; CI green on all five platforms |
-| 5. Scripting runtime | `v2/part_5` (local, from `v2/part_4`) | **Built, in review**; done-when met |
-| 5–11 | | See `ROADMAP.md` and section 10 |
+| 5. Scripting runtime | `v2/part_5` (from `v2/part_4`) | **Built, in review**; done-when met; CI green on all five platforms |
+| 6. C API, wire protocol, server | `v2/part_6` (local, from `v2/part_5`) | **Built, in review**; done-when met |
+| 7–11 | | See `ROADMAP.md` and section 10 |
 
-**748 tests** pass on `v2/part_5` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
+**785 tests** pass on `v2/part_6` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
 Clang) and Release.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
@@ -465,6 +468,30 @@ One commit, `Run scripts: variables, control flow, functions and procedures`:
 - Decisions: the user chose four (statements chapter, Decisions table); the rest are pending
   review at the end of that chapter.
 
+### 7.5 Part 6 (C API, wire protocol, server), done
+
+Six commits on `v2/part_6`:
+
+- `engine/parameters.h`: SQLite-style parameter numbering; the binder asks
+  `ScriptNames::Parameter(offset)` for a parameter's value (only at the top level of a script).
+- `common/crypto.h` (SHA-256, HMAC, PBKDF2, OS randomness), `common/scram.h` (credentials, the
+  auth message, proofs and signatures), users in `mapsql_users` (root slot 5) with
+  `CREATE/ALTER/DROP USER`.
+- `include/mapsql.h` and `src/capi/`: the C API over `client/connection.h`'s `Connection`
+  (embedded: `OpenEmbedded`; remote: `client/remote.h`'s `OpenRemote`); `capi/uri.h` parses
+  `file:`, `:memory:` and `mapsql://`. Every API function catches exceptions.
+- `net/socket.h` (POSIX and Winsock), `net/protocol.h` (frames, values, results, errors;
+  `docs/internals/protocol.md`), `server/server.h` (one thread, a session per connection,
+  SCRAM login), `tools/server` (`mapsqld`).
+- `tools/amalgamate/amalgamate.py` and the `mapsql_amalgamation` test target. **Keep helper names
+  in anonymous namespaces unique across files**, or the amalgamation stops compiling (CI catches
+  it: the C suite runs against it).
+- Tests: `tests/capi/capi_test.c` (C, run four ways: library and amalgamation, embedded and
+  server), `tests/unit/net/protocol_test.cpp`, `tests/unit/server/server_test.cpp`,
+  `tests/sql/users.test`, crypto and SCRAM vectors.
+- Decisions: the user chose three (server chapter); the rest are pending review at the end of
+  `docs/reference/c-api.md` and `server.md`. Windows socket code is built only in CI.
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row; joins read their right side
@@ -501,18 +528,20 @@ One commit, `Run scripts: variables, control flow, functions and procedures`:
 
 ## 9. Reviews for the user
 
-**The Part 4 and Part 5 review stop is now.** Ask the user to review, in this order (Part 5
-added `tests/sql/scripting.test`, `routines.test`, `script_errors.test`, and rows to the
-statements chapter's pending-review table):
+**The review stop for Parts 4, 5 and 6 is now.** Ask the user to review, in this order:
 
 1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
-   `functions.md` (all made in Part 4).
+   `functions.md` (Parts 4 and 5), `c-api.md` and `server.md` (Part 6).
 2. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
-   statements do), and the differential test's list of known SQLite differences (its header).
-3. Permission to push `v2/part_5`, so CI runs on all platforms (`v2/part_4` is already green).
+   statements do; Part 5 added `scripting`, `routines`, `script_errors`, Part 6 `users`), the
+   differential test's list of known SQLite differences (its header), and Part 6's
+   `tests/capi/capi_test.c`, `tests/unit/net/protocol_test.cpp` and
+   `tests/unit/server/server_test.cpp`.
+3. Permission to push `v2/part_6`, so CI runs on all platforms (Windows sockets are untested
+   until then).
 
 Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
-they want changed with its tests), then start Part 6.
+they want changed with its tests), then start Part 7.
 
 ## 10. Parts 5–11: notes for later
 
@@ -531,19 +560,12 @@ each part. Revise them as Part 4 settles the engine's shape.
   like node whose kernel runs the body per row. TRY/CATCH needs error codes and messages visible
   to SQL (functions to inspect the error, as `statements.md` promises). Tests: script golden
   files with their error cases.
-- **Part 6, C API, wire protocol and server.** Model the API on SQLite's (open, prepare, bind,
-  step, column, finalize, errcode, errmsg, and an error offset from `Status::Span`).
-  `StatementResult` already carries typed `Value`s and a changed-row count; `step` will want the
-  executor's batches instead of collecting all rows, so expose a cursor over `RunPlan`.
-  `ErrorCode` numbers become ABI then: freeze them. Prepared statements need a bound parameter
-  kind (`?`, `?3`, `:name` already lex) whose value comes from the statement at execution; keep
-  that in mind when the binder takes shape in Part 4. One URI picks embedded (`file:`) or network
-  (`mapsql://`); the wire protocol can be simple length-prefixed messages. Authentication needs a
-  password hash written without dependencies (PBKDF2-HMAC-SHA256 is the easiest to write
-  correctly). The amalgamation build (one `.c`/`.cpp` file) lets the bindings compile MapSQL
-  without CMake. Done when one C test suite passes in both modes.
+- **Part 6, C API, wire protocol and server.** Done (section 7.5). Left for later: a cursor
+  instead of whole results (`mapsql_step` and the Results message would both batch), IPv6
+  listening, TLS, and connecting the shell to a server (`mapsql mapsql://...`).
 - **Part 7, bindings.** C (the header) and C++ (RAII); Python (DB-API 2.0), most simply over the
-  shared library with `ctypes`; JavaScript through plain Node-API in C; Rust as a `-sys` crate
+  shared library with `ctypes` (the build makes only a static `mapsql_core` so far: add a shared
+  library, or compile the amalgamation, exporting just the `mapsql_*` symbols); JavaScript through plain Node-API in C; Rust as a `-sys` crate
   plus a safe crate; Go as a `database/sql` driver over cgo. One shared example suite and a guide
   per language. Check package names again before publishing.
 - **Part 8, indexes.** B+tree pages through the pager, hash indexes, and zone maps (per row group

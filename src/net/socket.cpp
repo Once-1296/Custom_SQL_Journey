@@ -5,6 +5,7 @@
 #include <mutex>
 
 #ifdef _WIN32
+#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -28,7 +29,6 @@ namespace
 #ifdef _WIN32
 using RawHandle = SOCKET;
 using AddressSize = int;
-using socklen_t = int;
 constexpr RawHandle kInvalid = INVALID_SOCKET;
 
 std::string LastError()
@@ -82,9 +82,9 @@ Status StartNetwork()
 
 // Writing to a closed connection must fail the write, not raise SIGPIPE and end the process:
 // Linux says so per send (MSG_NOSIGNAL), macOS per socket (SO_NOSIGPIPE).
-#ifdef MSG_NOSIGNAL
+#if defined(MSG_NOSIGNAL)
 constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
+#elif !defined(_WIN32)
 constexpr int kSendFlags = 0;
 #endif
 
