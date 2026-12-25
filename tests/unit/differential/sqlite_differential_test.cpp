@@ -207,6 +207,7 @@ struct TableInfo
 {
     std::string name;
     std::vector<Column> columns;
+    bool small_groups = false; // MapSQL stores it in row groups of 3
 };
 
 // A column an expression may use: its qualified name and kind.
@@ -228,7 +229,7 @@ public:
         const int count = Between(2, 3);
         for (int t = 0; t < count; ++t)
         {
-            TableInfo table{"t" + std::to_string(t), {}};
+            TableInfo table{"t" + std::to_string(t), {}, Chance(0.3)};
             const int columns = Between(2, 4);
             for (int c = 0; c < columns; ++c)
             {
@@ -253,7 +254,39 @@ public:
                                                          : "TEXT";
                 sql += (i > 0 ? ", " : "") + table.columns[i].name + " " + type;
             }
-            statements.push_back(sql + (sqlite ? ") STRICT" : ")"));
+            // MapSQL's tables sometimes get tiny row groups, so zone maps have groups to skip.
+            const std::string layout =
+                table.small_groups ? R"( WITH LAYOUT '{"layout": "pax", "row_group_size": 3}')"
+                                   : "";
+            statements.push_back(sql + (sqlite ? ") STRICT" : ")" + layout));
+        }
+        return statements;
+    }
+
+    // MapSQL indexes of every kind on random columns: they must never change a result.
+    std::vector<std::string> IndexStatements()
+    {
+        std::vector<std::string> statements;
+        int made = 0;
+        for (const TableInfo &table : tables_)
+        {
+            for (int n = Between(0, 2); n > 0; --n)
+            {
+                const std::string kind = Pick<std::string>({"btree", "btree", "hash", "zonemap"});
+                const std::size_t first = random_() % table.columns.size();
+                std::string columns = table.columns[first].name;
+                if (kind == "btree" && Chance(0.3))
+                {
+                    columns += " DESC";
+                }
+                if (table.columns.size() > 1 && Chance(0.4))
+                {
+                    const std::size_t second = (first + 1) % table.columns.size();
+                    columns += ", " + table.columns[second].name;
+                }
+                statements.push_back("CREATE INDEX i" + std::to_string(made++) + " ON " +
+                                     table.name + " USING " + kind + " (" + columns + ")");
+            }
         }
         return statements;
     }
@@ -934,6 +967,12 @@ TEST(SqliteDifferentialTest, RandomQueriesGiveTheSameRowsAsSqlite)
                 ASSERT_EQ(sqlite->Exec(insert), "") << insert;
                 setup += insert + ";\n";
             }
+            for (const std::string &index : generator.IndexStatements())
+            {
+                const Status status = session->Run(index).GetStatus();
+                ASSERT_TRUE(status.IsOk()) << index << ": " << status;
+                setup += index + ";\n";
+            }
         }
         const Generator::Query query = generator.MakeQuery();
         if (std::getenv("MAPSQL_DIFFERENTIAL_SHOW") != nullptr)
@@ -946,10 +985,18 @@ TEST(SqliteDifferentialTest, RandomQueriesGiveTheSameRowsAsSqlite)
             ++skipped; // outside what SQLite accepts; nothing to compare
             continue;
         }
-        const Outcome actual = RunMapsql(*session, query.sql);
-        const bool same =
-            actual.ok && (query.ordered ? actual.rows == expected.rows
-                                        : Sorted(actual.rows) == Sorted(expected.rows));
+        // With the indexes the optimizer picks, and again reading every table in full.
+        const Outcome indexed = RunMapsql(*session, query.sql);
+        session->SetUseIndexes(false);
+        const Outcome scanned = RunMapsql(*session, query.sql);
+        session->SetUseIndexes(true);
+        const auto matches = [&](const Outcome &outcome)
+        {
+            return outcome.ok && (query.ordered ? outcome.rows == expected.rows
+                                                : Sorted(outcome.rows) == Sorted(expected.rows));
+        };
+        const bool same = matches(indexed) && matches(scanned);
+        const Outcome &actual = matches(indexed) ? scanned : indexed;
         ++compared;
         if (!same)
         {
@@ -969,7 +1016,8 @@ TEST(SqliteDifferentialTest, RandomQueriesGiveTheSameRowsAsSqlite)
                     shown += "  " + outcome.rows[r] + "\n";
                 }
             };
-            show("MapSQL", actual);
+            show(&actual == &indexed ? "MapSQL (with indexes)" : "MapSQL (without indexes)",
+                 actual);
             show("SQLite", expected);
             ADD_FAILURE() << "query " << i << " differs\n" << setup << query.sql << ";\n" << shown;
             continue;

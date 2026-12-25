@@ -1345,10 +1345,11 @@ std::string_view ChangeWord(NodeKind kind) noexcept
 }
 
 Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement,
-                                   const ScriptNames *names, const FunctionCaller &call)
+                                   const ScriptNames *names, const FunctionCaller &call,
+                                   const OptimizeOptions &options)
 {
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
-    bound.plan = Optimize(std::move(bound.plan));
+    bound.plan = Optimize(std::move(bound.plan), options);
     ExecutionContext context(&database, ExecutorPlanRunner());
     context.SetFunctionCaller(call);
     ChangeApplier applier(database);
@@ -1387,7 +1388,7 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
 
 // EXPLAIN: the optimized plan, one row per node, indented by depth.
 Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &explain,
-                                const ScriptNames *names)
+                                const ScriptNames *names, const OptimizeOptions &options)
 {
     const SyntaxNode *statement = explain.Statement();
     if (statement == nullptr)
@@ -1395,7 +1396,7 @@ Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &expl
         return Status(ErrorCode::kSyntaxError, "EXPLAIN needs a statement");
     }
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
-    bound.plan = Optimize(std::move(bound.plan));
+    bound.plan = Optimize(std::move(bound.plan), options);
     StatementResult result;
     result.columns = {"plan"};
     result.types = {LogicalType::Text()};
@@ -1454,11 +1455,12 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
         case NodeKind::kInsertStmt:
         case NodeKind::kUpdateStmt:
         case NodeKind::kDeleteStmt:
-            return RunPlanned(database_, statement, names, call);
+            return RunPlanned(database_, statement, names, call, OptimizeOptions{use_indexes_});
         case NodeKind::kTruncateStmt:
             return Truncate(database_, ast::TruncateStmt(statement));
         case NodeKind::kExplainStmt:
-            return Explain(database_, ast::ExplainStmt(statement), names);
+            return Explain(database_, ast::ExplainStmt(statement), names,
+                           OptimizeOptions{use_indexes_});
         case NodeKind::kCreateViewStmt:
             return CreateView(database_, statement);
         case NodeKind::kDropViewStmt:

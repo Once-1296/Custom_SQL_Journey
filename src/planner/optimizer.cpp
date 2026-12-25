@@ -1,5 +1,6 @@
 #include "planner/optimizer.h"
 
+#include "catalog/database.h"
 #include "common/casting.h"
 #include "execution/expression_executor.h"
 
@@ -81,7 +82,7 @@ bool IsTrueConstant(const BoundExpr &expr)
 
 // ----- Constant folding, and optimizing subqueries --------------------------------------------
 
-void FoldExpression(ExprPtr &expr)
+void FoldExpression(ExprPtr &expr, const OptimizeOptions &options)
 {
     if (!isa<BoundConstant>(expr.get()) && IsFoldable(*expr))
     {
@@ -96,23 +97,23 @@ void FoldExpression(ExprPtr &expr)
     }
     if (auto *subquery = dyn_cast<BoundSubquery>(expr.get()))
     {
-        subquery->SetPlan(Optimize(subquery->TakePlan()));
+        subquery->SetPlan(Optimize(subquery->TakePlan(), options));
     }
     for (ExprPtr &child : expr->MutableChildren())
     {
-        FoldExpression(child);
+        FoldExpression(child, options);
     }
 }
 
-void FoldPlan(LogicalPlan &plan)
+void FoldPlan(LogicalPlan &plan, const OptimizeOptions &options)
 {
     for (ExprPtr *slot : plan.Expressions())
     {
-        FoldExpression(*slot);
+        FoldExpression(*slot, options);
     }
     for (const PlanPtr &child : plan.Children())
     {
-        FoldPlan(*child);
+        FoldPlan(*child, options);
     }
 }
 
@@ -420,13 +421,330 @@ void Prune(LogicalPlan &plan, BindingSet required)
     }
 }
 
+// ----- Index selection ------------------------------------------------------------------------
+
+// A scan filter an index can use: column op constant, or column IN (constants).
+struct Sargable
+{
+    std::uint32_t column = 0; // the table's
+    BinaryOp op = BinaryOp::kEqual;
+    std::vector<const BoundExpr *> values; // one, or an IN list's
+    bool in = false;
+};
+
+// Whether a cast keeps both the order and the equality of values: comparing the cast values
+// gives what comparing the originals would.
+bool KeepsOrder(const LogicalType &from, const LogicalType &to)
+{
+    const auto width = [](TypeId id)
+    {
+        switch (id)
+        {
+        case TypeId::kSmallInt:
+            return 1;
+        case TypeId::kInteger:
+            return 2;
+        case TypeId::kBigInt:
+            return 3;
+        default:
+            return 0;
+        }
+    };
+    if (from == to || (from.IsText() && to.IsText()))
+    {
+        return true;
+    }
+    if (width(from.Id()) > 0 && width(to.Id()) >= width(from.Id()))
+    {
+        return true;
+    }
+    if (from.Id() == TypeId::kReal && to.Id() == TypeId::kDouble)
+    {
+        return true;
+    }
+    if (from.Id() == TypeId::kDecimal && to.Id() == TypeId::kDecimal)
+    {
+        return to.Scale() >= from.Scale() &&
+               to.Precision() - to.Scale() >= from.Precision() - from.Scale();
+    }
+    if (width(from.Id()) > 0 && to.Id() == TypeId::kDecimal)
+    {
+        return to.Precision() - to.Scale() >= 19; // holds any 64-bit integer
+    }
+    return false;
+}
+
+// The table column `expr` reads, when it is a column of the scan (through such casts only).
+std::optional<std::uint32_t> IndexableColumn(const BoundExpr &expr, std::uint32_t table_index)
+{
+    const BoundExpr *at = &expr;
+    while (const auto *cast = dyn_cast<BoundCast>(at))
+    {
+        if (!KeepsOrder(cast->Child(0).Type(), cast->Type()))
+        {
+            return std::nullopt;
+        }
+        at = &cast->Child(0);
+    }
+    const auto *ref = dyn_cast<BoundColumnRef>(at);
+    if (ref == nullptr || ref->Depth() != 0 || ref->Binding().table != table_index ||
+        ref->Binding().column == kRowIdColumn)
+    {
+        return std::nullopt;
+    }
+    return ref->Binding().column;
+}
+
+BinaryOp Flipped(BinaryOp op)
+{
+    switch (op)
+    {
+    case BinaryOp::kLess:
+        return BinaryOp::kGreater;
+    case BinaryOp::kLessEqual:
+        return BinaryOp::kGreaterEqual;
+    case BinaryOp::kGreater:
+        return BinaryOp::kLess;
+    case BinaryOp::kGreaterEqual:
+        return BinaryOp::kLessEqual;
+    default:
+        return op;
+    }
+}
+
+std::vector<Sargable> SargableFilters(const ScanPlan &scan)
+{
+    std::vector<Sargable> found;
+    for (const ExprPtr &filter : scan.Filters().Get())
+    {
+        if (const auto *binary = dyn_cast<BoundBinary>(filter.get()))
+        {
+            switch (binary->Op())
+            {
+            case BinaryOp::kEqual:
+            case BinaryOp::kLess:
+            case BinaryOp::kLessEqual:
+            case BinaryOp::kGreater:
+            case BinaryOp::kGreaterEqual:
+                break;
+            default:
+                continue;
+            }
+            const std::optional<std::uint32_t> left =
+                IndexableColumn(binary->Child(0), scan.TableIndex());
+            const std::optional<std::uint32_t> right =
+                IndexableColumn(binary->Child(1), scan.TableIndex());
+            if (left && isa<BoundConstant>(binary->Child(1)))
+            {
+                found.push_back({*left, binary->Op(), {&binary->Child(1)}});
+            }
+            else if (right && isa<BoundConstant>(binary->Child(0)))
+            {
+                found.push_back({*right, Flipped(binary->Op()), {&binary->Child(0)}});
+            }
+        }
+        else if (const auto *in = dyn_cast<BoundInList>(filter.get());
+                 in != nullptr && !in->IsNegated())
+        {
+            const std::optional<std::uint32_t> column =
+                IndexableColumn(in->Child(0), scan.TableIndex());
+            Sargable item{column.value_or(0), BinaryOp::kEqual, {}, true};
+            bool constants = column.has_value();
+            for (std::size_t i = 1; i < in->Children().size() && constants; ++i)
+            {
+                constants = isa<BoundConstant>(in->Child(i));
+                item.values.push_back(&in->Child(i));
+            }
+            if (constants)
+            {
+                found.push_back(std::move(item));
+            }
+        }
+    }
+    return found;
+}
+
+ExprSlot ConstantSlot(const BoundExpr *value)
+{
+    return ExprSlot(value->Clone());
+}
+
+// The best way into the table for these filters, if any index helps.
+std::optional<IndexAccess> ChooseAccess(const ScanPlan &scan)
+{
+    const std::vector<Sargable> filters = SargableFilters(scan);
+    if (filters.empty())
+    {
+        return std::nullopt;
+    }
+    const auto find = [&](std::uint32_t column, bool equality) -> const Sargable *
+    {
+        for (const Sargable &filter : filters)
+        {
+            if (filter.column == column && !filter.in &&
+                (filter.op == BinaryOp::kEqual) == equality)
+            {
+                return &filter;
+            }
+        }
+        return nullptr;
+    };
+    const auto find_in = [&](std::uint32_t column) -> const Sargable *
+    {
+        for (const Sargable &filter : filters)
+        {
+            if (filter.column == column && filter.in)
+            {
+                return &filter;
+            }
+        }
+        return nullptr;
+    };
+    std::optional<IndexAccess> best;
+    int best_score = 0;
+    for (const std::unique_ptr<TableIndex> &index : scan.GetTable().Indexes())
+    {
+        const IndexSchema &schema = index->Schema();
+        if (schema.kind == IndexKind::kZoneMap)
+        {
+            continue;
+        }
+        IndexAccess access;
+        access.index = index.get();
+        std::size_t pinned = 0;
+        while (pinned < schema.columns.size())
+        {
+            const Sargable *equal = find(schema.columns[pinned], true);
+            if (equal == nullptr)
+            {
+                break;
+            }
+            access.equal.Get().push_back(equal->values[0]->Clone());
+            ++pinned;
+        }
+        bool narrowed = false;
+        if (pinned < schema.columns.size())
+        {
+            const std::uint32_t next = schema.columns[pinned];
+            if (const Sargable *in = find_in(next))
+            {
+                for (const BoundExpr *value : in->values)
+                {
+                    access.in.Get().push_back(value->Clone());
+                }
+                narrowed = true;
+            }
+            else if (schema.kind == IndexKind::kBTree)
+            {
+                for (const Sargable &filter : filters)
+                {
+                    if (filter.column != next || filter.in || filter.op == BinaryOp::kEqual)
+                    {
+                        continue;
+                    }
+                    const bool lower =
+                        filter.op == BinaryOp::kGreater || filter.op == BinaryOp::kGreaterEqual;
+                    ExprSlot &bound = lower ? access.low : access.high;
+                    if (!bound)
+                    {
+                        bound = ConstantSlot(filter.values[0]);
+                        (lower ? access.low_inclusive : access.high_inclusive) =
+                            filter.op == BinaryOp::kGreaterEqual ||
+                            filter.op == BinaryOp::kLessEqual;
+                        narrowed = true;
+                    }
+                }
+            }
+        }
+        const bool whole_key = pinned == schema.columns.size();
+        if (schema.kind == IndexKind::kHash && !whole_key &&
+            !(narrowed && pinned + 1 == schema.columns.size()))
+        {
+            continue; // a hash index finds whole keys only
+        }
+        if (pinned == 0 && !narrowed)
+        {
+            continue;
+        }
+        const int score = (whole_key && schema.unique ? 1000 : 0) + static_cast<int>(pinned) * 10 +
+                          (narrowed ? 5 : 0) + (whole_key ? 1 : 0);
+        if (score > best_score)
+        {
+            best_score = score;
+            best = std::move(access);
+        }
+    }
+    if (best)
+    {
+        return best;
+    }
+    // No index finds the rows: a zone map may still let the scan skip row groups.
+    for (const std::unique_ptr<TableIndex> &index : scan.GetTable().Indexes())
+    {
+        const IndexSchema &schema = index->Schema();
+        if (schema.kind != IndexKind::kZoneMap)
+        {
+            continue;
+        }
+        IndexAccess access;
+        access.index = index.get();
+        for (std::size_t c = 0; c < schema.columns.size(); ++c)
+        {
+            for (const Sargable &filter : filters)
+            {
+                if (filter.column != schema.columns[c] || filter.in)
+                {
+                    continue;
+                }
+                ZoneCondition zone;
+                zone.column = c;
+                const bool inclusive =
+                    filter.op != BinaryOp::kLess && filter.op != BinaryOp::kGreater;
+                if (filter.op != BinaryOp::kLess && filter.op != BinaryOp::kLessEqual)
+                {
+                    zone.low = ConstantSlot(filter.values[0]);
+                    zone.low_inclusive = inclusive;
+                }
+                if (filter.op != BinaryOp::kGreater && filter.op != BinaryOp::kGreaterEqual)
+                {
+                    zone.high = ConstantSlot(filter.values[0]);
+                    zone.high_inclusive = inclusive;
+                }
+                access.zones.push_back(std::move(zone));
+            }
+        }
+        if (!access.zones.empty())
+        {
+            return access;
+        }
+    }
+    return std::nullopt;
+}
+
+void ChooseIndexes(LogicalPlan &plan)
+{
+    if (auto *scan = dyn_cast<ScanPlan>(&plan))
+    {
+        scan->SetAccess(ChooseAccess(*scan));
+    }
+    // Subqueries' plans were optimized, indexes and all, when their expressions were folded.
+    for (const PlanPtr &child : plan.Children())
+    {
+        ChooseIndexes(*child);
+    }
+}
+
 } // namespace
 
-PlanPtr Optimize(PlanPtr plan)
+PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
 {
-    FoldPlan(*plan);
+    FoldPlan(*plan, options);
     plan = PushDown(std::move(plan), {});
     Prune(*plan, AllOf(*plan));
+    if (options.use_indexes)
+    {
+        ChooseIndexes(*plan);
+    }
     return plan;
 }
 

@@ -45,6 +45,10 @@ a damaged one. Reading a page whose checksum doesn't match fails with `Corruptio
 | Row group | 7 | One row group's row count, deleted rows and blocks (Part 3) |
 | Row block | 8 | Rows of a row-format column group (Part 3) |
 | Column block | 9 | Rows of a column-format column group (Part 3) |
+| B+tree leaf | 10 | A B+tree's entries, in key order (Part 8) |
+| B+tree node | 11 | A B+tree's separators and children (Part 8) |
+| Hash directory | 12 | A hash index's header and bucket list (Part 8) |
+| Hash bucket | 13 | A hash index's entries for one bucket (Part 8) |
 
 ## The file header (page 0)
 
@@ -237,12 +241,51 @@ through the file header's root slots (`src/catalog/database.h`):
 | 2 | `mapsql_constraints` | `table_id BIGINT, kind TEXT, name TEXT, columns TEXT, check_sql TEXT, references TEXT, referenced_columns TEXT, on_delete TEXT, on_update TEXT` |
 | 3 | `mapsql_views` | `name TEXT, columns TEXT, sql TEXT` |
 | 4 | `mapsql_routines` | `name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT` |
-| 5 | `mapsql_users` | `name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB` |
-| 6 | `mapsql_settings` | `name TEXT, value TEXT`; holds `password_iterations` |
+| 5 | `mapsql_users` | `name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB, superuser BOOLEAN` |
+| 6 | `mapsql_settings` | `name TEXT, value TEXT`; holds `password_iterations`, `catalog_version` (2), and the server's `server_key` and `login_secret` in hexadecimal |
+| 7 | `mapsql_indexes` | `name TEXT, table_id BIGINT, kind TEXT, unique BOOLEAN, columns TEXT, descending TEXT, constraint TEXT, root BIGINT` |
 
-Slots 2 to 6 came after the first file format; opening an older file adds the tables it lacks.
+Slots 2 to 7 came after the first file format; opening an older file adds the tables it lacks (and
+indexes for its keys). `catalog_version` counts changes to a system table's columns: a file without
+it has `mapsql_users` without `superuser`, and its users move to the new table when it opens.
 `layout` holds the normalized layout JSON, so a database file describes itself completely. Names
 starting with `mapsql_` are reserved.
+
+## Indexes
+
+An index (Part 8, `src/index/`) is kept in pages of its own, found through its `root` in
+`mapsql_indexes`.
+
+**Keys** are the indexed columns' values encoded so that comparing the bytes orders them as
+`ORDER BY` does (`src/index/key.h`): each column is a tag (`00` for NULL, `01` for a value) and
+then the value: integers, DECIMALs (unscaled), dates and times as 8 bytes big-endian with the sign
+bit flipped; doubles as their bits, all flipped for a negative number and only the sign bit
+otherwise; text and blobs as their bytes with each `00` written `00 FF`, then `00 00`. A descending
+column has every byte flipped. A B+tree's entry is the key followed by the row ID (8 bytes,
+big-endian), so entries are distinct and a key's rows are in ID order.
+
+**A B+tree** (`src/index/btree.h`) has leaves and inner nodes in pages of their own type:
+
+| Offset | Size | Holds |
+|---|---|---|
+| 16 | 2 | Entry count |
+| 18 | 4 | A leaf's right sibling (0xFFFFFFFF for the last), an inner node's leftmost child |
+| 22 | 2 | Reserved, 0 |
+| 24 | | Entries, one after another: key length (2 bytes), key, then the row ID (8, a leaf) or a child page (4, an inner node) |
+
+The root page never moves. A key can be at most an eighth of the page, less what an entry needs
+besides the key: 499 bytes in 4 KiB pages, of which an index's key columns may use 491 (the rest is
+the row ID).
+
+**A hash index** (`src/index/hash_index.h`) uses linear hashing: its root holds the level (16, 4
+bytes), the split pointer (20, 4), the entry count (24, 8) and a random seed (32, 8); every
+directory page then holds its next page (40, 4), a count (44, 4) and bucket page numbers (48 on).
+A bucket page holds an entry count (16, 2), the bucket's next page (18, 4), and entries from 24:
+hash (8), key length (2), key, row ID (8).
+
+**A zone map** is a small table of its own, `(group BIGINT, bounds BLOB)`, one row per row group:
+for each indexed column, a byte saying whether the group has a non-NULL value, then the smallest
+and largest value's keys, each with a 4-byte length.
 
 ## Decisions
 

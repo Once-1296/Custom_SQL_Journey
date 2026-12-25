@@ -59,6 +59,9 @@ public:
     // The user the session runs as: the server sets the one who logged in. A session without one
     // (in this process) acts as a superuser, since whoever opened the file has all of it anyway.
     void SetUser(std::string name) { user_ = std::move(name); }
+    // Whether queries may read through indexes (on unless turned off): off, they scan every
+    // table, which tests use to check that indexes never change a result.
+    void SetUseIndexes(bool use) noexcept { use_indexes_ = use; }
     const std::optional<std::string> &User() const noexcept { return user_; }
 
     // Runs one statement of a parsed script, which must have no syntax errors, passing each
@@ -79,6 +82,7 @@ private:
 
     Database &database_;
     std::optional<std::string> user_;
+    bool use_indexes_ = true;
     std::string default_layout_ = "row";
     std::unique_ptr<Interpreter> interpreter_;
 };

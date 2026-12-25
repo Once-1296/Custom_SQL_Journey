@@ -25,6 +25,7 @@ namespace mapsql
 {
 
 class Table;
+class TableIndex;
 
 enum class PlanKind : std::uint8_t
 {
@@ -147,6 +148,35 @@ private:
 inline constexpr std::uint32_t kRowIdColumn = 0xFFFF'FFFF;
 
 // Reads some columns of a table's live rows, optionally with filters applied as it goes.
+// How a scan finds its rows through an index, when the optimizer picks one (planner/optimizer.h).
+// A B+tree or hash index finds the rows whose first key columns equal `equal` and, for a
+// B+tree, whose next key column is one of `in` or between `low` and `high`. A zone map lets the
+// scan skip the row groups that `zones` rule out. Every value is a constant, and the scan still
+// checks all its filters on each row it reads: an index only narrows what is read.
+struct ZoneCondition
+{
+    std::size_t column = 0; // among the zone map's columns
+    ExprSlot low;
+    ExprSlot high;
+    bool low_inclusive = true;
+    bool high_inclusive = true;
+};
+
+struct IndexAccess
+{
+    TableIndex *index = nullptr;
+    ExprList equal;
+    ExprList in;
+    ExprSlot low;
+    ExprSlot high;
+    bool low_inclusive = true;
+    bool high_inclusive = true;
+    std::vector<ZoneCondition> zones;
+
+    // For EXPLAIN: "USING INDEX people_by_city (city = 'London')".
+    std::string ToString(const Table &table) const;
+};
+
 class ScanPlan final : public PlanNode<ScanPlan, PlanKind::kScan>
 {
 public:
@@ -162,6 +192,9 @@ public:
     // Conditions on the scanned columns, all of which a row must meet.
     ExprList &Filters() noexcept { return filters_; }
     const ExprList &Filters() const noexcept { return filters_; }
+    // The index the scan reads through, if the optimizer chose one.
+    const std::optional<IndexAccess> &Access() const noexcept { return access_; }
+    void SetAccess(std::optional<IndexAccess> access) { access_ = std::move(access); }
 
     std::vector<ColumnBinding> Bindings() const override;
     std::vector<LogicalType> Types() const override;
@@ -174,6 +207,7 @@ private:
     std::uint32_t table_index_;
     std::vector<std::uint32_t> columns_;
     ExprList filters_;
+    std::optional<IndexAccess> access_;
 };
 
 // Rows written in the query: VALUES (1, 'a'), (2, 'b').

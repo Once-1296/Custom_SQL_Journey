@@ -143,7 +143,56 @@ std::string ScanPlan::Describe() const
     {
         text += (i == 0 ? " WHERE " : " AND ") + filters_[i].ToString();
     }
+    if (access_)
+    {
+        text += " " + access_->ToString(*table_);
+    }
     return text;
+}
+
+std::string IndexAccess::ToString(const Table &table) const
+{
+    const IndexSchema &schema = index->Schema();
+    const auto column = [&](std::size_t i) { return table.Columns()[schema.columns[i]].name; };
+    std::vector<std::string> parts;
+    for (std::size_t i = 0; i < equal.size(); ++i)
+    {
+        parts.push_back(column(i) + " = " + equal[i].ToString());
+    }
+    const std::size_t next = equal.size();
+    if (in.size() > 0)
+    {
+        parts.push_back(column(next) + " IN (" + in.ToString() + ")");
+    }
+    if (low)
+    {
+        parts.push_back(column(next) + (low_inclusive ? " >= " : " > ") + low->ToString());
+    }
+    if (high)
+    {
+        parts.push_back(column(next) + (high_inclusive ? " <= " : " < ") + high->ToString());
+    }
+    for (const ZoneCondition &zone : zones)
+    {
+        if (zone.low)
+        {
+            parts.push_back(column(zone.column) + (zone.low_inclusive ? " >= " : " > ") +
+                            zone.low->ToString());
+        }
+        if (zone.high)
+        {
+            parts.push_back(column(zone.column) + (zone.high_inclusive ? " <= " : " < ") +
+                            zone.high->ToString());
+        }
+    }
+    std::string text = "USING " +
+                       std::string(schema.kind == IndexKind::kZoneMap ? "ZONES " : "INDEX ") +
+                       schema.name + " (";
+    for (std::size_t i = 0; i < parts.size(); ++i)
+    {
+        text += (i > 0 ? ", " : "") + parts[i];
+    }
+    return text + ")";
 }
 
 ValuesPlan::ValuesPlan(std::vector<ExprList> rows, std::vector<LogicalType> types,

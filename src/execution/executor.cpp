@@ -4,6 +4,7 @@
 #include "catalog/database.h"
 #include "common/casting.h"
 #include "common/checked_math.h"
+#include "execution/cast.h"
 #include "types/number.h"
 
 #include <algorithm>
@@ -69,7 +70,34 @@ Result<std::vector<ExpressionEvaluator>> MakeEvaluators(std::span<const ExprPtr>
 
 // ----- Sources --------------------------------------------------------------------------------
 
-// Reads a table one row group at a time, applying its pushed-down filters to each batch.
+// `value` as a value of `type`, if it converts exactly (and back again unchanged); nullopt if it
+// doesn't, so no value of that type can equal it.
+Result<std::optional<Value>> ExactlyAs(const Value &value, const LogicalType &type)
+{
+    if (value.IsNull())
+    {
+        return std::optional<Value>(Value::Null(type));
+    }
+    if (value.Type() == type)
+    {
+        return std::optional<Value>(value);
+    }
+    Result<Value> cast = CastValue(value, type);
+    if (!cast.IsOk())
+    {
+        return std::optional<Value>();
+    }
+    Result<Value> back = CastValue(*cast, value.Type());
+    if (!back.IsOk() || !(*back == value))
+    {
+        return std::optional<Value>();
+    }
+    return std::optional<Value>(std::move(*cast));
+}
+
+// Reads a table one row group at a time, applying its pushed-down filters to each batch; or,
+// with an index (ScanPlan::Access), only the rows the index finds, or only the row groups a zone
+// map doesn't rule out. Either way every filter is checked on every row read.
 class ScanOperator final : public PhysicalOperator
 {
 public:
@@ -89,14 +117,67 @@ public:
         }
         MAPSQL_ASSIGN_OR_RETURN(filters_,
                                 MakeEvaluators(plan_.Filters().Get(), Layout(), context_));
+        if (const std::optional<IndexAccess> &access = plan_.Access())
+        {
+            MAPSQL_RETURN_IF_ERROR(Prepare(*access));
+        }
         return Status::Ok();
     }
 
     Result<bool> Next(DataChunk &out) override
     {
         TableStore &store = plan_.GetTable().Store();
+        if (found_)
+        {
+            while (next_found_ < found_->size())
+            {
+                const std::size_t count = std::min(kFoundBatch, found_->size() - next_found_);
+                std::vector<std::vector<Value>> rows(count);
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    MAPSQL_RETURN_IF_ERROR(
+                        store.Get((*found_)[next_found_ + i], stored_columns_, rows[i]));
+                }
+                out.columns.clear();
+                std::size_t stored = 0;
+                for (std::size_t c = 0; c < plan_.Columns().size(); ++c)
+                {
+                    Vector column(Types()[c], count);
+                    for (std::size_t i = 0; i < count; ++i)
+                    {
+                        if (plan_.Columns()[c] == kRowIdColumn)
+                        {
+                            column.SetInteger(
+                                i, static_cast<std::int64_t>((*found_)[next_found_ + i].Value()));
+                        }
+                        else
+                        {
+                            column.SetValue(i, rows[i][stored]);
+                        }
+                    }
+                    if (plan_.Columns()[c] != kRowIdColumn)
+                    {
+                        ++stored;
+                    }
+                    out.columns.push_back(std::move(column));
+                }
+                next_found_ += count;
+                out.size = count;
+                MAPSQL_ASSIGN_OR_RETURN(const bool any, KeepMatching(out));
+                if (any)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
         while (group_ < store.RowGroupCount())
         {
+            if (RuledOut(group_))
+            {
+                ++group_;
+                continue;
+            }
             MAPSQL_RETURN_IF_ERROR(store.ReadRowGroup(group_++, stored_columns_, batch_));
             const std::size_t count = batch_.row_ids.size();
             if (count == 0)
@@ -126,37 +207,187 @@ public:
                 out.columns.push_back(std::move(column));
             }
             out.size = count;
-            if (filters_.empty())
+            MAPSQL_ASSIGN_OR_RETURN(const bool any, KeepMatching(out));
+            if (any)
             {
                 return true;
             }
-            Selection rows = Selection::All(count);
-            for (ExpressionEvaluator &filter : filters_)
-            {
-                MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, filter.Evaluate(out, rows));
-                rows = SelectTrue(*condition, rows);
-            }
-            if (rows.Count() == 0)
-            {
-                continue;
-            }
-            if (rows.Count() < count)
-            {
-                DataChunk all = std::move(out);
-                Gather(all, RowList(rows), out);
-            }
-            return true;
         }
         return false;
     }
 
 private:
+    static constexpr std::size_t kFoundBatch = 1024;
+
+    // A zone map condition, its bounds evaluated.
+    struct Zone
+    {
+        std::size_t column = 0;
+        std::optional<KeyBound> low;
+        std::optional<KeyBound> high;
+    };
+
+    // Applies the filters to `out`, keeping the rows that meet them all; false if none does.
+    Result<bool> KeepMatching(DataChunk &out)
+    {
+        if (filters_.empty())
+        {
+            return true;
+        }
+        Selection rows = Selection::All(out.size);
+        for (ExpressionEvaluator &filter : filters_)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, filter.Evaluate(out, rows));
+            rows = SelectTrue(*condition, rows);
+        }
+        if (rows.Count() == 0)
+        {
+            return false;
+        }
+        if (rows.Count() < out.size)
+        {
+            DataChunk all = std::move(out);
+            Gather(all, RowList(rows), out);
+        }
+        return true;
+    }
+
+    bool RuledOut(std::uint32_t group) const
+    {
+        for (const Zone &zone : zones_)
+        {
+            if (!zone_map_->MayContain(group, zone.column, zone.low, zone.high))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Evaluates the access path's constants, in the index columns' types, and finds the rows.
+    Status Prepare(const IndexAccess &access)
+    {
+        const IndexSchema &schema = access.index->Schema();
+        const auto type_of = [&](std::size_t i) -> const LogicalType &
+        { return plan_.GetTable().Columns()[schema.columns[i]].type; };
+        const auto exactly = [&](const BoundExpr &expr,
+                                 std::size_t column) -> Result<std::optional<Value>>
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const Value value, EvaluateConstant(expr, context_));
+            return ExactlyAs(value, type_of(column));
+        };
+        if (auto *zones = dyn_cast<ZoneMapIndex>(access.index))
+        {
+            zone_map_ = zones;
+            for (const ZoneCondition &condition : access.zones)
+            {
+                Zone zone{condition.column, std::nullopt, std::nullopt};
+                bool usable = true;
+                if (condition.low)
+                {
+                    MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> low,
+                                            exactly(*condition.low, condition.column));
+                    usable = low.has_value();
+                    if (low)
+                    {
+                        zone.low = KeyBound{std::move(*low), condition.low_inclusive};
+                    }
+                }
+                if (condition.high && usable)
+                {
+                    MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> high,
+                                            exactly(*condition.high, condition.column));
+                    usable = high.has_value();
+                    if (high)
+                    {
+                        zone.high = KeyBound{std::move(*high), condition.high_inclusive};
+                    }
+                }
+                if (usable)
+                {
+                    zones_.push_back(std::move(zone));
+                }
+            }
+            return Status::Ok();
+        }
+        std::vector<Value> equal;
+        for (std::size_t i = 0; i < access.equal.size(); ++i)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> value, exactly(access.equal[i], i));
+            if (!value)
+            {
+                found_.emplace(); // no row's column can equal it
+                return Status::Ok();
+            }
+            equal.push_back(std::move(*value));
+        }
+        const std::size_t next = equal.size();
+        const auto find = [&](const std::optional<KeyBound> &low,
+                              const std::optional<KeyBound> &high) -> Result<std::vector<RowId>>
+        {
+            if (auto *tree = dyn_cast<BTreeIndex>(access.index))
+            {
+                return tree->Find(equal, low, high);
+            }
+            return cast<HashTableIndex>(access.index)->Find(equal);
+        };
+        std::vector<RowId> ids;
+        if (access.in.size() > 0)
+        {
+            for (std::size_t i = 0; i < access.in.size(); ++i)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> value, exactly(access.in[i], next));
+                if (!value)
+                {
+                    continue;
+                }
+                equal.push_back(std::move(*value));
+                MAPSQL_ASSIGN_OR_RETURN(const std::vector<RowId> more, find({}, {}));
+                ids.insert(ids.end(), more.begin(), more.end());
+                equal.pop_back();
+            }
+        }
+        else
+        {
+            std::optional<KeyBound> low;
+            std::optional<KeyBound> high;
+            if (access.low)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> value, exactly(*access.low, next));
+                if (!value)
+                {
+                    return Status::Ok(); // a bound that doesn't convert: read everything
+                }
+                low = KeyBound{std::move(*value), access.low_inclusive};
+            }
+            if (access.high)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> value, exactly(*access.high, next));
+                if (!value)
+                {
+                    return Status::Ok();
+                }
+                high = KeyBound{std::move(*value), access.high_inclusive};
+            }
+            MAPSQL_ASSIGN_OR_RETURN(ids, find(low, high));
+        }
+        // In ID order, as a full scan would give them.
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+        found_ = std::move(ids);
+        return Status::Ok();
+    }
+
     const ScanPlan &plan_;
     ExecutionContext &context_;
     std::vector<std::uint32_t> stored_columns_;
     std::vector<ExpressionEvaluator> filters_;
     std::uint32_t group_ = 0;
     RowBatch batch_;
+    std::optional<std::vector<RowId>> found_; // the rows an index found
+    std::size_t next_found_ = 0;
+    const ZoneMapIndex *zone_map_ = nullptr;
+    std::vector<Zone> zones_;
 };
 
 class ValuesOperator final : public PhysicalOperator

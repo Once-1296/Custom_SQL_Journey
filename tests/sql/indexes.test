@@ -162,3 +162,45 @@ query I
 SELECT count(*) FROM notes
 ----
 1
+
+# EXPLAIN shows when a scan reads through an index, and what it asks the index for. The scan
+# still checks its conditions on every row the index finds.
+statement ok
+CREATE TABLE orders (id BIGINT PRIMARY KEY, customer INTEGER, day DATE, total DECIMAL(8, 2))
+
+statement ok
+CREATE INDEX orders_by_customer ON orders (customer, total DESC)
+
+statement ok
+CREATE INDEX orders_by_day ON orders USING zonemap (day)
+
+query T
+EXPLAIN SELECT total FROM orders WHERE id = 7
+----
+Project total
+  Scan orders [id, total] WHERE (id = 7) USING INDEX orders_pkey (id = 7)
+
+query T
+EXPLAIN SELECT id FROM orders WHERE customer = 3 AND total >= 10
+----
+Project id
+  Scan orders [id, customer, total] WHERE (customer = 3) AND (total >= 10) USING INDEX orders_by_customer (customer = 3, total >= 10)
+
+query T
+EXPLAIN SELECT id FROM orders WHERE customer IN (1, 2)
+----
+Project id
+  Scan orders [id, customer] WHERE (customer IN (1, 2)) USING INDEX orders_by_customer (customer IN (1, 2))
+
+query T
+EXPLAIN SELECT id FROM orders WHERE day < CAST('2026-02-01' AS DATE)
+----
+Project id
+  Scan orders [id, day] WHERE (day < CAST('2026-02-01' AS DATE)) USING ZONES orders_by_day (day < CAST('2026-02-01' AS DATE))
+
+# No index helps a condition on a computed value, or one that compares two columns.
+query T
+EXPLAIN SELECT id FROM orders WHERE customer + 1 = 3 OR id = total
+----
+Project id
+  Scan orders [id, customer, total] WHERE (((CAST(customer AS BIGINT) + 1) = 3) OR (id = total))
