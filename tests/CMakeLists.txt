@@ -106,3 +106,14 @@ target_link_libraries(mapsql_unit_tests PRIVATE mapsql::core mapsql_shell mapsql
 mapsql_configure_target(mapsql_unit_tests)
 # Discover tests when CTest runs, so a case added to tests/lexer/ shows up without a rebuild.
 gtest_discover_tests(mapsql_unit_tests DISCOVERY_MODE PRE_TEST)
+
+# The C API's tests, in C: the same suite against an embedded database and against a server.
+add_executable(mapsql_capi_test capi/capi_test.c)
+set_target_properties(mapsql_capi_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
+                                                  LINKER_LANGUAGE CXX)
+target_link_libraries(mapsql_capi_test PRIVATE mapsql::core)
+mapsql_configure_target(mapsql_capi_test)
+foreach(mode IN ITEMS embedded) # the server run arrives with mapsqld
+    add_test(NAME CapiTest.${mode}
+             COMMAND mapsql_capi_test ${mode} ${CMAKE_CURRENT_BINARY_DIR})
+endforeach()

@@ -1,0 +1,57 @@
+#pragma once
+
+// A connection to a database, as the C API sees one: in this process (embedded) or to a mapsqld
+// server over the network. The C API (include/mapsql.h) works through this interface, so both
+// modes behave alike.
+
+#include "catalog/database.h"
+#include "common/status.h"
+#include "engine/session.h"
+#include "types/value.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace mapsql
+{
+
+class Connection
+{
+public:
+    virtual ~Connection() = default;
+
+    // Checks that `sql` is one statement and returns its parameters' names, by number (empty for
+    // a positional one).
+    virtual Result<std::vector<std::string>> Prepare(std::string_view sql) = 0;
+    // Runs one statement with its parameters' values (by number; missing ones are NULL), and
+    // returns every result it produced.
+    virtual Result<std::vector<StatementResult>> Execute(std::string_view sql,
+                                                         std::span<const Value> parameters) = 0;
+    // Runs every statement of a script, discarding rows; the changed-row count of the last
+    // INSERT, UPDATE or DELETE in it, if any.
+    virtual Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) = 0;
+};
+
+// Opens a database in this process: `path` is a file (created if missing), or empty for memory.
+Result<std::unique_ptr<Connection>> OpenEmbedded(const std::string &path,
+                                                 const DatabaseOptions &options);
+
+// The statement of a text that must hold exactly one, for Prepare and Execute; the syntax error
+// (with its span) if it doesn't parse.
+Result<const SyntaxNode *> OnlyStatement(const SyntaxTree &tree);
+
+// Runs one statement with parameter values on a session: the embedded connection's Execute, and
+// the server's.
+Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
+                                               std::span<const Value> parameters);
+// Runs a script on a session, stopping at the first error.
+Result<std::optional<std::uint64_t>> RunScriptOn(Session &session, std::string_view sql);
+// The parameter names of one statement, for Prepare.
+Result<std::vector<std::string>> ParametersOf(std::string_view sql);
+
+} // namespace mapsql

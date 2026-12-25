@@ -1,0 +1,107 @@
+#include "capi/uri.h"
+
+#include <charconv>
+
+namespace mapsql
+{
+namespace
+{
+
+Status Invalid(std::string_view uri, std::string why)
+{
+    return Status(ErrorCode::kInvalidArgument,
+                  "the URI " + std::string(uri) + " " + std::move(why));
+}
+
+} // namespace
+
+Result<Uri> ParseUri(std::string_view text)
+{
+    Uri uri;
+    if (text.starts_with("mapsql://"))
+    {
+        uri.remote = true;
+        std::string_view rest = text.substr(9);
+        if (const std::size_t slash = rest.find('/'); slash != std::string_view::npos)
+        {
+            rest = rest.substr(0, slash); // a database name is for later: the server has one
+        }
+        const std::size_t at = rest.find('@');
+        if (at == std::string_view::npos || at == 0)
+        {
+            return Invalid(text, "needs a user: mapsql://USER@HOST[:PORT]");
+        }
+        uri.user = std::string(rest.substr(0, at));
+        std::string_view host = rest.substr(at + 1);
+        if (const std::size_t colon = host.rfind(':'); colon != std::string_view::npos)
+        {
+            const std::string_view port = host.substr(colon + 1);
+            unsigned value = 0;
+            const auto [end, error] =
+                std::from_chars(port.data(), port.data() + port.size(), value);
+            if (error != std::errc() || end != port.data() + port.size() || value == 0 ||
+                value > 65535)
+            {
+                return Invalid(text, "has a port that isn't from 1 to 65535");
+            }
+            uri.port = static_cast<std::uint16_t>(value);
+            host = host.substr(0, colon);
+        }
+        if (host.empty())
+        {
+            return Invalid(text, "needs a host: mapsql://USER@HOST[:PORT]");
+        }
+        uri.host = std::string(host);
+        return uri;
+    }
+    std::string_view path = text.starts_with("file:") ? text.substr(5) : text;
+    if (const std::size_t question = path.find('?'); question != std::string_view::npos)
+    {
+        std::string_view options = path.substr(question + 1);
+        path = path.substr(0, question);
+        while (!options.empty())
+        {
+            const std::size_t amp = std::min(options.find('&'), options.size());
+            const std::string_view option = options.substr(0, amp);
+            options = amp < options.size() ? options.substr(amp + 1) : std::string_view();
+            const std::size_t equals = option.find('=');
+            const std::string_view key = option.substr(0, equals);
+            const std::string_view value =
+                equals == std::string_view::npos ? std::string_view() : option.substr(equals + 1);
+            if (key != "password_iterations")
+            {
+                return Invalid(text, "has an unknown option " + std::string(key));
+            }
+            std::uint32_t iterations = 0;
+            const auto [end, error] =
+                std::from_chars(value.data(), value.data() + value.size(), iterations);
+            if (error != std::errc() || end != value.data() + value.size() || iterations == 0)
+            {
+                return Invalid(text, "has password_iterations that isn't a positive number");
+            }
+            uri.options.password_iterations = iterations;
+        }
+    }
+    if (path.empty())
+    {
+        return Invalid(text, "names no file; use :memory: for a database in memory");
+    }
+    if (path != ":memory:")
+    {
+        uri.path = std::string(path);
+    }
+    return uri;
+}
+
+Result<std::unique_ptr<Connection>> OpenUri(std::string_view text, std::string_view password)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const Uri uri, ParseUri(text));
+    if (uri.remote)
+    {
+        static_cast<void>(password);
+        return Status(ErrorCode::kNotSupported, "connecting to a server isn't built yet");
+    }
+    return OpenEmbedded(uri.path, uri.options);
+}
+
+} // namespace mapsql
