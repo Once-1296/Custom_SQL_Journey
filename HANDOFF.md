@@ -680,28 +680,40 @@ each part. Parts 8 and 9 are next, so their notes are the longest.
 
 ---
 
-## 11. Security review (for the user's decision)
+## 11. Security review
 
-Found while building Parts 6 and 7; nothing here is fixed yet unless it says so. Severity is for
-a server reachable from a network, which the default (listening on every address) makes likely.
+Found while building Parts 6 and 7. On 2026-12-25 the user asked for 1 to 7 to be fixed, and the
+rest where they matter; they chose in-house Noise-style encryption for 1 and a superuser flag for
+3. Severity is for a server reachable from a network. Status as of the commits on `v2/part_7`:
 
-| # | Issue | Severity | Suggested fix |
+| # | Issue | Severity | Status |
 |---|---|---|---|
-| 1 | Traffic is unencrypted (the user's choice): statements and rows can be read, and after login a man in the middle can inject statements into the session (SCRAM protects the login, not what follows). | High on untrusted networks | TLS later; until then the docs say: listen on 127.0.0.1 and use an SSH tunnel or a VPN |
-| 2 | The server listens on 0.0.0.0 by default (the user's choice, against the 127.0.0.1 recommendation). | Medium | Keep, with the warning `mapsqld` prints; or default to 127.0.0.1 |
-| 3 | No privileges until Part 10: any user who logs in can do anything, including `ALTER USER` on other users (taking over their accounts) and `DROP USER`. | High with more than one user | Part 10; until then, a server should have one user, or only trusted ones |
-| 4 | Memory exhaustion before login: a frame header may announce up to 1 GiB, and the server allocates that before reading it, for anyone who connects. | High | A small limit (say 64 KiB) until a connection has logged in |
-| 5 | One stalled client stalls everyone: the server is single-threaded and waits up to 30 s for a message to finish, so a client sending a byte every 29 s blocks every other client indefinitely. | High (easy denial of service) | Non-blocking reads with per-connection buffers now, or Part 9's concurrency; a limit on connections |
-| 6 | No limit on login attempts or connections (online password guessing; the PBKDF2 cost falls on the guesser's machine, which slows them a little). | Medium | Per-address backoff or a lockout, and a connection cap |
-| 7 | New database files are created world-readable (0644 with the usual umask), and they hold each user's salt, StoredKey and ServerKey: enough for an offline dictionary attack, and to impersonate the server to clients. SQL can't read `mapsql_users`, but anyone who can read the file can. | Medium | Create files 0600 (and the WAL in Part 9); document it |
-| 8 | Unknown users' made-up salts come from a secret made at each start, so across a restart they change while real users' salts don't; someone watching across restarts can tell real names. The unknown-user path also skips one HMAC, a tiny timing difference. | Low | Keep the secret in `mapsql_settings`; compute the proof check for unknown users too |
-| 9 | Passwords in SQL text (`CREATE USER ... WITH PASSWORD '...'`) can end up in shell history, logs and scripts. `mapsqld --add-user` avoids it (stdin, no echo). | Low | Document; a shell that keeps history should leave such lines out |
-| 10 | The protocol reader and the server have unit tests but no fuzzing; they parse bytes from anyone who connects. | Medium | A libFuzzer target for `MessageReader` and the server's message handling (Part 11, or now) |
-| 11 | Bindings pass lengths to the C API as `int`, so a single text or blob over 2 GiB would be cut or misread. | Low | Check lengths in the bindings and refuse values over `INT_MAX` with a clear error |
-| 12 | Embedded mode has no authentication at all: anyone who can open the file has everything (by design; Part 10's privileges only bind in server mode). | By design | Document, as the roadmap does |
+| 1 | Traffic was unencrypted | High | **Fixed** (`fcd5df8a`, `9e355e82`): protocol 2 is Noise_NX_25519_ChaChaPoly_SHA256 (`net/noise.h`, `net/secure_channel.h`), SCRAM signs the handshake hash, clients can pin `?server_key=` |
+| 2 | Listened on 0.0.0.0 by default | Medium | **Fixed**: the default is 127.0.0.1 |
+| 3 | Any user could change or drop every user | High | **Fixed** (`899646ac`): only superusers manage users; table privileges are still Part 10 |
+| 4 | Memory exhaustion before login | High | **Fixed** (`9e355e82`): 64 KiB frames before login, refused from the header |
+| 5 | One stalled client stalled everyone | High | **Fixed** (`9e355e82`): non-blocking sockets, `server/server_connection.h` per connection |
+| 6 | No limit on logins or connections | Medium | **Fixed** (`9e355e82`): `ServerLimits`, `LoginThrottle` |
+| 7 | Files were created world-readable | Medium | **Fixed**: new files are 0600 (POSIX); `mapsqld` warns about a file others can reach |
+| 8 | Unknown users' salts changed on restart; a skipped HMAC | Low | **Fixed** (`9e355e82`): `login_secret` in `mapsql_settings`, made-up keys checked like real ones |
+| 9 | Passwords in SQL text reach shell history | Low | **Documented** (server chapter, "Passwords in SQL"); `mapsqld --add-user` is the way |
+| 10 | Protocol and server weren't fuzzed | Medium | **Fixed**: `mapsql_server_fuzzer` (four modes, through the real handshake and login). Its first minutes found a result payload whose row count made a client run out of memory (fixed: counts are checked against the bytes left); then 88,000 inputs ran clean under ASan |
+| 11 | Bindings cut values over 2 GiB (Rust could read past a string) | Low | **Fixed**: every binding refuses them with a DataError |
+| 12 | Embedded mode has no authentication | By design | **Documented** (server chapter, "Keeping the file safe") |
 
-Recommended to fix before anyone runs a server on a network: 4, 5 and 7 (small, contained
-changes), then 6. 1 and 3 are Part 10/11 work the docs already warn about.
+Still open, to keep in mind:
+
+- **A long statement holds up the whole server**, logged-in users only (an endless `WHILE` is
+  one). Part 9's concurrency helps readers; a statement timeout or interrupt would be the fix.
+- **X25519 costs about 0.4 ms**, three per handshake: a flood of handshakes costs the server CPU
+  even within the connection limits. A per-address rate of new connections would bound it.
+- **Without a pinned key**, a fake server collects a proof it can guess the password from
+  offline (as with TLS without certificate checks). Pinning is optional by design.
+- `mapsql_column_bytes` returns `int`: a value over 2 GiB made inside the database (by SQL
+  string functions) would be misread by the bindings.
+- The crypto is MapSQL's own, checked against RFC vectors, another Noise implementation and
+  OpenSSL (1,000 random cases), but not audited. Part 11's fuzzing should keep running the
+  server fuzzer.
 
 ## 12. Memory
 

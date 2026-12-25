@@ -80,6 +80,7 @@ public:
     Result<Value> ReadValue();
     Result<StatementResult> ReadResult();
     bool AtEnd() const noexcept { return at_ == bytes_.size(); }
+    std::size_t Remaining() const noexcept { return bytes_.size() - at_; }
 
 private:
     Status Need(std::size_t count) const;

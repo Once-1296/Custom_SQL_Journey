@@ -37,6 +37,11 @@ public:
 
     // Encrypts the message's frame as records, appended to `out`.
     Status Seal(MessageType type, const MessageWriter &payload, std::vector<std::uint8_t> &out);
+    // Encrypts bytes of the stream as they are, whole frames or not (the fuzzer sends any bytes).
+    Status SealRaw(std::span<const std::uint8_t> bytes, std::vector<std::uint8_t> &out)
+    {
+        return SealBytes(bytes, {}, out);
+    }
     // Decrypts every whole record at the front of `raw` into `plain`. kIoError if a record
     // doesn't authenticate or is too short to.
     Status Open(ByteQueue &raw, ByteQueue &plain);

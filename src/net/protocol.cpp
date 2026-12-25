@@ -204,6 +204,12 @@ Result<StatementResult> MessageReader::ReadResult()
 {
     StatementResult result;
     MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t columns, U32());
+    // Counts are checked against the bytes left before anything is allocated for them: a column
+    // takes at least 8 bytes (its name and type) and a value at least 5 (its type and NULL flag).
+    if (std::uint64_t{columns} * 8 > Remaining())
+    {
+        return Malformed();
+    }
     for (std::uint32_t i = 0; i < columns; ++i)
     {
         MAPSQL_ASSIGN_OR_RETURN(std::string name, Bytes());
@@ -222,6 +228,11 @@ Result<StatementResult> MessageReader::ReadResult()
         result.types.push_back(type);
     }
     MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t rows, U32());
+    // Rows of no columns take no bytes, so only a count that fits the rest can be believed.
+    if ((columns == 0 && rows != 0) || std::uint64_t{rows} * columns * 5 > Remaining())
+    {
+        return Malformed();
+    }
     for (std::uint32_t r = 0; r < rows; ++r)
     {
         std::vector<Value> row;

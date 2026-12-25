@@ -103,6 +103,29 @@ TEST(ProtocolTest, AShortOrGarbledPayloadIsAnErrorNotACrash)
     EXPECT_EQ(long_reader.Bytes().GetStatus().Code(), ErrorCode::kIoError);
 }
 
+// Found by the server fuzzer: a result that claims four billion rows of no columns took no bytes
+// to say so, and reading it ran out of memory. Counts must fit the bytes that follow.
+TEST(ProtocolTest, CountsLargerThanTheirBytesAreRefusedBeforeAllocating)
+{
+    MessageWriter rows_of_nothing;
+    rows_of_nothing.U32(0);           // columns
+    rows_of_nothing.U32(0xFFFF'FFFF); // rows
+    EXPECT_EQ(ReaderOf(rows_of_nothing).ReadResult().GetStatus().Message(),
+              "a malformed message arrived");
+    MessageWriter many_columns;
+    many_columns.U32(1'000'000);
+    many_columns.Bytes("only one");
+    EXPECT_EQ(ReaderOf(many_columns).ReadResult().GetStatus().Message(),
+              "a malformed message arrived");
+    MessageWriter many_rows;
+    many_rows.U32(1);
+    many_rows.Bytes("a");
+    many_rows.Bytes("BIGINT");
+    many_rows.U32(1'000'000);
+    EXPECT_EQ(ReaderOf(many_rows).ReadResult().GetStatus().Message(),
+              "a malformed message arrived");
+}
+
 TEST(ProtocolTest, FramesAndErrorsCrossASocket)
 {
     Result<Socket> listener = Socket::Listen("127.0.0.1", 0);
