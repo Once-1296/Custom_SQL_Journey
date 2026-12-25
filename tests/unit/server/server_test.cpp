@@ -24,7 +24,9 @@ protected:
                  ("mapsql_server_test_" + std::to_string(std::random_device{}())))
                     .string();
         {
-            std::unique_ptr<Database> database = Database::OpenPath(path_).Value();
+            DatabaseOptions options;
+            options.password_iterations = 1000;
+            std::unique_ptr<Database> database = Database::OpenPath(path_, options).Value();
             ASSERT_TRUE(database->CreateUser({"ada", MakeScramCredentials("hunter2", 1000).Value()})
                             .IsOk());
             ASSERT_TRUE(database->CreateUser({"nopassword", std::nullopt}).IsOk());
@@ -96,6 +98,7 @@ TEST_F(ServerTest, AnUnknownUsersChallengeIsAsSteadyAsARealOne)
     const auto unknown = ChallengeFor(server_->Port(), "nobody");
     EXPECT_EQ(ChallengeFor(server_->Port(), "nobody"), unknown);
     EXPECT_EQ(unknown.first.size(), real.first.size());
+    EXPECT_EQ(unknown.second, real.second); // every user has the database's count
     EXPECT_NE(unknown.first, ChallengeFor(server_->Port(), "someone").first);
 }
 

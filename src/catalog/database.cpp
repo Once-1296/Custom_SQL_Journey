@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <charconv>
 #include <set>
 #include <utility>
 
@@ -21,6 +22,26 @@ constexpr std::size_t kViewsSlot = 3;
 constexpr char kNameSeparator = '\x1F';
 constexpr std::size_t kRoutinesSlot = 4;
 constexpr std::size_t kUsersSlot = 5;
+constexpr std::size_t kSettingsSlot = 6;
+constexpr std::string_view kPasswordIterationsSetting = "password_iterations";
+// More rounds than a client accepts in a challenge (client/remote.cpp) would lock everyone out.
+constexpr std::uint32_t kMaxPasswordIterations = 10'000'000;
+
+std::vector<LogicalType> SettingsTypes()
+{
+    return {LogicalType::Text(), LogicalType::Text()};
+}
+
+Status CheckPasswordIterations(std::uint64_t iterations)
+{
+    if (iterations < 1 || iterations > kMaxPasswordIterations)
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "password iterations must be from 1 to 10000000, not " +
+                          std::to_string(iterations));
+    }
+    return Status::Ok();
+}
 
 std::vector<LogicalType> UsersTypes()
 {
@@ -441,7 +462,9 @@ Result<std::unique_ptr<Database>> Database::Create(std::unique_ptr<File> file,
     std::unique_ptr<Database> database(new Database());
     MAPSQL_ASSIGN_OR_RETURN(
         database->pager_, Pager::Create(std::move(file), {options.page_size, options.cache_pages}));
-    database->password_iterations_ = options.password_iterations;
+    database->password_iterations_ =
+        options.password_iterations.value_or(kDefaultPasswordIterations);
+    MAPSQL_RETURN_IF_ERROR(CheckPasswordIterations(database->password_iterations_));
     MAPSQL_RETURN_IF_ERROR(database->Bootstrap());
     return database;
 }
@@ -452,8 +475,19 @@ Result<std::unique_ptr<Database>> Database::Open(std::unique_ptr<File> file,
     std::unique_ptr<Database> database(new Database());
     MAPSQL_ASSIGN_OR_RETURN(database->pager_,
                             Pager::Open(std::move(file), {options.page_size, options.cache_pages}));
-    database->password_iterations_ = options.password_iterations;
+    // A file from before settings existed takes the given count, or the default.
+    database->password_iterations_ =
+        options.password_iterations.value_or(kDefaultPasswordIterations);
     MAPSQL_RETURN_IF_ERROR(database->Load());
+    if (options.password_iterations &&
+        *options.password_iterations != database->password_iterations_)
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "the database hashes passwords with " +
+                          std::to_string(database->password_iterations_) + " rounds, not " +
+                          std::to_string(*options.password_iterations) +
+                          "; change that with mapsqld FILE --password-iterations N");
+    }
     return database;
 }
 
@@ -493,6 +527,10 @@ Status Database::Bootstrap()
     pager_->SetRoot(kRoutinesSlot, routines_->Root());
     MAPSQL_ASSIGN_OR_RETURN(users_, TableStore::Create(*pager_, UsersTypes(), RowLayout(5)));
     pager_->SetRoot(kUsersSlot, users_->Root());
+    MAPSQL_ASSIGN_OR_RETURN(settings_, TableStore::Create(*pager_, SettingsTypes(), RowLayout(2)));
+    pager_->SetRoot(kSettingsSlot, settings_->Root());
+    MAPSQL_RETURN_IF_ERROR(
+        SetSetting(std::string(kPasswordIterationsSetting), std::to_string(password_iterations_)));
     return pager_->Flush();
 }
 
@@ -681,6 +719,46 @@ Status Database::Load()
     {
         MAPSQL_ASSIGN_OR_RETURN(users_, TableStore::Create(*pager_, UsersTypes(), RowLayout(5)));
         pager_->SetRoot(kUsersSlot, users_->Root());
+    }
+    if (const PageId settings_root = pager_->Root(kSettingsSlot); settings_root.IsValid())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(
+            settings_, TableStore::Open(*pager_, settings_root, SettingsTypes(), RowLayout(2)));
+        MAPSQL_RETURN_IF_ERROR(settings_->Scan(
+            AllColumns(2),
+            [&](RowId row, std::span<const Value> values) -> Status
+            {
+                if (values[0].IsNull() || values[1].IsNull())
+                {
+                    return DamagedFile("the catalog has a setting without a name or value");
+                }
+                settings_by_name_.insert_or_assign(
+                    std::string(values[0].GetBytes()),
+                    std::pair{std::string(values[1].GetBytes()), row});
+                return Status::Ok();
+            }));
+        const auto iterations = settings_by_name_.find(kPasswordIterationsSetting);
+        if (iterations == settings_by_name_.end())
+        {
+            return DamagedFile("the catalog has no password_iterations setting");
+        }
+        std::uint64_t count = 0;
+        const std::string &text = iterations->second.first;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), count);
+        if (error != std::errc() || end != text.data() + text.size() ||
+            !CheckPasswordIterations(count).IsOk())
+        {
+            return DamagedFile("the catalog's password_iterations setting isn't a valid count");
+        }
+        password_iterations_ = static_cast<std::uint32_t>(count);
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(settings_,
+                                TableStore::Create(*pager_, SettingsTypes(), RowLayout(2)));
+        pager_->SetRoot(kSettingsSlot, settings_->Root());
+        MAPSQL_RETURN_IF_ERROR(SetSetting(std::string(kPasswordIterationsSetting),
+                                          std::to_string(password_iterations_)));
     }
     std::map<std::uint64_t, Columns> columns_of;
     MAPSQL_RETURN_IF_ERROR(columns_->Scan(
@@ -1409,6 +1487,32 @@ Status Database::DropUser(std::string_view name)
     }
     MAPSQL_RETURN_IF_ERROR(users_->Delete(it->second.row));
     users_by_name_.erase(it);
+    return Status::Ok();
+}
+
+Status Database::SetPasswordIterations(std::uint32_t iterations)
+{
+    MAPSQL_RETURN_IF_ERROR(CheckPasswordIterations(iterations));
+    MAPSQL_RETURN_IF_ERROR(
+        SetSetting(std::string(kPasswordIterationsSetting), std::to_string(iterations)));
+    password_iterations_ = iterations;
+    return Status::Ok();
+}
+
+Status Database::SetSetting(const std::string &name, std::string value)
+{
+    const std::vector<Value> values = {Value::Text(name), Value::Text(value)};
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row, settings_->Append(values));
+    const auto it = settings_by_name_.find(name);
+    if (it != settings_by_name_.end())
+    {
+        MAPSQL_RETURN_IF_ERROR(settings_->Delete(it->second.second));
+        it->second = {std::move(value), row};
+    }
+    else
+    {
+        settings_by_name_.emplace(name, std::pair{std::move(value), row});
+    }
     return Status::Ok();
 }
 

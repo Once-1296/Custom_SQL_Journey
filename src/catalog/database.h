@@ -183,9 +183,11 @@ struct DatabaseOptions
     // The page size of a new database; an existing one keeps its own.
     std::uint32_t page_size = kDefaultPageSize;
     std::size_t cache_pages = 2048;
-    // PBKDF2 rounds for new passwords: more is slower to crack and slower to log in. Tests
-    // lower it.
-    std::uint32_t password_iterations = kDefaultPasswordIterations;
+    // PBKDF2 rounds for passwords, for a new database (kDefaultPasswordIterations when unset):
+    // more is slower to crack and slower to log in, and tests lower it. A database keeps its
+    // count in the file; opening one with a different count is an error (SetPasswordIterations
+    // changes it).
+    std::optional<std::uint32_t> password_iterations = std::nullopt;
 };
 
 // A database: one file holding a catalog of tables, each stored as its layout map says.
@@ -200,6 +202,7 @@ struct DatabaseOptions
 //   mapsql_views (name TEXT, columns TEXT, sql TEXT)
 //   mapsql_routines (name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT)
 //   mapsql_users (name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB)
+//   mapsql_settings (name TEXT, value TEXT): password_iterations
 // (column lists as positions: "0,2"; a view's column names separated by U+001F). A file from
 // before constraints, views or routines gets those tables when it is opened. A routine's
 // parameters are "name TYPE" pairs separated by U+001F.
@@ -268,7 +271,12 @@ public:
     Status DropUser(std::string_view name);
     const UserSchema *FindUser(std::string_view name) const;
     std::vector<const UserSchema *> Users() const;
+    // The PBKDF2 rounds every new password gets, the same for every user so that a server's
+    // login challenges can't tell real users from unknown names (docs/reference/server.md).
     std::uint32_t PasswordIterations() const noexcept { return password_iterations_; }
+    // Changes the rounds for passwords set from now on; users keep their old count until their
+    // passwords change.
+    Status SetPasswordIterations(std::uint32_t iterations);
     // The table, or nullptr.
     Table *FindTable(std::string_view name) const;
     // Every user table, by name.
@@ -284,6 +292,8 @@ public:
 private:
     Database() = default;
     Status Bootstrap();
+    // Writes a setting to mapsql_settings.
+    Status SetSetting(const std::string &name, std::string value);
     Status Load();
     Status AddToCatalog(Table &table);
     Status RemoveFromCatalog(Table &table);
@@ -318,6 +328,8 @@ private:
         RowId row;
     };
     std::map<std::string, StoredUser, std::less<>> users_by_name_;
+    std::unique_ptr<TableStore> settings_; // mapsql_settings
+    std::map<std::string, std::pair<std::string, RowId>, std::less<>> settings_by_name_;
     std::uint32_t password_iterations_ = kDefaultPasswordIterations;
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;
     std::uint64_t next_id_ = 1;

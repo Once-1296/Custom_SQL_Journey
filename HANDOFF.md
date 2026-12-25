@@ -16,7 +16,7 @@ Written 2026-12-24 and updated 2026-12-25, after Part 6 was built (branch `v2/pa
 1. `git switch v2/part_6` and read this whole file. `v2/part_4` and `v2/part_5` are on GitHub and
    green in CI on all five platforms. `v2/part_6` is local; ask before pushing it (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (785 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
+   (787 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
    every commit.
 3. **Parts 4, 5 and 6 are built** (sections 7, 7.4 and 7.5). They need the user's review
    (section 9).
@@ -122,7 +122,7 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 6. C API, wire protocol, server | `v2/part_6` (local, from `v2/part_5`) | **Built, in review**; done-when met |
 | 7–11 | | See `ROADMAP.md` and section 10 |
 
-**785 tests** pass on `v2/part_6` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
+**787 tests** pass on `v2/part_6` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
 Clang) and Release.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
@@ -470,7 +470,7 @@ One commit, `Run scripts: variables, control flow, functions and procedures`:
 
 ### 7.5 Part 6 (C API, wire protocol, server), done
 
-Six commits on `v2/part_6`:
+The commits on `v2/part_6`, in order:
 
 - `engine/parameters.h`: SQLite-style parameter numbering; the binder asks
   `ScriptNames::Parameter(offset)` for a parameter's value (only at the top level of a script).
@@ -489,6 +489,11 @@ Six commits on `v2/part_6`:
 - Tests: `tests/capi/capi_test.c` (C, run four ways: library and amalgamation, embedded and
   server), `tests/unit/net/protocol_test.cpp`, `tests/unit/server/server_test.cpp`,
   `tests/sql/users.test`, crypto and SCRAM vectors.
+- One PBKDF2 iteration count per database, in `mapsql_settings (name, value)` (root slot 6,
+  created on open for older files); `DatabaseOptions::password_iterations` only applies to a new
+  database, and a different one for an existing file is an error. `mapsqld FILE
+  --password-iterations N` changes it (`Database::SetPasswordIterations`). The user chose this
+  ("A+C") so login challenges can't tell real users from unknown names.
 - Decisions: the user chose three (server chapter); the rest are pending review at the end of
   `docs/reference/c-api.md` and `server.md`. Windows socket code is built only in CI.
 

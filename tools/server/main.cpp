@@ -11,6 +11,7 @@
 #include <chrono>
 #include <csignal>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -41,6 +42,8 @@ void PrintUsage(std::ostream &out)
            "  mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE\n"
            "  mapsqld FILE --add-user NAME                    add a user (or change a password),\n"
            "                                                  reading the password from stdin\n"
+           "  mapsqld FILE --password-iterations N            set the PBKDF2 rounds for passwords\n"
+           "                                                  set from now on\n"
            "  mapsqld --version | --help\n"
            "ADDRESS is 0.0.0.0 (every address, the default) or one address such as 127.0.0.1;\n"
            "PORT is 5480 by default. Traffic is NOT encrypted: on a network you don't trust,\n"
@@ -133,6 +136,45 @@ int AddUser(const std::string &path, const std::string &name)
     return 0;
 }
 
+// Changes the rounds and says who keeps the old count: until their passwords change, a server's
+// challenges tell them apart from unknown names (docs/reference/server.md).
+int SetIterations(const std::string &path, std::uint32_t iterations)
+{
+    mapsql::Result<std::unique_ptr<mapsql::Database>> database =
+        mapsql::Database::OpenPath(path, {});
+    if (!database.IsOk())
+    {
+        std::cerr << "mapsqld: " << database.GetStatus().Message() << '\n';
+        return 1;
+    }
+    mapsql::Status status = (*database)->SetPasswordIterations(iterations);
+    if (status.IsOk())
+    {
+        status = (*database)->Flush();
+    }
+    if (!status.IsOk())
+    {
+        std::cerr << "mapsqld: " << status.Message() << '\n';
+        return 1;
+    }
+    std::cout << "passwords set from now on get " << iterations << " rounds\n";
+    std::size_t behind = 0;
+    for (const mapsql::UserSchema *user : (*database)->Users())
+    {
+        if (user->credentials && user->credentials->iterations != iterations)
+        {
+            ++behind;
+        }
+    }
+    if (behind > 0)
+    {
+        std::cout << behind << (behind == 1 ? " user keeps" : " users keep")
+                  << " the old count until their passwords change; until then a server's "
+                     "challenges tell them apart from unknown names\n";
+    }
+    return 0;
+}
+
 int Serve(const mapsql::Server::Options &options)
 {
     mapsql::Result<std::unique_ptr<mapsql::Server>> server = mapsql::Server::Start(options);
@@ -177,6 +219,7 @@ int main(int argc, char **argv)
     mapsql::Server::Options options;
     options.path = std::string(args[0]);
     std::string add_user;
+    std::optional<std::uint32_t> iterations;
     for (std::size_t i = 1; i < args.size(); ++i)
     {
         const bool has_value = i + 1 < args.size();
@@ -196,6 +239,19 @@ int main(int argc, char **argv)
             }
             options.port = static_cast<std::uint16_t>(port);
         }
+        else if (args[i] == "--password-iterations" && has_value)
+        {
+            const std::string_view text = args[++i];
+            std::uint32_t count = 0;
+            const auto [end, error] =
+                std::from_chars(text.data(), text.data() + text.size(), count);
+            if (error != std::errc() || end != text.data() + text.size())
+            {
+                std::cerr << "mapsqld: " << text << " isn't a number of rounds\n";
+                return 2;
+            }
+            iterations = count;
+        }
         else if (args[i] == "--add-user" && has_value)
         {
             add_user = std::string(args[++i]);
@@ -205,6 +261,15 @@ int main(int argc, char **argv)
             PrintUsage(std::cerr);
             return 2;
         }
+    }
+    if (iterations && !add_user.empty())
+    {
+        PrintUsage(std::cerr);
+        return 2;
+    }
+    if (iterations)
+    {
+        return SetIterations(options.path, *iterations);
     }
     return add_user.empty() ? Serve(options) : AddUser(options.path, add_user);
 }

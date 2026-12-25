@@ -227,14 +227,20 @@ wide when *D* ≤ 256, two when *D* ≤ 65,536, otherwise four (0 for NULLs).
 
 ## The catalog
 
-The catalog is two system tables, stored with the row layout like any other table and found
-through the file header's root slots 0 and 1 (`src/catalog/database.h`):
+The catalog is a set of system tables, stored with the row layout like any other table and found
+through the file header's root slots (`src/catalog/database.h`):
 
-| Table | Columns |
-|---|---|
-| `mapsql_tables` | `id BIGINT, name TEXT, root BIGINT, layout TEXT` |
-| `mapsql_columns` | `table_id BIGINT, position INTEGER, name TEXT, type TEXT, not_null BOOLEAN, default_sql TEXT` |
+| Slot | Table | Columns |
+|---|---|---|
+| 0 | `mapsql_tables` | `id BIGINT, name TEXT, root BIGINT, layout TEXT` |
+| 1 | `mapsql_columns` | `table_id BIGINT, position INTEGER, name TEXT, type TEXT, not_null BOOLEAN, default_sql TEXT` |
+| 2 | `mapsql_constraints` | `table_id BIGINT, kind TEXT, name TEXT, columns TEXT, check_sql TEXT, references TEXT, referenced_columns TEXT, on_delete TEXT, on_update TEXT` |
+| 3 | `mapsql_views` | `name TEXT, columns TEXT, sql TEXT` |
+| 4 | `mapsql_routines` | `name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT` |
+| 5 | `mapsql_users` | `name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB` |
+| 6 | `mapsql_settings` | `name TEXT, value TEXT`; holds `password_iterations` |
 
+Slots 2 to 6 came after the first file format; opening an older file adds the tables it lacks.
 `layout` holds the normalized layout JSON, so a database file describes itself completely. Names
 starting with `mapsql_` are reserved.
 

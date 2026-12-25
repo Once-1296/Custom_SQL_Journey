@@ -14,6 +14,7 @@ connect with a `mapsql://USER@HOST:PORT` URI (see the [C API](c-api.md)).
 ```text
 mapsqld FILE --add-user NAME                    add a user, or change their password
 mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE
+mapsqld FILE --password-iterations N            set the rounds for passwords set from now on
 mapsqld --version | --help
 ```
 
@@ -54,6 +55,22 @@ password, an unknown user and a user without a password all get the same answer,
 or password is wrong". Unknown users even get a made-up challenge that stays the same from try to
 try, as a real one does, so the answer doesn't reveal which names exist.
 
+That depends on every user's challenge looking alike, iteration count included. So a database has
+**one** count for every password, kept in its file (the system table `mapsql_settings`) and set
+when the file is created. `mapsqld FILE --password-iterations N` changes it on purpose, say to
+raise it as computers get faster. Each password set after that, by `--add-user` or `ALTER USER`,
+gets the new count; users who haven't changed their password keep the old one, and until they do,
+their challenges show a count unknown names don't get, so those names can be told apart. The
+command says how many users that is:
+
+```text
+$ mapsqld shop.db --password-iterations 200000
+passwords set from now on get 200000 rounds
+2 users keep the old count until their passwords change; until then a server's challenges tell them apart from unknown names
+```
+
+The server can't upgrade them by itself: it never sees a password, only keys derived from it.
+
 What the login does *not* protect is everything after it; see the warning above.
 
 ## Sessions
@@ -80,7 +97,8 @@ Made while building Part 6.
 | Decision | Alternatives | Why |
 |---|---|---|
 | The SCRAM exchange is RFC 5802's arithmetic in MapSQL's own binary framing, with no channel binding | RFC 5802's text messages (as PostgreSQL uses) | The wire protocol is binary anyway; the framing signs every field with its length, so nothing can be confused. Without TLS there is no channel to bind |
-| Unknown users get a made-up challenge: a stable salt (an HMAC of the name under a per-start secret) and the database's default iterations | Say "no such user" | Names can't be probed. A user created with non-default iterations is still distinguishable by the count; making that hidden too costs every login the larger count |
+| Unknown users get a made-up challenge: a stable salt (an HMAC of the name under a per-start secret) and the database's iteration count | Say "no such user" | Names can't be probed |
+| One iteration count per database, kept in the file; changing it is a deliberate command, and a user moves to the new count when their password changes (your choice "A+C" after the Part 6 build) | Per-user counts from each open's options; made-up counts drawn from the real users' counts | Different counts would let a challenge tell real users from unknown names. The only gap left is after a deliberate change, and `mapsqld` says how many users it affects |
 | Users without a password can't log in to a server | Let them in with an empty password | `CREATE USER x` without a password is for Part 10's privileges, not a way in |
 | One thread answers every connection, one request at a time | A thread per connection | Without Part 9's locking, statements must not run at the same time anyway |
 | A client that stalls in the middle of a message for 30 seconds is dropped | No timeout; a configurable one | One stalled client would otherwise stop the whole single-threaded server |

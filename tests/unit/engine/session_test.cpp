@@ -188,5 +188,20 @@ TEST_F(SessionTest, TheRunStopsAtTheFirstError)
     EXPECT_EQ(database_->FindTable("b"), nullptr);
 }
 
+// A changed password gets the database's current rounds; other users keep theirs until then.
+TEST(SessionUsersTest, AChangedPasswordMovesToTheCurrentIterations)
+{
+    DatabaseOptions options;
+    options.password_iterations = 1000;
+    std::unique_ptr<Database> database = Database::InMemory(options).Value();
+    Session session(*database);
+    ASSERT_TRUE(
+        session.Run("CREATE USER ada WITH PASSWORD 'a'; CREATE USER bob WITH PASSWORD 'b'").IsOk());
+    ASSERT_TRUE(database->SetPasswordIterations(2000).IsOk());
+    ASSERT_TRUE(session.Run("ALTER USER ada WITH PASSWORD 'a2'").IsOk());
+    EXPECT_EQ(database->FindUser("ada")->credentials->iterations, 2000u);
+    EXPECT_EQ(database->FindUser("bob")->credentials->iterations, 1000u);
+}
+
 } // namespace
 } // namespace mapsql

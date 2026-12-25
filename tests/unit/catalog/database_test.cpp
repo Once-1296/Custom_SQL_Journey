@@ -287,6 +287,34 @@ TEST_F(DatabaseTest, ALayoutMustFitThePageSize)
     EXPECT_TRUE(database_->CreateTable(wide, RowLayout(61)).IsOk());
 }
 
+TEST(DatabaseFileTest, ThePasswordIterationsStayWithTheFile)
+{
+    const std::string path = (std::filesystem::temp_directory_path() /
+                              ("mapsql_iterations_test_" + std::to_string(std::random_device{}())))
+                                 .string();
+    DatabaseOptions created;
+    created.password_iterations = 1000;
+    ASSERT_TRUE(Database::OpenPath(path, created).IsOk());
+    // Opened without a count, or with the same one: the file's count.
+    EXPECT_EQ(Database::OpenPath(path).Value()->PasswordIterations(), 1000u);
+    EXPECT_EQ(Database::OpenPath(path, created).Value()->PasswordIterations(), 1000u);
+    // A different one is refused rather than quietly mixing counts.
+    DatabaseOptions other;
+    other.password_iterations = 5000;
+    EXPECT_EQ(Database::OpenPath(path, other).GetStatus().Message(),
+              "the database hashes passwords with 1000 rounds, not 5000; change that with "
+              "mapsqld FILE --password-iterations N");
+    {
+        std::unique_ptr<Database> database = Database::OpenPath(path).Value();
+        EXPECT_EQ(database->SetPasswordIterations(0).Message(),
+                  "password iterations must be from 1 to 10000000, not 0");
+        ASSERT_TRUE(database->SetPasswordIterations(5000).IsOk());
+        ASSERT_TRUE(database->Flush().IsOk());
+    }
+    EXPECT_EQ(Database::OpenPath(path, other).Value()->PasswordIterations(), 5000u);
+    std::filesystem::remove(path);
+}
+
 TEST(DatabaseFileTest, OpenPathCreatesTheFileAndOpensItLater)
 {
     const std::string path = (std::filesystem::temp_directory_path() /
