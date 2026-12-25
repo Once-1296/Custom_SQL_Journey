@@ -7,6 +7,7 @@ add_library(mapsql_core
     capi/uri.cpp
     catalog/database.cpp
     client/connection.cpp
+    client/remote.cpp
     common/arena.cpp
     common/crc32c.cpp
     common/crypto.cpp
@@ -30,6 +31,8 @@ add_library(mapsql_core
     execution/functions.cpp
     execution/vector.cpp
     layout/layout.cpp
+    net/protocol.cpp
+    net/socket.cpp
     parser/ast.cpp
     parser/lexer.cpp
     parser/parser.cpp
@@ -37,6 +40,7 @@ add_library(mapsql_core
     parser/token.cpp
     planner/logical_plan.cpp
     planner/optimizer.cpp
+    server/server.cpp
     storage/buffer_pool.cpp
     storage/file.cpp
     storage/overflow.cpp
@@ -68,6 +72,9 @@ target_compile_definitions(mapsql_core PRIVATE
 mapsql_configure_target(mapsql_core)
 
 # Secure random bytes come from the system: BCrypt on Windows (common/crypto.cpp).
+# Sockets are Winsock on Windows; the server runs on a thread of its own.
 if(WIN32)
-    target_link_libraries(mapsql_core PRIVATE bcrypt)
+    target_link_libraries(mapsql_core PRIVATE bcrypt ws2_32)
 endif()
+find_package(Threads REQUIRED)
+target_link_libraries(mapsql_core PUBLIC Threads::Threads)

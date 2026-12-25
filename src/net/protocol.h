@@ -1,0 +1,96 @@
+#pragma once
+
+// The wire protocol between the client (client/remote.h) and mapsqld (server/server.h),
+// described in docs/internals/protocol.md. Every message is a frame:
+//
+//   type (1 byte) | payload length (4 bytes, little-endian) | payload
+//
+// Payloads are built from integers (little-endian), strings and blobs (a 4-byte length, then the
+// bytes) and values (their type as SQL writes it, a NULL flag, then the payload).
+
+#include "common/status.h"
+#include "engine/session.h"
+#include "net/socket.h"
+#include "types/value.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace mapsql
+{
+
+inline constexpr std::uint32_t kProtocolVersion = 1;
+inline constexpr std::uint32_t kMaxFrameSize = 1u << 30;
+
+enum class MessageType : std::uint8_t
+{
+    // Client to server.
+    kHello = 1,   // protocol version, user, client nonce
+    kProof = 2,   // the SCRAM client proof
+    kPrepare = 3, // SQL
+    kExecute = 4, // SQL, parameter values
+    kScript = 5,  // SQL
+    kGoodbye = 6,
+    // Server to client.
+    kChallenge = 64,  // salt, iterations, server nonce
+    kWelcome = 65,    // the SCRAM server signature
+    kError = 66,      // code, message, offset in the statement (-1 for none)
+    kParameters = 67, // parameter names
+    kResults = 68,    // the results of an execution
+    kChanged = 69,    // a script's last changed-row count, if it had one
+};
+
+class MessageWriter
+{
+public:
+    void U8(std::uint8_t value) { bytes_.push_back(value); }
+    void U32(std::uint32_t value);
+    void U64(std::uint64_t value);
+    void Bytes(std::string_view bytes);
+    void Write(const Value &value);
+    void Write(const StatementResult &result);
+    const std::vector<std::uint8_t> &Payload() const noexcept { return bytes_; }
+
+private:
+    std::vector<std::uint8_t> bytes_;
+};
+
+// Reads a payload; every read fails with kIoError ("the server sent a malformed message")
+// rather than reading past the end.
+class MessageReader
+{
+public:
+    explicit MessageReader(std::vector<std::uint8_t> payload) : bytes_(std::move(payload)) {}
+
+    Result<std::uint8_t> U8();
+    Result<std::uint32_t> U32();
+    Result<std::uint64_t> U64();
+    Result<std::string> Bytes();
+    Result<Value> ReadValue();
+    Result<StatementResult> ReadResult();
+    bool AtEnd() const noexcept { return at_ == bytes_.size(); }
+
+private:
+    Status Need(std::size_t count) const;
+
+    std::vector<std::uint8_t> bytes_;
+    std::size_t at_ = 0;
+};
+
+struct Message
+{
+    MessageType type;
+    MessageReader reader;
+};
+
+Status SendMessage(Socket &socket, MessageType type, const MessageWriter &payload = {});
+Result<Message> ReceiveMessage(Socket &socket);
+
+// An error as a kError message, and back.
+Status SendError(Socket &socket, const Status &status);
+Status ReadError(MessageReader &reader);
+
+} // namespace mapsql

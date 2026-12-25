@@ -1,0 +1,329 @@
+#include "net/socket.h"
+
+#include <algorithm>
+#include <cstring>
+#include <mutex>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+#endif
+
+namespace mapsql
+{
+namespace
+{
+
+#ifdef _WIN32
+using RawHandle = SOCKET;
+using AddressSize = int;
+using socklen_t = int;
+constexpr RawHandle kInvalid = INVALID_SOCKET;
+
+std::string LastError()
+{
+    return "error " + std::to_string(WSAGetLastError());
+}
+
+void CloseRaw(RawHandle handle)
+{
+    closesocket(handle);
+}
+
+// Winsock needs starting once per process.
+Status StartNetwork()
+{
+    static std::once_flag once;
+    static int result = 0;
+    std::call_once(once,
+                   []
+                   {
+                       WSADATA data;
+                       result = WSAStartup(MAKEWORD(2, 2), &data);
+                   });
+    if (result != 0)
+    {
+        return Status(ErrorCode::kIoError,
+                      "can't start Winsock (error " + std::to_string(result) + ")");
+    }
+    return Status::Ok();
+}
+#else
+using RawHandle = int;
+using AddressSize = socklen_t;
+constexpr RawHandle kInvalid = -1;
+
+std::string LastError()
+{
+    return std::strerror(errno);
+}
+
+void CloseRaw(RawHandle handle)
+{
+    ::close(handle);
+}
+
+Status StartNetwork()
+{
+    return Status::Ok();
+}
+#endif
+
+// Writing to a closed connection must fail the write, not raise SIGPIPE and end the process:
+// Linux says so per send (MSG_NOSIGNAL), macOS per socket (SO_NOSIGPIPE).
+#ifdef MSG_NOSIGNAL
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;
+#endif
+
+void Prepare(RawHandle raw)
+{
+    const int yes = 1;
+    ::setsockopt(raw, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&yes), sizeof(yes));
+#ifdef SO_NOSIGPIPE
+    ::setsockopt(raw, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
+#endif
+}
+
+Status Failed(const std::string &what)
+{
+    return Status(ErrorCode::kIoError, what + ": " + LastError());
+}
+
+} // namespace
+
+Socket::~Socket()
+{
+    Close();
+}
+
+Socket::Socket(Socket &&other) noexcept : handle_(other.handle_), open_(other.open_)
+{
+    other.open_ = false;
+}
+
+Socket &Socket::operator=(Socket &&other) noexcept
+{
+    if (this != &other)
+    {
+        Close();
+        handle_ = other.handle_;
+        open_ = other.open_;
+        other.open_ = false;
+    }
+    return *this;
+}
+
+bool Socket::IsOpen() const noexcept
+{
+    return open_;
+}
+
+void Socket::Close() noexcept
+{
+    if (open_)
+    {
+        CloseRaw(static_cast<RawHandle>(handle_));
+        open_ = false;
+    }
+}
+
+Result<Socket> Socket::Listen(const std::string &address, std::uint16_t port)
+{
+    MAPSQL_RETURN_IF_ERROR(StartNetwork());
+    sockaddr_in where{};
+    where.sin_family = AF_INET;
+    where.sin_port = htons(port);
+    if (inet_pton(AF_INET, address.c_str(), &where.sin_addr) != 1)
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      address + " isn't an IPv4 address such as 0.0.0.0 or 127.0.0.1");
+    }
+    const RawHandle raw = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (raw == kInvalid)
+    {
+        return Failed("can't make a socket");
+    }
+    Socket socket(static_cast<Handle>(raw));
+    const int yes = 1;
+    ::setsockopt(raw, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&yes), sizeof(yes));
+    if (::bind(raw, reinterpret_cast<const sockaddr *>(&where), sizeof(where)) != 0)
+    {
+        return Failed("can't listen on " + address + ":" + std::to_string(port));
+    }
+    if (::listen(raw, 64) != 0)
+    {
+        return Failed("can't listen on " + address + ":" + std::to_string(port));
+    }
+    return socket;
+}
+
+Result<Socket> Socket::Connect(const std::string &host, std::uint16_t port)
+{
+    MAPSQL_RETURN_IF_ERROR(StartNetwork());
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *found = nullptr;
+    const std::string service = std::to_string(port);
+    if (::getaddrinfo(host.c_str(), service.c_str(), &hints, &found) != 0 || found == nullptr)
+    {
+        return Status(ErrorCode::kIoError, "can't find the host " + host);
+    }
+    Status last = Status(ErrorCode::kIoError, "can't connect to " + host + ":" + service);
+    for (addrinfo *option = found; option != nullptr; option = option->ai_next)
+    {
+        const RawHandle raw = ::socket(option->ai_family, option->ai_socktype, option->ai_protocol);
+        if (raw == kInvalid)
+        {
+            continue;
+        }
+        if (::connect(raw, option->ai_addr, static_cast<AddressSize>(option->ai_addrlen)) == 0)
+        {
+            ::freeaddrinfo(found);
+            Prepare(raw);
+            return Socket(static_cast<Handle>(raw));
+        }
+        last = Failed("can't connect to " + host + ":" + service);
+        CloseRaw(raw);
+    }
+    ::freeaddrinfo(found);
+    return last;
+}
+
+Result<std::uint16_t> Socket::LocalPort() const
+{
+    sockaddr_in where{};
+    socklen_t size = sizeof(where);
+    if (::getsockname(static_cast<RawHandle>(handle_), reinterpret_cast<sockaddr *>(&where),
+                      &size) != 0)
+    {
+        return Failed("can't read the socket's port");
+    }
+    return static_cast<std::uint16_t>(ntohs(where.sin_port));
+}
+
+Result<Socket> Socket::Accept()
+{
+    const RawHandle raw = ::accept(static_cast<RawHandle>(handle_), nullptr, nullptr);
+    if (raw == kInvalid)
+    {
+        return Failed("can't accept a connection");
+    }
+    Prepare(raw);
+    return Socket(static_cast<Handle>(raw));
+}
+
+Status Socket::SetReadTimeout(std::chrono::milliseconds timeout)
+{
+#ifdef _WIN32
+    const DWORD value = static_cast<DWORD>(timeout.count());
+#else
+    timeval value{};
+    value.tv_sec = static_cast<decltype(value.tv_sec)>(timeout.count() / 1000);
+    value.tv_usec = static_cast<decltype(value.tv_usec)>((timeout.count() % 1000) * 1000);
+#endif
+    if (::setsockopt(static_cast<RawHandle>(handle_), SOL_SOCKET, SO_RCVTIMEO,
+                     reinterpret_cast<const char *>(&value), sizeof(value)) != 0)
+    {
+        return Failed("can't set the socket's timeout");
+    }
+    return Status::Ok();
+}
+
+Status Socket::SendAll(std::span<const std::uint8_t> bytes)
+{
+    std::size_t sent = 0;
+    while (sent < bytes.size())
+    {
+#ifdef _WIN32
+        const int chunk = static_cast<int>(std::min<std::size_t>(bytes.size() - sent, 1 << 30));
+        const int done = ::send(static_cast<RawHandle>(handle_),
+                                reinterpret_cast<const char *>(bytes.data() + sent), chunk, 0);
+#else
+        const ssize_t done = ::send(static_cast<RawHandle>(handle_), bytes.data() + sent,
+                                    bytes.size() - sent, kSendFlags);
+#endif
+        if (done <= 0)
+        {
+            return Failed("the connection was lost while sending");
+        }
+        sent += static_cast<std::size_t>(done);
+    }
+    return Status::Ok();
+}
+
+Status Socket::ReceiveAll(std::span<std::uint8_t> out)
+{
+    std::size_t received = 0;
+    while (received < out.size())
+    {
+#ifdef _WIN32
+        const int chunk = static_cast<int>(std::min<std::size_t>(out.size() - received, 1 << 30));
+        const int done = ::recv(static_cast<RawHandle>(handle_),
+                                reinterpret_cast<char *>(out.data() + received), chunk, 0);
+#else
+        const ssize_t done = ::recv(static_cast<RawHandle>(handle_), out.data() + received,
+                                    out.size() - received, 0);
+#endif
+        if (done == 0)
+        {
+            return Status(ErrorCode::kIoError, "the connection was closed");
+        }
+        if (done < 0)
+        {
+            return Failed("the connection was lost while receiving");
+        }
+        received += static_cast<std::size_t>(done);
+    }
+    return Status::Ok();
+}
+
+Status Socket::WaitReadable(std::span<Socket *const> sockets, std::chrono::milliseconds timeout,
+                            std::vector<bool> &ready)
+{
+    std::vector<pollfd> waits(sockets.size());
+    for (std::size_t i = 0; i < sockets.size(); ++i)
+    {
+        waits[i].fd = static_cast<RawHandle>(sockets[i]->handle_);
+        waits[i].events = POLLIN;
+    }
+#ifdef _WIN32
+    const int result =
+        WSAPoll(waits.data(), static_cast<ULONG>(waits.size()), static_cast<INT>(timeout.count()));
+#else
+    const int result =
+        ::poll(waits.data(), static_cast<nfds_t>(waits.size()), static_cast<int>(timeout.count()));
+#endif
+    if (result < 0)
+    {
+#ifndef _WIN32
+        if (errno == EINTR)
+        {
+            ready.assign(sockets.size(), false);
+            return Status::Ok();
+        }
+#endif
+        return Failed("can't wait for connections");
+    }
+    ready.assign(sockets.size(), false);
+    for (std::size_t i = 0; i < sockets.size(); ++i)
+    {
+        ready[i] = (waits[i].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+    }
+    return Status::Ok();
+}
+
+} // namespace mapsql

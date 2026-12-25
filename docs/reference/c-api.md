@@ -1,0 +1,159 @@
+# The C API
+
+`include/mapsql.h` is MapSQL's C API, and every language binding (Part 7) is built on it. It is
+modeled on SQLite's, so the shape will be familiar: open a connection, prepare a statement, bind
+its parameters, step through its rows, read their columns, finalize it.
+
+```c
+#include "mapsql.h"
+
+mapsql_db *db = NULL;
+if (mapsql_open("file:shop.db", NULL, &db) != MAPSQL_OK) {
+    fprintf(stderr, "%s\n", mapsql_errmsg(db));
+}
+mapsql_exec(db, "CREATE TABLE items (id BIGINT PRIMARY KEY, name TEXT)");
+
+mapsql_stmt *stmt = NULL;
+mapsql_prepare(db, "INSERT INTO items VALUES (?, :name)", &stmt);
+mapsql_bind_int64(stmt, 1, 1);
+mapsql_bind_text(stmt, mapsql_bind_parameter_index(stmt, ":name"), "lamp", -1);
+mapsql_step(stmt);                     /* MAPSQL_DONE */
+mapsql_finalize(stmt);
+
+mapsql_prepare(db, "SELECT id, name FROM items", &stmt);
+while (mapsql_step(stmt) == MAPSQL_ROW) {
+    printf("%lld %s\n", (long long)mapsql_column_int64(stmt, 0), mapsql_column_text(stmt, 1));
+}
+mapsql_finalize(stmt);
+mapsql_close(db);
+```
+
+Link with the `mapsql_core` library (or compile the amalgamation, `mapsql.cpp`, as C++20). The
+API is plain C; its functions never throw.
+
+## Connections
+
+`mapsql_open(uri, password, &db)` opens a connection. The URI says where the database is:
+
+| URI | Opens |
+|---|---|
+| `file:PATH` or just `PATH` | the database file at PATH, created if it doesn't exist |
+| `:memory:` | a new database in memory, gone when the connection closes |
+| `mapsql://USER@HOST` or `mapsql://USER@HOST:PORT` | a [server](server.md) (port 5480 by default), logging in as USER with `password` |
+
+A file or memory URI may end with `?password_iterations=N`: the PBKDF2 rounds for passwords
+that `CREATE USER` and `ALTER USER` set (100 000 by default; lower only for tests).
+
+`*db` is set even when opening fails, so `mapsql_errmsg(db)` can say why; close it either way.
+
+The program behaves the same in both modes: the same calls, results and error codes, whether the
+database is in the process or behind a server. A connection holds one session, so variables a
+script declares at the top level (`LET x = 1`) stay visible to later calls on that connection.
+
+## Running statements
+
+- `mapsql_exec(db, sql)` runs a script: every statement in `sql`, in order, stopping at the first
+  error. Rows are discarded.
+- `mapsql_prepare(db, sql, &stmt)` prepares exactly one statement (a trailing `;` is fine). Text
+  with two statements is `MAPSQL_INVALID_ARGUMENT`: run scripts with `mapsql_exec`.
+- `mapsql_step(stmt)` runs the statement on its first call and returns `MAPSQL_ROW` for each row,
+  then `MAPSQL_DONE` (and keeps returning `MAPSQL_DONE`). A statement with no rows, such as an
+  `INSERT`, goes straight to `MAPSQL_DONE`. When one statement produces several results (a
+  procedure call, a `FOR` loop), `mapsql_step` gives the rows of the last one that has columns.
+- `mapsql_reset(stmt)` makes it ready to run again, keeping its bindings.
+- `mapsql_finalize(stmt)` frees it.
+- `mapsql_changes(db)` is the number of rows the last finished `INSERT`, `UPDATE` or `DELETE`
+  changed.
+
+The whole result of a statement is computed on the first step and kept, so a statement's rows
+don't change if the table does while you step through them.
+
+## Parameters
+
+Parameters are numbered as SQLite numbers them:
+
+| Written | Number |
+|---|---|
+| `?` | one more than the largest number so far |
+| `?N` | N (1 to 65535) |
+| `:name` | the number the first `:name` got; a new name gets one more than the largest so far |
+
+So in `SELECT ?, :a, ?5, ?, :a` the parameters are 1, 2, 5, 6 and 2. A parameter not bound is NULL.
+`mapsql_bind_parameter_count` is the largest number, and `mapsql_bind_parameter_index(stmt,
+":a")` is the number of a name (with its colon), or 0.
+
+| Function | Binds |
+|---|---|
+| `mapsql_bind_null(stmt, n)` | NULL |
+| `mapsql_bind_bool(stmt, n, v)` | a BOOLEAN (0 is FALSE) |
+| `mapsql_bind_int64(stmt, n, v)` | a BIGINT |
+| `mapsql_bind_double(stmt, n, v)` | a DOUBLE |
+| `mapsql_bind_text(stmt, n, text, length)` | a TEXT (`length` in bytes, or -1 up to the NUL); copied |
+| `mapsql_bind_blob(stmt, n, bytes, length)` | a BLOB; copied |
+| `mapsql_clear_bindings(stmt)` | NULL for every parameter |
+
+A bound value behaves as a constant of its type written in the statement, so the usual
+[conversions](types.md) apply: binding text where a number is needed is `MAPSQL_TYPE_ERROR`
+when the statement runs. Binding resets a statement that has started.
+
+## Reading columns
+
+Columns are counted from 0, and the functions read the current row (after `MAPSQL_ROW`).
+
+| Function | Gives |
+|---|---|
+| `mapsql_column_count` | the number of columns |
+| `mapsql_column_name` | the column's heading |
+| `mapsql_column_type` | a `MAPSQL_TYPE_*` constant: the column's type (the same for every row) |
+| `mapsql_column_decltype` | the type as SQL writes it: `"DECIMAL(5, 2)"`, `"VARCHAR(20)"` |
+| `mapsql_column_is_null` | 1 when the value is NULL |
+| `mapsql_column_int64` | integers and booleans as they are; DECIMAL, REAL and DOUBLE rounded half away from zero; anything else, and NULL, 0 |
+| `mapsql_column_double` | numbers converted; anything else, and NULL, 0.0 |
+| `mapsql_column_text` | any value as the shell shows it (`"9.50"`, `"1815-12-10"`, `"TRUE"`); NULL for NULL |
+| `mapsql_column_blob`, `mapsql_column_bytes` | the bytes of a BLOB, TEXT or VARCHAR and their count; NULL for other types |
+
+Pointers returned stay valid until the next `mapsql_step`, `mapsql_reset` or `mapsql_finalize`.
+A column number out of range gives NULL or 0, never a crash.
+
+## Errors
+
+Every function that can fail returns a result code: `MAPSQL_OK` (0), or one of the codes below.
+`mapsql_errcode(db)`, `mapsql_errmsg(db)` and `mapsql_error_offset(db)` give the last one on the
+connection (or on any of its statements): its code, its message (the same text the shell prints),
+and the byte offset in the statement's text it is about (-1 when it isn't about a place).
+`mapsql_errstr(code)` names a code.
+
+| Code | Value | Means |
+|---|---|---|
+| `MAPSQL_SYNTAX_ERROR` | 1 | the text doesn't match the grammar |
+| `MAPSQL_NOT_FOUND` | 2 | no table, column, function, user, file... of that name |
+| `MAPSQL_ALREADY_EXISTS` | 3 | the name is taken |
+| `MAPSQL_TYPE_ERROR` | 4 | a value has the wrong type |
+| `MAPSQL_DATA_ERROR` | 5 | division by zero, overflow, a failed conversion |
+| `MAPSQL_CONSTRAINT_VIOLATION` | 6 | NOT NULL, UNIQUE, CHECK, FOREIGN KEY |
+| `MAPSQL_IO_ERROR` | 7 | a file or the network failed |
+| `MAPSQL_CORRUPTION` | 8 | the database file is damaged |
+| `MAPSQL_BUSY` | 9 | another connection holds a lock |
+| `MAPSQL_PERMISSION_DENIED` | 10 | a wrong user name or password, or not allowed |
+| `MAPSQL_INVALID_ARGUMENT` | 11 | the API was called wrongly |
+| `MAPSQL_NOT_SUPPORTED` | 12 | valid, but not implemented yet |
+| `MAPSQL_INTERNAL` | 13 | a bug in MapSQL |
+| `MAPSQL_RESOURCE_EXHAUSTED` | 14 | out of memory, buffer frames... |
+| `MAPSQL_RAISED` | 15 | a script's `RAISE`; the message is the one raised |
+| `MAPSQL_ROW` | 100 | `mapsql_step`: a row is ready |
+| `MAPSQL_DONE` | 101 | `mapsql_step`: the statement has finished |
+
+The values are fixed: bindings compare against them, so they never change.
+
+## A server in the process
+
+`mapsql_server_start(uri, address, port, &server)` runs a [server](server.md) inside the
+program, on a thread of its own: what `mapsqld` does, for tests and for programs that want to
+share their database. `mapsql_server_port` gives the port it got (pass 0 to pick a free one),
+`mapsql_server_errmsg` why it didn't start, and `mapsql_server_stop` stops and frees it.
+
+## Threads
+
+A connection and its statements belong to one thread at a time. Different connections may be
+used from different threads, but until Part 9 adds locking, only one of them should write to a
+given file.

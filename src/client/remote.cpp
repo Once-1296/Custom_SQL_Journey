@@ -1,0 +1,134 @@
+#include "client/remote.h"
+
+#include "common/crypto.h"
+#include "common/scram.h"
+#include "net/protocol.h"
+#include "net/socket.h"
+
+namespace mapsql
+{
+namespace
+{
+
+Status Unexpected()
+{
+    return Status(ErrorCode::kIoError, "the server sent an unexpected message");
+}
+
+// Sends a request and reads the reply, which must be `expected` (or an error).
+Result<MessageReader> Ask(Socket &socket, MessageType request, const MessageWriter &payload,
+                          MessageType expected)
+{
+    MAPSQL_RETURN_IF_ERROR(SendMessage(socket, request, payload));
+    MAPSQL_ASSIGN_OR_RETURN(Message reply, ReceiveMessage(socket));
+    if (reply.type == MessageType::kError)
+    {
+        return ReadError(reply.reader);
+    }
+    if (reply.type != expected)
+    {
+        return Unexpected();
+    }
+    return std::move(reply.reader);
+}
+
+class RemoteConnection final : public Connection
+{
+public:
+    explicit RemoteConnection(Socket socket) : socket_(std::move(socket)) {}
+
+    ~RemoteConnection() override { static_cast<void>(SendMessage(socket_, MessageType::kGoodbye)); }
+
+    Result<std::vector<std::string>> Prepare(std::string_view sql) override
+    {
+        MessageWriter request;
+        request.Bytes(sql);
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(socket_, MessageType::kPrepare, request,
+                                                         MessageType::kParameters));
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t count, reply.U32());
+        std::vector<std::string> names;
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(std::string name, reply.Bytes());
+            names.push_back(std::move(name));
+        }
+        return names;
+    }
+
+    Result<std::vector<StatementResult>> Execute(std::string_view sql,
+                                                 std::span<const Value> parameters) override
+    {
+        MessageWriter request;
+        request.Bytes(sql);
+        request.U32(static_cast<std::uint32_t>(parameters.size()));
+        for (const Value &value : parameters)
+        {
+            request.Write(value);
+        }
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(socket_, MessageType::kExecute, request,
+                                                         MessageType::kResults));
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t count, reply.U32());
+        std::vector<StatementResult> results;
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(StatementResult result, reply.ReadResult());
+            results.push_back(std::move(result));
+        }
+        return results;
+    }
+
+    Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) override
+    {
+        MessageWriter request;
+        request.Bytes(sql);
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply,
+                                Ask(socket_, MessageType::kScript, request, MessageType::kChanged));
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint8_t has, reply.U8());
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint64_t count, reply.U64());
+        return has != 0 ? std::optional<std::uint64_t>(count) : std::nullopt;
+    }
+
+private:
+    Socket socket_;
+};
+
+} // namespace
+
+Result<std::unique_ptr<Connection>> OpenRemote(const std::string &user, const std::string &host,
+                                               std::uint16_t port, std::string_view password)
+{
+    MAPSQL_ASSIGN_OR_RETURN(Socket socket, Socket::Connect(host, port));
+    // SCRAM: hello with our nonce; the challenge with the salt and the server's nonce; our proof;
+    // the server's signature, which shows it knows the password's keys too.
+    MAPSQL_ASSIGN_OR_RETURN(const std::string client_nonce, RandomString(24));
+    MessageWriter hello;
+    hello.U32(kProtocolVersion);
+    hello.Bytes(user);
+    hello.Bytes(client_nonce);
+    MAPSQL_ASSIGN_OR_RETURN(MessageReader challenge,
+                            Ask(socket, MessageType::kHello, hello, MessageType::kChallenge));
+    MAPSQL_ASSIGN_OR_RETURN(const std::string salt, challenge.Bytes());
+    MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t iterations, challenge.U32());
+    MAPSQL_ASSIGN_OR_RETURN(const std::string server_nonce, challenge.Bytes());
+    if (iterations == 0 || iterations > 10'000'000)
+    {
+        return Status(ErrorCode::kIoError, "the server asked for " + std::to_string(iterations) +
+                                               " password rounds, which isn't sensible");
+    }
+    const std::string auth = ScramAuthMessage(user, client_nonce, server_nonce, salt, iterations);
+    const ScramClientResult client = ScramClientProof(password, salt, iterations, auth);
+    MessageWriter proof;
+    proof.Bytes(client.proof);
+    MAPSQL_ASSIGN_OR_RETURN(MessageReader welcome,
+                            Ask(socket, MessageType::kProof, proof, MessageType::kWelcome));
+    MAPSQL_ASSIGN_OR_RETURN(const std::string signature, welcome.Bytes());
+    if (!ConstantTimeEqual(AsBytes(signature), AsBytes(client.server_signature)))
+    {
+        return Status(ErrorCode::kPermissionDenied,
+                      "the server couldn't prove it knows the password: it may not be the server "
+                      "it claims to be");
+    }
+    return std::unique_ptr<Connection>(std::make_unique<RemoteConnection>(std::move(socket)));
+}
+
+} // namespace mapsql

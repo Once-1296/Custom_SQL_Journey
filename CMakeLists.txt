@@ -12,7 +12,7 @@ if(POLICY CMP0135)
 endif()
 
 option(MAPSQL_BUILD_TESTS "Build the MapSQL test suites" ${PROJECT_IS_TOP_LEVEL})
-option(MAPSQL_BUILD_CLI "Build the mapsql command-line shell" ${PROJECT_IS_TOP_LEVEL})
+option(MAPSQL_BUILD_CLI "Build the mapsql command-line shell and the mapsqld server" ${PROJECT_IS_TOP_LEVEL})
 option(MAPSQL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(MAPSQL_BUILD_FUZZERS "Build the libFuzzer targets (Clang only)" OFF)
 set(MAPSQL_SANITIZERS "" CACHE STRING "Sanitizers to build with, e.g. \"address;undefined\"")
@@ -36,6 +36,9 @@ add_subdirectory(src)
 # The shell library is needed by the shell and by its tests.
 if(MAPSQL_BUILD_CLI OR MAPSQL_BUILD_TESTS)
     add_subdirectory(tools/cli)
+endif()
+if(MAPSQL_BUILD_CLI)
+    add_subdirectory(tools/server)
 endif()
 
 if(MAPSQL_BUILD_TESTS)

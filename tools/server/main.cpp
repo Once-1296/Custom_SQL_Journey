@@ -1,0 +1,209 @@
+// mapsqld: the MapSQL server. It serves one database file to clients that connect with
+// mapsql://USER@HOST:PORT (the C API's mapsql_open). See docs/reference/server.md.
+
+#include "catalog/database.h"
+#include "common/scram.h"
+#include "common/version.h"
+#include "server/server.h"
+
+#include <atomic>
+#include <charconv>
+#include <chrono>
+#include <csignal>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
+
+namespace
+{
+
+std::atomic<bool> stop_requested{false};
+
+void RequestStop(int)
+{
+    stop_requested = true;
+}
+
+void PrintUsage(std::ostream &out)
+{
+    out << "Usage:\n"
+           "  mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE\n"
+           "  mapsqld FILE --add-user NAME                    add a user (or change a password),\n"
+           "                                                  reading the password from stdin\n"
+           "  mapsqld --version | --help\n"
+           "ADDRESS is 0.0.0.0 (every address, the default) or one address such as 127.0.0.1;\n"
+           "PORT is 5480 by default. Traffic is NOT encrypted: on a network you don't trust,\n"
+           "listen on 127.0.0.1 and reach the server through an SSH tunnel or a VPN.\n";
+}
+
+// Reads a line from stdin without echoing it when stdin is a terminal.
+std::string ReadPassword()
+{
+#ifdef _WIN32
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    const bool terminal = GetConsoleMode(input, &mode) != 0;
+    if (terminal)
+    {
+        std::cerr << "Password: ";
+        SetConsoleMode(input, mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT));
+    }
+#else
+    termios old_mode{};
+    const bool terminal = isatty(STDIN_FILENO) != 0 && tcgetattr(STDIN_FILENO, &old_mode) == 0;
+    if (terminal)
+    {
+        std::cerr << "Password: ";
+        termios quiet = old_mode;
+        quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+        tcsetattr(STDIN_FILENO, TCSANOW, &quiet);
+    }
+#endif
+    std::string password;
+    std::getline(std::cin, password);
+    if (!password.empty() && password.back() == '\r')
+    {
+        password.pop_back();
+    }
+    if (terminal)
+    {
+#ifdef _WIN32
+        SetConsoleMode(input, mode);
+#else
+        tcsetattr(STDIN_FILENO, TCSANOW, &old_mode);
+#endif
+        std::cerr << '\n';
+    }
+    return password;
+}
+
+// CREATE USER or ALTER USER, through the catalog, so the password never appears in SQL text.
+int AddUser(const std::string &path, const std::string &name)
+{
+    const std::string password = ReadPassword();
+    if (password.empty())
+    {
+        std::cerr << "mapsqld: the password can't be empty\n";
+        return 1;
+    }
+    mapsql::Result<std::unique_ptr<mapsql::Database>> database =
+        mapsql::Database::OpenPath(path, {});
+    if (!database.IsOk())
+    {
+        std::cerr << "mapsqld: " << database.GetStatus().Message() << '\n';
+        return 1;
+    }
+    mapsql::Result<mapsql::ScramCredentials> credentials =
+        mapsql::MakeScramCredentials(password, (*database)->PasswordIterations());
+    if (!credentials.IsOk())
+    {
+        std::cerr << "mapsqld: " << credentials.GetStatus().Message() << '\n';
+        return 1;
+    }
+    mapsql::UserSchema user{name, *credentials};
+    const bool exists = (*database)->FindUser(name) != nullptr;
+    const mapsql::Status status =
+        exists ? (*database)->ReplaceUser(user) : (*database)->CreateUser(user);
+    if (status.IsOk())
+    {
+        const mapsql::Status flushed = (*database)->Flush();
+        if (!flushed.IsOk())
+        {
+            std::cerr << "mapsqld: " << flushed.Message() << '\n';
+            return 1;
+        }
+    }
+    else
+    {
+        std::cerr << "mapsqld: " << status.Message() << '\n';
+        return 1;
+    }
+    std::cout << (exists ? "changed the password of " : "added the user ") << name << '\n';
+    return 0;
+}
+
+int Serve(const mapsql::Server::Options &options)
+{
+    mapsql::Result<std::unique_ptr<mapsql::Server>> server = mapsql::Server::Start(options);
+    if (!server.IsOk())
+    {
+        std::cerr << "mapsqld: " << server.GetStatus().Message() << '\n';
+        return 1;
+    }
+    std::signal(SIGINT, RequestStop);
+    std::signal(SIGTERM, RequestStop);
+    std::cout << "mapsqld " << mapsql::VersionString() << " serving " << options.path << " on "
+              << options.address << ':' << (*server)->Port() << " (unencrypted)" << std::endl;
+    while (!stop_requested)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    (*server)->Stop();
+    std::cout << "mapsqld stopped" << std::endl;
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    const std::vector<std::string_view> args(argv + 1, argv + argc);
+    if (args.size() == 1 && args[0] == "--version")
+    {
+        std::cout << "mapsqld " << mapsql::VersionString() << '\n';
+        return 0;
+    }
+    if (args.size() == 1 && args[0] == "--help")
+    {
+        PrintUsage(std::cout);
+        return 0;
+    }
+    if (args.empty() || args[0].starts_with('-'))
+    {
+        PrintUsage(std::cerr);
+        return 2;
+    }
+    mapsql::Server::Options options;
+    options.path = std::string(args[0]);
+    std::string add_user;
+    for (std::size_t i = 1; i < args.size(); ++i)
+    {
+        const bool has_value = i + 1 < args.size();
+        if (args[i] == "--listen" && has_value)
+        {
+            options.address = std::string(args[++i]);
+        }
+        else if (args[i] == "--port" && has_value)
+        {
+            const std::string_view text = args[++i];
+            unsigned port = 0;
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), port);
+            if (error != std::errc() || end != text.data() + text.size() || port > 65535)
+            {
+                std::cerr << "mapsqld: " << text << " isn't a port (0 to 65535)\n";
+                return 2;
+            }
+            options.port = static_cast<std::uint16_t>(port);
+        }
+        else if (args[i] == "--add-user" && has_value)
+        {
+            add_user = std::string(args[++i]);
+        }
+        else
+        {
+            PrintUsage(std::cerr);
+            return 2;
+        }
+    }
+    return add_user.empty() ? Serve(options) : AddUser(options.path, add_user);
+}

@@ -6,6 +6,7 @@
 #include "capi/uri.h"
 #include "client/connection.h"
 #include "common/version.h"
+#include "server/server.h"
 #include "types/number.h"
 
 #include <cstring>
@@ -551,28 +552,72 @@ extern "C"
 
 } // extern "C"
 
-// ----- The server (step 5 fills these in) --------------------------------------------------------
+// ----- The server -------------------------------------------------------------------------------
 
 struct mapsql_server
 {
-    std::string message = "servers aren't built yet";
+    std::unique_ptr<mapsql::Server> server;
+    std::string message;
 };
 
 extern "C"
 {
 
-    int mapsql_server_start(const char *, const char *, int, mapsql_server **server)
+    int mapsql_server_start(const char *uri, const char *address, int port, mapsql_server **server)
     {
-        if (server != nullptr)
+        if (server == nullptr)
         {
-            *server = new (std::nothrow) mapsql_server();
+            return MAPSQL_INVALID_ARGUMENT;
         }
-        return MAPSQL_NOT_SUPPORTED;
+        *server = new (std::nothrow) mapsql_server();
+        if (*server == nullptr)
+        {
+            return MAPSQL_RESOURCE_EXHAUSTED;
+        }
+        try
+        {
+            const auto fail = [&](const Status &status)
+            {
+                (*server)->message = status.Message();
+                return static_cast<int>(status.Code());
+            };
+            if (uri == nullptr || address == nullptr || port < 0 || port > 65535)
+            {
+                return fail(Status(ErrorCode::kInvalidArgument,
+                                   "mapsql_server_start needs a URI, an address and a port"));
+            }
+            const mapsql::Result<mapsql::Uri> parsed = mapsql::ParseUri(uri);
+            if (!parsed.IsOk() || parsed->remote)
+            {
+                return fail(parsed.IsOk() ? Status(ErrorCode::kInvalidArgument,
+                                                   "a server serves a file or :memory:, not " +
+                                                       std::string(uri))
+                                          : parsed.GetStatus());
+            }
+            mapsql::Server::Options options;
+            options.path = parsed->path;
+            options.address = address;
+            options.port = static_cast<std::uint16_t>(port);
+            options.database = parsed->options;
+            mapsql::Result<std::unique_ptr<mapsql::Server>> started =
+                mapsql::Server::Start(options);
+            if (!started.IsOk())
+            {
+                return fail(started.GetStatus());
+            }
+            (*server)->server = std::move(*started);
+            return MAPSQL_OK;
+        }
+        catch (...)
+        {
+            (*server)->message = "out of memory";
+            return MAPSQL_RESOURCE_EXHAUSTED;
+        }
     }
 
-    int mapsql_server_port(mapsql_server *)
+    int mapsql_server_port(mapsql_server *server)
     {
-        return 0;
+        return server != nullptr && server->server != nullptr ? server->server->Port() : 0;
     }
 
     const char *mapsql_server_errmsg(mapsql_server *server)

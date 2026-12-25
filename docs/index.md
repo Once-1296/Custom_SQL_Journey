@@ -19,6 +19,8 @@ it.
 - [Functions](reference/functions.md): the built-in scalar functions and aggregates.
 - [Statements](reference/statements.md): the grammar of every statement, scripting included.
 - [Layout maps](reference/layouts.md): choosing how a table is stored, and the JSON format.
+- [The C API](reference/c-api.md): connections, statements, parameters, columns and errors.
+- [The server](reference/server.md): `mapsqld`, users and logging in.
 
 ## Internals
 
@@ -26,3 +28,4 @@ How MapSQL works inside, for contributors.
 
 - [Storage format](internals/storage.md): pages, the file header, the buffer pool, free pages,
   slotted pages, overflow chains, records, tables and the catalog.
+- [Wire protocol](internals/protocol.md): the messages between clients and the server.

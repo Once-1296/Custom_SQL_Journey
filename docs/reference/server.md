@@ -1,0 +1,69 @@
+# The server
+
+`mapsqld` serves one database file to clients on other machines, or in other programs, that
+connect with a `mapsql://USER@HOST:PORT` URI (see the [C API](c-api.md)).
+
+> **Warning: traffic is not encrypted.** Logging in never sends the password (see below), but
+> every statement and every row crosses the network as plain bytes that anyone on the path can
+> read or change. And by default `mapsqld` listens on **every address** of the machine. On a
+> network you don't fully trust, start it with `--listen 127.0.0.1` and reach it through an SSH
+> tunnel (`ssh -L 5480:localhost:5480 host`) or a VPN.
+
+## Running it
+
+```text
+mapsqld FILE --add-user NAME                    add a user, or change their password
+mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE
+mapsqld --version | --help
+```
+
+`--add-user` reads the password from standard input (without echo at a terminal), so it never
+appears in the shell's history or the process list. `CREATE USER name WITH PASSWORD '...'` in
+SQL does the same, on any connection to the database.
+
+`ADDRESS` is `0.0.0.0` (every IPv4 address, the default) or one address, such as `127.0.0.1`
+for this machine only. `PORT` is 5480 by default. `mapsqld` runs until it gets Ctrl-C (SIGINT)
+or SIGTERM, then closes its connections and flushes the file.
+
+```text
+$ mapsqld shop.db --add-user ada
+Password:
+added the user ada
+$ mapsqld shop.db --listen 127.0.0.1
+mapsqld 2.0.0-dev serving shop.db on 127.0.0.1:5480 (unencrypted)
+```
+
+## Users and logging in
+
+Users live in the database file (the system table `mapsql_users`), so a file carries its users
+with it. A server only lets in users that have a password.
+
+Logging in uses SCRAM-SHA-256 (RFC 5802's exchange, with MapSQL's own framing). The server keeps
+a salt, an iteration count and two keys derived from each password, never the password itself:
+
+1. The client sends the user name and a random nonce.
+2. The server answers with the user's salt, iteration count and a nonce of its own.
+3. The client derives the keys from the password (PBKDF2 with 100 000 rounds by default) and sends
+   a proof: something only a client that knows the password can compute, valid for these nonces
+   only.
+4. The server checks the proof and answers with its own signature, which shows the client that
+   the server knows the keys too, so it is the real server, not something pretending.
+
+The password never crosses the network, and a captured exchange can't be replayed. A wrong
+password, an unknown user and a user without a password all get the same answer, "the user name
+or password is wrong". Unknown users even get a made-up challenge that stays the same from try to
+try, as a real one does, so the answer doesn't reveal which names exist.
+
+What the login does *not* protect is everything after it; see the warning above.
+
+## Sessions
+
+Each connection gets a session of its own: variables a script declares, and functions running,
+belong to that connection. Tables, views, routines and users belong to the database, so every
+connection sees them.
+
+The server handles one request at a time, on one thread; concurrent transactions arrive with
+Part 9. A client that stops in the middle of sending a message is dropped after 30 seconds.
+
+Until Part 10, any user that logs in can do anything: privileges (`GRANT`, `REVOKE`) aren't
+checked yet.

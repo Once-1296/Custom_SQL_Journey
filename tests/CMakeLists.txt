@@ -75,6 +75,7 @@ add_executable(mapsql_unit_tests
     unit/execution/expression_executor_test.cpp
     unit/layout/layout_docs_test.cpp
     unit/layout/layout_test.cpp
+    unit/net/protocol_test.cpp
     unit/parser/ast_test.cpp
     unit/parser/lexer_golden_test.cpp
     unit/parser/lexer_test.cpp
@@ -82,6 +83,7 @@ add_executable(mapsql_unit_tests
     unit/parser/parser_test.cpp
     unit/parser/syntax_tree_test.cpp
     unit/parser/token_test.cpp
+    unit/server/server_test.cpp
     unit/shell/shell_test.cpp
     unit/sql/sql_logic_test.cpp
     unit/storage/buffer_pool_test.cpp
@@ -113,7 +115,7 @@ set_target_properties(mapsql_capi_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUI
                                                   LINKER_LANGUAGE CXX)
 target_link_libraries(mapsql_capi_test PRIVATE mapsql::core)
 mapsql_configure_target(mapsql_capi_test)
-foreach(mode IN ITEMS embedded) # the server run arrives with mapsqld
+foreach(mode IN ITEMS embedded server)
     add_test(NAME CapiTest.${mode}
              COMMAND mapsql_capi_test ${mode} ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
