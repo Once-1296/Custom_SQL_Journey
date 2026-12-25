@@ -406,7 +406,7 @@ Result<std::unique_ptr<File>> OpenOsFile(const std::string &path, OpenMode mode)
     int fd = -1;
     do
     {
-        fd = open(path.c_str(), flags, 0644);
+        fd = open(path.c_str(), flags, 0600); // the owner only (see file.h)
     } while (fd < 0 && errno == EINTR);
     if (fd < 0)
     {
@@ -425,5 +425,20 @@ Status RemoveOsFile(const std::string &path)
 }
 
 #endif
+
+Result<bool> OthersCanReachFile(const std::string &path)
+{
+#ifdef _WIN32
+    static_cast<void>(path);
+    return false;
+#else
+    struct stat info{};
+    if (stat(path.c_str(), &info) != 0)
+    {
+        return PosixError("can't look at", path, errno);
+    }
+    return (info.st_mode & (S_IRWXG | S_IRWXO)) != 0;
+#endif
+}
 
 } // namespace mapsql

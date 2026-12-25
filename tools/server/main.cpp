@@ -6,6 +6,7 @@
 #include "common/version.h"
 #include "net/secure_channel.h"
 #include "server/server.h"
+#include "storage/file.h"
 
 #include <atomic>
 #include <charconv>
@@ -48,7 +49,8 @@ void PrintUsage(std::ostream &out)
            "                                                  set from now on\n"
            "  mapsqld FILE --show-key                         print the server's key\n"
            "  mapsqld --version | --help\n"
-           "ADDRESS is 0.0.0.0 (every address, the default) or one address such as 127.0.0.1;\n"
+           "ADDRESS is 127.0.0.1 (this machine only, the default), 0.0.0.0 (every address) or\n"
+           "one address of this machine;\n"
            "PORT is 5480 by default. Traffic is encrypted. Clients that pin the server's key\n"
            "(mapsql://USER@HOST?server_key=KEY) know they reach this server and no other.\n";
 }
@@ -203,6 +205,19 @@ int ShowKey(const std::string &path)
     return 0;
 }
 
+// A database holds its users' password keys and the server's key: say so if others can read it.
+void WarnIfExposed(const std::string &path)
+{
+    const mapsql::Result<bool> exposed = mapsql::OthersCanReachFile(path);
+    if (exposed.IsOk() && *exposed)
+    {
+        std::cerr << "mapsqld: warning: other users of this machine can read or change " << path
+                  << ", which holds the users' password keys and the server's key; make it "
+                     "yours alone with: chmod 600 "
+                  << path << '\n';
+    }
+}
+
 int Serve(const mapsql::Server::Options &options)
 {
     mapsql::Result<std::unique_ptr<mapsql::Server>> server = mapsql::Server::Start(options);
@@ -211,6 +226,7 @@ int Serve(const mapsql::Server::Options &options)
         std::cerr << "mapsqld: " << server.GetStatus().Message() << '\n';
         return 1;
     }
+    WarnIfExposed(options.path);
     std::signal(SIGINT, RequestStop);
     std::signal(SIGTERM, RequestStop);
     std::cout << "mapsqld " << mapsql::VersionString() << " serving " << options.path << " on "

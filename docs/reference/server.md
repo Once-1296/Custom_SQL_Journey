@@ -21,18 +21,48 @@ appears in the shell's history or the process list. With `--superuser` the user 
 superuser (an existing user otherwise keeps what they were). `CREATE USER name WITH PASSWORD
 '...'` in SQL does the same, on a connection as a superuser.
 
-`ADDRESS` is `0.0.0.0` (every IPv4 address, the default) or one address, such as `127.0.0.1`
-for this machine only. `PORT` is 5480 by default. `mapsqld` runs until it gets Ctrl-C (SIGINT)
-or SIGTERM, then closes its connections and flushes the file.
+`ADDRESS` is `127.0.0.1` (this machine only, the default), `0.0.0.0` (every IPv4 address of the
+machine), or one of its addresses. So a server is reachable from elsewhere only when you say so.
+`PORT` is 5480 by default. `mapsqld` runs until it gets Ctrl-C (SIGINT) or SIGTERM, then closes
+its connections and flushes the file.
 
 ```text
 $ mapsqld shop.db --add-user ada --superuser
 Password:
 added the user ada, a superuser
-$ mapsqld shop.db --listen 127.0.0.1
-mapsqld 2.0.0-dev serving shop.db on 127.0.0.1:5480 (encrypted)
+$ mapsqld shop.db --listen 0.0.0.0
+mapsqld 2.0.0-dev serving shop.db on 0.0.0.0:5480 (encrypted)
 server key: 3e5c…(64 hexadecimal digits)…9a01
 ```
+
+## Keeping the file safe
+
+The database file holds everything the server protects: the rows, each user's salt and the two
+keys derived from their password, and the server's long-term key. Someone who can read the file
+can try to guess passwords from those keys offline, log in to clients as if they were the server,
+or simply open the file and read every table. So:
+
+- MapSQL creates new database files readable and writable by their owner only (`0600` on Linux
+  and macOS). On Windows a new file gets the permissions of its folder: keep it in a folder only
+  the server's account can read.
+- `mapsqld` warns when it serves a file that other users of the machine can read or change, and
+  says how to fix it (`chmod 600 FILE`). Files made before Part 7's security fixes were created
+  `0644` (readable by everyone), so check older ones.
+- Backups and copies of the file need the same care.
+
+**In this process (embedded), there is no login at all**: whoever can open the file has all of
+it, by design. Users, passwords and Part 10's privileges protect a database only behind a
+server. To keep a file private, rely on the operating system's file permissions, or keep it on
+an encrypted disk.
+
+## Passwords in SQL
+
+`CREATE USER ada WITH PASSWORD '...'` and `ALTER USER ... WITH PASSWORD '...'` carry the
+password in the statement's text. Over a server connection that text is encrypted, and MapSQL
+keeps no log of statements, but the text can still end up where you typed it: a script file, an
+application's own logs, or your shell's history when you run `mapsql shop.db -c "CREATE USER
+..."` (the `mapsql` shell itself keeps no history). Prefer `mapsqld FILE --add-user NAME`, which
+reads the password from standard input without echoing it.
 
 ## Encryption and the server's key
 
@@ -144,7 +174,8 @@ people you would trust with the whole database.
 ## Decisions
 
 The user chose, at the start of Part 6: logging in with a challenge (SCRAM), users stored in the
-database file, and listening on every address by default. On 2026-12-25 they chose encryption
+database file, and listening on every address by default. On 2026-12-25 they asked for the
+security list's issues 1 to 7 to be fixed, which made the default `127.0.0.1` (issue 2), and chose encryption
 written in MapSQL itself, Noise-style (X25519 and ChaCha20-Poly1305 with the Noise NX handshake,
 SCRAM bound to it, and a long-term server key clients can pin), over TLS through OpenSSL, which
 would have been the core library's first dependency. They also chose a superuser flag now
@@ -171,6 +202,7 @@ Made while building Part 6.
 | A refused connection gets an Error in the clear, once it has sent its first message | Close at once | The client learns why, and the error arrives before the close, not lost to a reset |
 | A dropped user's connections close at their next statement | Keep them until they close | Dropping a user should end their access |
 | `--listen` takes IPv4 addresses only; clients connect over IPv4 or IPv6 | IPv6 listening too | Keeps the first server simple; `0.0.0.0` covers the usual case |
+| New database files are `0600`, and `mapsqld` only warns about a file others can reach | Refuse to serve such a file; change its permissions | A warning can't break a setup that shares the file on purpose (a group of admins, say), and changing permissions behind someone's back would surprise them |
 | A whole result travels in one message, up to 1 GiB | Results in batches | Matches the C API's whole-result step; batching comes with a cursor |
 | A connection keeps one session, so its top-level variables last between calls | A new session per request | It's what the embedded connection does, so both modes behave the same |
 | `--add-user` changes the password of a user that exists | Refuse, and need a separate `--set-password` | One command for the usual job; it says which it did |

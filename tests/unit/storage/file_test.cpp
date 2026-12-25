@@ -108,6 +108,28 @@ TEST_F(OsFileTest, OpenModesCheckWhetherTheFileExists)
     EXPECT_TRUE(OpenOsFile(path_, OpenMode::kOpenOrCreate).IsOk());
 }
 
+#ifndef _WIN32
+// A database holds password keys, so a new file is its owner's alone, whatever the umask allows.
+TEST_F(OsFileTest, ANewFileIsReadableByItsOwnerOnly)
+{
+    ASSERT_TRUE(OpenOsFile(path_, OpenMode::kCreateNew).IsOk());
+    const std::filesystem::perms perms = std::filesystem::status(path_).permissions();
+    EXPECT_EQ(perms & std::filesystem::perms::all,
+              std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    EXPECT_FALSE(OthersCanReachFile(path_).Value());
+}
+
+TEST_F(OsFileTest, AFileOthersCanReadIsNoticed)
+{
+    ASSERT_TRUE(OpenOsFile(path_, OpenMode::kCreateNew).IsOk());
+    std::filesystem::permissions(
+        path_, std::filesystem::perms::group_read | std::filesystem::perms::others_read,
+        std::filesystem::perm_options::add);
+    EXPECT_TRUE(OthersCanReachFile(path_).Value());
+    EXPECT_EQ(OthersCanReachFile(path_ + ".missing").GetStatus().Code(), ErrorCode::kNotFound);
+}
+#endif
+
 TEST_F(OsFileTest, RemoveDeletesTheFile)
 {
     ASSERT_TRUE(OpenOsFile(path_, OpenMode::kCreateNew).IsOk());

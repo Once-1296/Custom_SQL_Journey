@@ -43,10 +43,16 @@ enum class OpenMode : std::uint8_t
 };
 
 // Opens a file in the operating system's file system for reading and writing. `path` is UTF-8.
+// A new file can be read and written by its owner only (0600 on POSIX), since a database holds
+// its users' password keys and the server's key; on Windows it gets its folder's permissions.
 Result<std::unique_ptr<File>> OpenOsFile(const std::string &path, OpenMode mode);
 
 // Deletes a file from the operating system's file system.
 Status RemoveOsFile(const std::string &path);
+
+// Whether users other than the file's owner may read or write it (POSIX permissions; always
+// false on Windows, whose access lists this doesn't look at).
+Result<bool> OthersCanReachFile(const std::string &path);
 
 // A file held in memory. Several MemoryFiles can share the same bytes, which lets a test close a
 // database and open it again:

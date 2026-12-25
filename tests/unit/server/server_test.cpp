@@ -438,6 +438,11 @@ TEST_F(ServerTest, RepeatedFailedLoginsAreAnsweredMoreSlowly)
     EXPECT_TRUE(Login("ada", "hunter2").IsOk());
 }
 
+TEST(ServerOptionsTest, AServerListensOnThisMachineOnlyUnlessToldOtherwise)
+{
+    EXPECT_EQ(Server::Options{}.address, "127.0.0.1");
+}
+
 // ----- The delays themselves ----------------------------------------------------------------
 
 TEST(LoginThrottleTest, TheFirstFailuresAreFreeThenTheDelayDoublesUpToTheLimit)

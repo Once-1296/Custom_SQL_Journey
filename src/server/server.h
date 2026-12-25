@@ -29,9 +29,9 @@ class Server
 public:
     struct Options
     {
-        std::string path;                // the database file; empty for a database in memory
-        std::string address = "0.0.0.0"; // every address, as the user chose; 127.0.0.1 for local
-        std::uint16_t port = 5480;       // 0 picks a free one
+        std::string path;                  // the database file; empty for a database in memory
+        std::string address = "127.0.0.1"; // this machine only; "0.0.0.0" for every address
+        std::uint16_t port = 5480;         // 0 picks a free one
         DatabaseOptions database;
         ServerLimits limits;
     };
