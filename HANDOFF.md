@@ -7,7 +7,9 @@ issues found so far, for the user to decide on. It ends with notes for Parts 8â€
 and how, what exists, how it fits together, how to build and test it, the engine's design so far,
 exactly where Part 4 stopped, and what comes next.
 
-Written 2026-12-24 and updated 2026-12-25, after Part 7 was built (branch `v2/part_7`).
+Written 2026-12-24 and updated 2026-12-25, after Part 7 was built (branch `v2/part_7`) and the
+security list (section 11) was fixed on that branch, at the user's request. The user then asked
+for Parts 8 and 9 **before the next push and review**: nothing is pushed until Part 9 is done.
 
 ---
 
@@ -17,7 +19,7 @@ Written 2026-12-24 and updated 2026-12-25, after Part 7 was built (branch `v2/pa
    4, 5 and 6 are green in CI on all five platforms (section 3 has 7's state). Ask before pushing
    any new branch (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (809 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
+   (874 tests on `v2/part_7`; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
    `tools/verify.sh` before every commit.
 3. **Parts 4 to 7 are built** (sections 7, 7.4, 7.5 and 7.6). They need the user's review
@@ -125,8 +127,10 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Built, in review**; done-when met on Linux and macOS (Windows builds C, C++ and Python only) |
 | 8â€“11 | | See `ROADMAP.md` and section 10 |
 
-**809 tests** pass on `v2/part_7` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
-Clang) and Release.
+**874 tests** pass on `v2/part_7` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
+Clang) and Release. The six security commits (`fcd5df8a`..`a4732843`) are local only: the
+protocol is now version 2 (encrypted), so the C suite, the bindings and the examples all run
+through the encryption.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
 branch: GitHub created no Actions check suite at all for pushes to the v2 branches. With the
