@@ -33,17 +33,6 @@ std::string LowerAscii(std::string_view text)
     return lower;
 }
 
-std::string_view TrimSpace(std::string_view text) noexcept
-{
-    constexpr std::string_view kSpace = " \t\n\r\f\v";
-    const std::size_t first = text.find_first_not_of(kSpace);
-    if (first == std::string_view::npos)
-    {
-        return {};
-    }
-    return text.substr(first, text.find_last_not_of(kSpace) - first + 1);
-}
-
 bool IsValidUtf8(std::string_view text) noexcept
 {
     for (std::size_t i = 0; i < text.size();)

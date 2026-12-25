@@ -1,5 +1,7 @@
 #include "types/type.h"
 
+#include "common/sql_text.h"
+
 #include <array>
 #include <cassert>
 #include <charconv>
@@ -36,23 +38,6 @@ constexpr std::array<NamedType, 17> kTypeNames = {{
     {"time", TypeId::kTime},
     {"timestamp", TypeId::kTimestamp},
 }};
-
-bool EqualsIgnoringCase(std::string_view a, std::string_view b)
-{
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0; i < a.size(); ++i)
-    {
-        const char c = a[i] >= 'A' && a[i] <= 'Z' ? static_cast<char>(a[i] - 'A' + 'a') : a[i];
-        if (c != b[i])
-        {
-            return false;
-        }
-    }
-    return true;
-}
 
 Status TypeError(std::string message)
 {

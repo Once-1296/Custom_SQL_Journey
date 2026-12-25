@@ -66,29 +66,6 @@ ExprPtr MakeIsNotNull(ExprPtr operand)
                                         LogicalType::Boolean(), span);
 }
 
-// Whether the expression can be evaluated while binding: no columns at any depth, no subqueries
-// and no aggregates.
-bool IsFoldable(const BoundExpr &expr)
-{
-    bool foldable = true;
-    ForEachExpr(expr,
-                [&](const BoundExpr &node)
-                {
-                    switch (node.Kind())
-                    {
-                    case BoundExprKind::kColumnRef:
-                    case BoundExprKind::kSubquery:
-                    case BoundExprKind::kUserCall:
-                    case BoundExprKind::kAggregate:
-                        foldable = false;
-                        break;
-                    default:
-                        break;
-                    }
-                });
-    return foldable;
-}
-
 std::optional<BinaryOp> BinaryOpOf(TokenKind kind) noexcept
 {
     switch (kind)

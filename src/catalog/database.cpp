@@ -183,7 +183,7 @@ std::optional<std::vector<std::uint32_t>> ParsePositions(std::string_view text)
     return positions;
 }
 
-std::optional<ConstraintKind> KindFromName(std::string_view name)
+std::optional<ConstraintKind> ConstraintKindFromName(std::string_view name)
 {
     for (const ConstraintKind kind : {ConstraintKind::kPrimaryKey, ConstraintKind::kUnique,
                                       ConstraintKind::kCheck, ConstraintKind::kForeignKey})
@@ -246,11 +246,6 @@ std::vector<std::uint32_t> AllColumns(std::size_t count)
         columns[i] = static_cast<std::uint32_t>(i);
     }
     return columns;
-}
-
-Status Damaged(const std::string &what)
-{
-    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
 }
 
 // Whether |unscaled| < 10^precision.
@@ -507,7 +502,7 @@ Status Database::Load()
     const PageId columns_root = pager_->Root(kColumnsSlot);
     if (!tables_root.IsValid() || !columns_root.IsValid())
     {
-        return Damaged("it has no catalog");
+        return DamagedFile("it has no catalog");
     }
     MAPSQL_ASSIGN_OR_RETURN(tables_,
                             TableStore::Open(*pager_, tables_root, TablesTypes(), RowLayout(4)));
@@ -526,7 +521,7 @@ Status Database::Load()
                 const auto text = [&](std::size_t i)
                 { return values[i].IsNull() ? std::string() : std::string(values[i].GetBytes()); };
                 ConstraintSchema constraint;
-                const std::optional<ConstraintKind> kind = KindFromName(text(1));
+                const std::optional<ConstraintKind> kind = ConstraintKindFromName(text(1));
                 const std::optional<std::vector<std::uint32_t>> columns = ParsePositions(text(3));
                 const std::optional<std::vector<std::uint32_t>> referenced =
                     ParsePositions(text(6));
@@ -535,7 +530,7 @@ Status Database::Load()
                 if (values[0].IsNull() || !kind || !columns || !referenced || !on_delete ||
                     !on_update)
                 {
-                    return Damaged("the catalog has a constraint it can't read");
+                    return DamagedFile("the catalog has a constraint it can't read");
                 }
                 constraint.kind = *kind;
                 constraint.name = text(2);
@@ -572,7 +567,7 @@ Status Database::Load()
             {
                 if (values[0].IsNull() || values[1].IsNull() || values[2].IsNull())
                 {
-                    return Damaged("the catalog has a view with missing fields");
+                    return DamagedFile("the catalog has a view with missing fields");
                 }
                 ViewSchema view;
                 view.name = std::string(values[0].GetBytes());
@@ -606,7 +601,7 @@ Status Database::Load()
                 if (values[0].IsNull() || values[1].IsNull() || values[2].IsNull() ||
                     values[4].IsNull())
                 {
-                    return Damaged("the catalog has a routine with missing fields");
+                    return DamagedFile("the catalog has a routine with missing fields");
                 }
                 RoutineSchema routine;
                 routine.name = std::string(values[0].GetBytes());
@@ -620,11 +615,11 @@ Status Database::Load()
                     const std::size_t space = parameter.find(' ');
                     Result<LogicalType> type =
                         space == std::string_view::npos
-                            ? Result<LogicalType>(Damaged("a parameter"))
+                            ? Result<LogicalType>(DamagedFile("a parameter"))
                             : LogicalType::Parse(parameter.substr(space + 1));
                     if (!type.IsOk())
                     {
-                        return Damaged("the catalog has a routine parameter it can't read");
+                        return DamagedFile("the catalog has a routine parameter it can't read");
                     }
                     routine.parameters.push_back({std::string(parameter.substr(0, space)), *type});
                     start = end + 1;
@@ -632,11 +627,11 @@ Status Database::Load()
                 if (routine.is_function)
                 {
                     Result<LogicalType> returns = values[3].IsNull()
-                                                      ? Result<LogicalType>(Damaged("a result"))
+                                                      ? Result<LogicalType>(DamagedFile("a result"))
                                                       : LogicalType::Parse(values[3].GetBytes());
                     if (!returns.IsOk())
                     {
-                        return Damaged("the catalog has a function whose type it can't read");
+                        return DamagedFile("the catalog has a function whose type it can't read");
                     }
                     routine.returns = *returns;
                 }
@@ -662,7 +657,7 @@ Status Database::Load()
             {
                 if (values[0].IsNull())
                 {
-                    return Damaged("the catalog has a user without a name");
+                    return DamagedFile("the catalog has a user without a name");
                 }
                 UserSchema user{std::string(values[0].GetBytes())};
                 if (!values[1].IsNull())
@@ -670,7 +665,7 @@ Status Database::Load()
                     if (values[2].IsNull() || values[3].IsNull() || values[4].IsNull() ||
                         values[2].GetInteger() <= 0)
                     {
-                        return Damaged("the catalog has a user with incomplete credentials");
+                        return DamagedFile("the catalog has a user with incomplete credentials");
                     }
                     user.credentials = ScramCredentials{
                         std::string(values[1].GetBytes()),
@@ -696,7 +691,7 @@ Status Database::Load()
             {
                 if (values[i].IsNull())
                 {
-                    return Damaged("the catalog has a column with missing fields");
+                    return DamagedFile("the catalog has a column with missing fields");
                 }
             }
             ColumnSchema column;
@@ -704,7 +699,7 @@ Status Database::Load()
             Result<LogicalType> type = LogicalType::Parse(values[3].GetBytes());
             if (!type.IsOk())
             {
-                return Damaged("the catalog has a column of an unknown type");
+                return DamagedFile("the catalog has a column of an unknown type");
             }
             column.type = *type;
             column.not_null = values[4].GetBoolean();
@@ -717,7 +712,7 @@ Status Database::Load()
                      .by_position.emplace(values[1].GetInteger(), std::pair(column, row))
                      .second)
             {
-                return Damaged("the catalog has two columns in one position");
+                return DamagedFile("the catalog has two columns in one position");
             }
             return Status::Ok();
         }));
@@ -729,7 +724,7 @@ Status Database::Load()
             {
                 if (value.IsNull())
                 {
-                    return Damaged("the catalog has a table with missing fields");
+                    return DamagedFile("the catalog has a table with missing fields");
                 }
             }
             const auto id = static_cast<std::uint64_t>(values[0].GetInteger());
@@ -741,14 +736,14 @@ Status Database::Load()
             {
                 if (position != expected++)
                 {
-                    return Damaged("the catalog is missing a column of table " + name);
+                    return DamagedFile("the catalog is missing a column of table " + name);
                 }
                 columns.push_back(entry.first);
                 column_rows.push_back(entry.second);
             }
             if (columns.empty() || by_name_.contains(name))
             {
-                return Damaged("the catalog's entry for table " + name + " is inconsistent");
+                return DamagedFile("the catalog's entry for table " + name + " is inconsistent");
             }
             MAPSQL_ASSIGN_OR_RETURN(
                 std::unique_ptr<Table> table,
@@ -761,8 +756,8 @@ Status Database::Load()
                 {
                     if (column >= table->columns_.size())
                     {
-                        return Damaged("a constraint of table " + name +
-                                       " names a column it doesn't have");
+                        return DamagedFile("a constraint of table " + name +
+                                           " names a column it doesn't have");
                     }
                 }
                 table->constraints_.push_back(std::move(constraint));
@@ -789,8 +784,8 @@ Result<std::unique_ptr<Table>> Database::LoadTable(std::uint64_t id, std::string
     Result<Layout> layout = ParseLayout(layout_json, table->ColumnNames());
     if (!layout.IsOk())
     {
-        return Damaged("the catalog's layout for table " + table->name_ + " is invalid (" +
-                       layout.GetStatus().Message() + ")");
+        return DamagedFile("the catalog's layout for table " + table->name_ + " is invalid (" +
+                           layout.GetStatus().Message() + ")");
     }
     MAPSQL_ASSIGN_OR_RETURN(table->store_,
                             TableStore::Open(*pager_, root, table->ColumnTypes(), *layout));

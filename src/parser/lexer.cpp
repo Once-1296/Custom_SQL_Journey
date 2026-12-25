@@ -44,7 +44,7 @@ bool IsWhitespace(int c) noexcept
 {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
 }
-int ToAsciiLower(int c) noexcept
+int LowerCodePoint(int c) noexcept
 {
     return (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c;
 }
@@ -499,7 +499,7 @@ private:
     {
         number_problem_.reset();
         TokenKind kind = TokenKind::kInteger;
-        const int prefix = Peek() == '0' ? ToAsciiLower(Peek(1)) : kEnd;
+        const int prefix = Peek() == '0' ? LowerCodePoint(Peek(1)) : kEnd;
         if (prefix == 'x' || prefix == 'o' || prefix == 'b')
         {
             const DigitTest is_digit = prefix == 'x'   ? IsHexDigit
@@ -541,7 +541,7 @@ private:
                     ScanDigits(IsDigit);
                 }
             }
-            if (ToAsciiLower(Peek()) == 'e')
+            if (LowerCodePoint(Peek()) == 'e')
             {
                 kind = TokenKind::kDecimal;
                 const std::uint32_t exponent_start = pos_;

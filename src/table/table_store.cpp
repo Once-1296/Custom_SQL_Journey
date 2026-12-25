@@ -16,7 +16,7 @@ namespace
 {
 
 // The root page and the directory pages that continue it.
-constexpr std::size_t kNextOffset = 16;
+constexpr std::size_t kTablePageNextOffset = 16;
 constexpr std::size_t kCountOffset = 20;
 constexpr std::size_t kRowGroupCountOffset = 24; // root only
 constexpr std::size_t kLastDirectoryOffset = 28; // root only
@@ -25,7 +25,7 @@ constexpr std::size_t kRootEntries = 40;
 constexpr std::size_t kDirectoryEntries = 24;
 
 // A row group page.
-constexpr std::size_t kRowsOffset = 16;
+constexpr std::size_t kTablePageRowsOffset = 16;
 constexpr std::size_t kDeletedOffset = 20;
 constexpr std::size_t kBitmapOffset = 24;
 constexpr std::size_t kGroupCountOffset = 28;
@@ -33,11 +33,6 @@ constexpr std::size_t kBlocksOffset = 32;
 
 constexpr std::size_t kColumnNextOffset = 16; // in a column page
 constexpr std::size_t kColumnRowsOffset = 20;
-
-Status Damaged(const std::string &what)
-{
-    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
-}
 
 Status NoSuchRow(RowId id)
 {
@@ -122,7 +117,7 @@ Result<std::unique_ptr<TableStore>> TableStore::Create(Pager &pager, std::vector
     std::unique_ptr<TableStore> store(new TableStore(pager, std::move(types), std::move(layout)));
     MAPSQL_ASSIGN_OR_RETURN(WriteGuard root, pager.Allocate(PageType::kTableRoot));
     std::byte *data = root.Data().data();
-    StorePageId(data + kNextOffset, PageId::Invalid());
+    StorePageId(data + kTablePageNextOffset, PageId::Invalid());
     StorePageId(data + kLastDirectoryOffset, root.Id());
     store->root_ = root.Id();
     store->last_directory_ = root.Id();
@@ -147,7 +142,7 @@ Result<std::unique_ptr<TableStore>> TableStore::Open(Pager &pager, PageId root,
     {
         if (pages >= pager.PageCount())
         {
-            return Damaged("a table's row group directory loops");
+            return DamagedFile("a table's row group directory loops");
         }
         const bool is_root = id == root;
         MAPSQL_ASSIGN_OR_RETURN(
@@ -158,7 +153,7 @@ Result<std::unique_ptr<TableStore>> TableStore::Open(Pager &pager, PageId root,
         const std::size_t entries = is_root ? kRootEntries : kDirectoryEntries;
         if (entries + 4 * std::size_t{count} > pager.PageSize())
         {
-            return Damaged("a table directory page has too many entries");
+            return DamagedFile("a table directory page has too many entries");
         }
         for (std::uint32_t i = 0; i < count; ++i)
         {
@@ -166,11 +161,11 @@ Result<std::unique_ptr<TableStore>> TableStore::Open(Pager &pager, PageId root,
         }
         store->last_directory_ = id;
         store->last_directory_count_ = count;
-        id = LoadPageId(data + kNextOffset);
+        id = LoadPageId(data + kTablePageNextOffset);
     }
     if (store->row_groups_.size() != expected || store->last_directory_ != last_directory)
     {
-        return Damaged("a table's row group directory doesn't match its root");
+        return DamagedFile("a table's row group directory doesn't match its root");
     }
     if (!store->row_groups_.empty())
     {
@@ -186,20 +181,20 @@ Result<TableStore::RowGroupInfo> TableStore::ReadInfo(PageId id)
     MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(id, PageType::kRowGroup));
     const std::byte *data = page.Data().data();
     RowGroupInfo info;
-    info.rows = LoadLe<std::uint32_t>(data + kRowsOffset);
+    info.rows = LoadLe<std::uint32_t>(data + kTablePageRowsOffset);
     info.deleted = LoadLe<std::uint32_t>(data + kDeletedOffset);
     info.bitmap = LoadPageId(data + kBitmapOffset);
     const std::uint32_t groups = LoadLe<std::uint32_t>(data + kGroupCountOffset);
     if (groups != layout_.groups.size())
     {
-        return Damaged("a row group has " + std::to_string(groups) +
-                       " column groups, but its table's layout has " +
-                       std::to_string(layout_.groups.size()));
+        return DamagedFile("a row group has " + std::to_string(groups) +
+                           " column groups, but its table's layout has " +
+                           std::to_string(layout_.groups.size()));
     }
     if (info.rows > layout_.row_group_size || info.deleted > info.rows ||
         info.bitmap.IsValid() != (info.deleted > 0))
     {
-        return Damaged("a row group's counts are inconsistent");
+        return DamagedFile("a row group's counts are inconsistent");
     }
     for (std::uint32_t g = 0; g < groups; ++g)
     {
@@ -213,7 +208,7 @@ Status TableStore::WriteInfo(PageId id, const RowGroupInfo &info)
 {
     MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(id, PageType::kRowGroup));
     std::byte *data = page.Data().data();
-    StoreLe(data + kRowsOffset, info.rows);
+    StoreLe(data + kTablePageRowsOffset, info.rows);
     StoreLe(data + kDeletedOffset, info.deleted);
     StorePageId(data + kBitmapOffset, info.bitmap);
     StoreLe(data + kGroupCountOffset, static_cast<std::uint32_t>(info.first.size()));
@@ -258,7 +253,7 @@ Status TableStore::StartRowGroup()
         PageId directory;
         {
             MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Allocate(PageType::kTableDirectory));
-            StorePageId(page.Data().data() + kNextOffset, PageId::Invalid());
+            StorePageId(page.Data().data() + kTablePageNextOffset, PageId::Invalid());
             directory = page.Id();
         }
         {
@@ -266,7 +261,7 @@ Status TableStore::StartRowGroup()
                                     pager_.Write(last_directory_, in_root
                                                                       ? PageType::kTableRoot
                                                                       : PageType::kTableDirectory));
-            StorePageId(previous.Data().data() + kNextOffset, directory);
+            StorePageId(previous.Data().data() + kTablePageNextOffset, directory);
         }
         {
             MAPSQL_ASSIGN_OR_RETURN(WriteGuard root, pager_.Write(root_, PageType::kTableRoot));
@@ -567,7 +562,7 @@ Status TableStore::ReadBlock(const RowGroupInfo &info, std::uint32_t group,
     {
         if (pages >= pager_.PageCount())
         {
-            return Damaged("a block's page chain loops");
+            return DamagedFile("a block's page chain loops");
         }
         if (layout_.groups[group].format == GroupFormat::kRow)
         {
@@ -580,7 +575,7 @@ Status TableStore::ReadBlock(const RowGroupInfo &info, std::uint32_t group,
                     record_formats_[group].Decode(record, pager_, indexes, values));
                 if (row >= info.rows)
                 {
-                    return Damaged("a block holds more rows than its row group");
+                    return DamagedFile("a block holds more rows than its row group");
                 }
                 visit(row++, values);
             }
@@ -603,7 +598,7 @@ Status TableStore::ReadBlock(const RowGroupInfo &info, std::uint32_t group,
         {
             if (row >= info.rows)
             {
-                return Damaged("a block holds more rows than its row group");
+                return DamagedFile("a block holds more rows than its row group");
             }
             values.clear();
             for (std::vector<Value> &column : columns)
@@ -616,7 +611,7 @@ Status TableStore::ReadBlock(const RowGroupInfo &info, std::uint32_t group,
     }
     if (row != info.rows)
     {
-        return Damaged("a block holds fewer rows than its row group");
+        return DamagedFile("a block holds fewer rows than its row group");
     }
     return Status::Ok();
 }
@@ -723,7 +718,7 @@ Status TableStore::Get(RowId id, std::span<const std::uint32_t> columns, std::ve
         {
             if (!page_id.IsValid() || pages >= pager_.PageCount())
             {
-                return Damaged("a block holds fewer rows than its row group");
+                return DamagedFile("a block holds fewer rows than its row group");
             }
             if (layout_.groups[g].format == GroupFormat::kRow)
             {
@@ -772,7 +767,7 @@ Status TableStore::Get(RowId id, std::span<const std::uint32_t> columns, std::ve
             }
             if (rows == 0)
             {
-                return Damaged("a column page has no rows");
+                return DamagedFile("a column page has no rows");
             }
             offset -= rows;
             page_id = next;
@@ -791,7 +786,7 @@ Status TableStore::FreeRowGroup(PageId page)
         {
             if (pages >= pager_.PageCount())
             {
-                return Damaged("a block's page chain loops");
+                return DamagedFile("a block's page chain loops");
             }
             PageId next;
             std::vector<PageId> chains;
@@ -837,19 +832,19 @@ Status TableStore::FreeDirectories(bool keep_root)
     PageId next;
     {
         MAPSQL_ASSIGN_OR_RETURN(const ReadGuard root, pager_.Read(root_, PageType::kTableRoot));
-        next = LoadPageId(root.Data().data() + kNextOffset);
+        next = LoadPageId(root.Data().data() + kTablePageNextOffset);
     }
     for (std::uint32_t pages = 0; next.IsValid(); ++pages)
     {
         if (pages >= pager_.PageCount())
         {
-            return Damaged("a table's row group directory loops");
+            return DamagedFile("a table's row group directory loops");
         }
         PageId after;
         {
             MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page,
                                     pager_.Read(next, PageType::kTableDirectory));
-            after = LoadPageId(page.Data().data() + kNextOffset);
+            after = LoadPageId(page.Data().data() + kTablePageNextOffset);
         }
         MAPSQL_RETURN_IF_ERROR(pager_.Free(next));
         next = after;
@@ -861,7 +856,7 @@ Status TableStore::FreeDirectories(bool keep_root)
     MAPSQL_ASSIGN_OR_RETURN(WriteGuard root, pager_.Write(root_, PageType::kTableRoot));
     std::byte *data = root.Data().data();
     std::fill(data + kPageHeaderSize, data + pager_.PageSize(), std::byte{0});
-    StorePageId(data + kNextOffset, PageId::Invalid());
+    StorePageId(data + kTablePageNextOffset, PageId::Invalid());
     StorePageId(data + kLastDirectoryOffset, root_);
     return Status::Ok();
 }

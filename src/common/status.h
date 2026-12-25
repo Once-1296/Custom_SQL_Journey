@@ -56,6 +56,10 @@ std::string_view ErrorCodeName(ErrorCode code) noexcept;
 
 std::ostream &operator<<(std::ostream &out, ErrorCode code);
 
+// kCorruption, "the database file is damaged: " + what.
+class Status;
+Status DamagedFile(const std::string &what);
+
 // The outcome of an operation that can fail: OK, or an error code with a message.
 // [[nodiscard]] makes the compiler flag every Status that is ignored.
 class [[nodiscard]] Status

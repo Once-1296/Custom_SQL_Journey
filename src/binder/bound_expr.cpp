@@ -405,6 +405,27 @@ ExprPtr JoinConjunction(std::vector<ExprPtr> parts)
     return result;
 }
 
+bool IsFoldable(const BoundExpr &expr)
+{
+    bool foldable = true;
+    ForEachExpr(expr,
+                [&](const BoundExpr &node)
+                {
+                    switch (node.Kind())
+                    {
+                    case BoundExprKind::kColumnRef:
+                    case BoundExprKind::kSubquery:
+                    case BoundExprKind::kUserCall:
+                    case BoundExprKind::kAggregate:
+                        foldable = false;
+                        break;
+                    default:
+                        break;
+                    }
+                });
+    return foldable;
+}
+
 ExprPtr MakeBoolean(bool value)
 {
     return std::make_unique<BoundConstant>(Value::Boolean(value));

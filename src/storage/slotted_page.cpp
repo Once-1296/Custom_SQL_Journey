@@ -19,11 +19,6 @@ constexpr std::size_t kNextPageOffset = 20;
 constexpr std::size_t kCellStartOffset = 24;
 constexpr std::size_t kFragmentedOffset = 28;
 
-Status Damaged(const std::string &what)
-{
-    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
-}
-
 } // namespace
 
 std::uint16_t SlottedPageView::SlotCount() const noexcept
@@ -103,7 +98,7 @@ Status SlottedPageView::CheckSlot(std::uint16_t slot) const
     const Slot entry = GetSlot(slot);
     if (entry.offset < SlotsEnd() || entry.offset + std::size_t{entry.length} > page_.size())
     {
-        return Damaged("a slot points outside its page");
+        return DamagedFile("a slot points outside its page");
     }
     return Status::Ok();
 }
@@ -120,7 +115,7 @@ Status SlottedPageView::Validate() const
     const std::size_t size = page_.size();
     if (SlotsEnd() > CellStart() || CellStart() > size)
     {
-        return Damaged("a slotted page's header is inconsistent");
+        return DamagedFile("a slotted page's header is inconsistent");
     }
     std::vector<Slot> cells;
     for (std::uint16_t slot = 0; slot < SlotCount(); ++slot)
@@ -133,7 +128,7 @@ Status SlottedPageView::Validate() const
         if (entry.length == 0 || entry.offset < CellStart() ||
             entry.offset + std::size_t{entry.length} > size)
         {
-            return Damaged("a slot points outside its page's cell area");
+            return DamagedFile("a slot points outside its page's cell area");
         }
         cells.push_back(entry);
     }
@@ -143,13 +138,13 @@ Status SlottedPageView::Validate() const
     {
         if (i > 0 && cells[i - 1].offset + std::size_t{cells[i - 1].length} > cells[i].offset)
         {
-            return Damaged("two cells overlap in a slotted page");
+            return DamagedFile("two cells overlap in a slotted page");
         }
         used += cells[i].length;
     }
     if (used + Fragmented() != size - CellStart())
     {
-        return Damaged("a slotted page's free space doesn't add up");
+        return DamagedFile("a slotted page's free space doesn't add up");
     }
     return Status::Ok();
 }

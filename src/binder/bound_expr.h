@@ -416,6 +416,10 @@ void SplitConjunction(ExprPtr expr, std::vector<ExprPtr> &out);
 // Joins conditions with AND; nullptr for none.
 ExprPtr JoinConjunction(std::vector<ExprPtr> parts);
 
+// Whether the expression can be evaluated while binding: no columns at any depth, no subqueries,
+// no user functions and no aggregates.
+bool IsFoldable(const BoundExpr &expr);
+
 // A BOOLEAN constant, and the NULL of a type.
 ExprPtr MakeBoolean(bool value);
 ExprPtr MakeNull(LogicalType type);

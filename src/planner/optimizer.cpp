@@ -81,27 +81,6 @@ bool IsTrueConstant(const BoundExpr &expr)
 
 // ----- Constant folding, and optimizing subqueries --------------------------------------------
 
-bool IsFoldable(const BoundExpr &expr)
-{
-    bool foldable = true;
-    ForEachExpr(expr,
-                [&](const BoundExpr &node)
-                {
-                    switch (node.Kind())
-                    {
-                    case BoundExprKind::kColumnRef:
-                    case BoundExprKind::kSubquery:
-                    case BoundExprKind::kUserCall:
-                    case BoundExprKind::kAggregate:
-                        foldable = false;
-                        break;
-                    default:
-                        break;
-                    }
-                });
-    return foldable;
-}
-
 void FoldExpression(ExprPtr &expr)
 {
     if (!isa<BoundConstant>(expr.get()) && IsFoldable(*expr))

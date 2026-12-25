@@ -13,17 +13,12 @@ namespace mapsql
 namespace
 {
 
-constexpr std::uint32_t kOverflowFlag = 0x8000'0000;
+constexpr std::uint32_t kRecordOverflowFlag = 0x8000'0000;
 constexpr std::size_t kVariableEntrySize = 8;
 
 bool IsNullAt(std::span<const std::byte> record, std::size_t column)
 {
     return (std::to_integer<unsigned>(record[column / 8]) >> (column % 8) & 1) != 0;
-}
-
-Status Damaged(const std::string &what)
-{
-    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
 }
 
 } // namespace
@@ -112,7 +107,7 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
             }
             chains.push_back(*first);
             StoreOverflowRef({*first, bytes.size()}, record.data() + variable_offset);
-            length = static_cast<std::uint32_t>(kOverflowRefSize) | kOverflowFlag;
+            length = static_cast<std::uint32_t>(kOverflowRefSize) | kRecordOverflowFlag;
         }
         else if (!bytes.empty())
         {
@@ -120,7 +115,7 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
         }
         StoreLe(entry, static_cast<std::uint32_t>(variable_offset));
         StoreLe(entry + 4, length);
-        variable_offset += length & ~kOverflowFlag;
+        variable_offset += length & ~kRecordOverflowFlag;
     }
     assert(variable_offset == size);
     return record;
@@ -130,7 +125,7 @@ Status RecordFormat::CheckSize(std::span<const std::byte> record) const
 {
     if (record.size() < fixed_end_)
     {
-        return Damaged("a record is too short for its columns");
+        return DamagedFile("a record is too short for its columns");
     }
     return Status::Ok();
 }
@@ -152,20 +147,20 @@ Result<Value> RecordFormat::DecodeColumn(std::span<const std::byte> record, Page
     }
     const std::uint32_t offset = LoadLe<std::uint32_t>(entry);
     const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
-    const std::uint32_t stored = length & ~kOverflowFlag;
+    const std::uint32_t stored = length & ~kRecordOverflowFlag;
     if (offset < fixed_end_ || std::size_t{offset} + stored > record.size() ||
-        ((length & kOverflowFlag) != 0 && stored != kOverflowRefSize))
+        ((length & kRecordOverflowFlag) != 0 && stored != kOverflowRefSize))
     {
-        return Damaged("a record's value lies outside it");
+        return DamagedFile("a record's value lies outside it");
     }
-    if ((length & kOverflowFlag) == 0)
+    if ((length & kRecordOverflowFlag) == 0)
     {
         return MakeVariableValue(type, record.subspan(offset, stored));
     }
     const OverflowRef ref = LoadOverflowRef(record.data() + offset);
     if (ref.length > kMaxValueSize)
     {
-        return Damaged("a value is larger than any MapSQL stores");
+        return DamagedFile("a value is larger than any MapSQL stores");
     }
     MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::byte> bytes,
                             ReadOverflow(pager, ref.first, ref.length));
@@ -210,13 +205,13 @@ Status RecordFormat::FreeOverflow(std::span<const std::byte> record, Pager &page
         const std::byte *entry = record.data() + offsets_[column];
         const std::uint32_t offset = LoadLe<std::uint32_t>(entry);
         const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
-        if ((length & kOverflowFlag) == 0)
+        if ((length & kRecordOverflowFlag) == 0)
         {
             continue;
         }
         if (std::size_t{offset} + kOverflowRefSize > record.size())
         {
-            return Damaged("a record's value lies outside it");
+            return DamagedFile("a record's value lies outside it");
         }
         MAPSQL_RETURN_IF_ERROR(
             mapsql::FreeOverflow(pager, LoadOverflowRef(record.data() + offset).first));

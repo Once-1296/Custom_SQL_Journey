@@ -6,6 +6,11 @@
 namespace mapsql
 {
 
+Status DamagedFile(const std::string &what)
+{
+    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
+}
+
 std::string_view ErrorCodeName(ErrorCode code) noexcept
 {
     switch (code)

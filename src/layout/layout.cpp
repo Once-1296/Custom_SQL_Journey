@@ -1,5 +1,7 @@
 #include "layout/layout.h"
 
+#include "common/sql_text.h"
+
 #include <algorithm>
 #include <cassert>
 #include <optional>
@@ -8,18 +10,6 @@ namespace mapsql
 {
 namespace
 {
-
-bool EqualsIgnoringCase(std::string_view a, std::string_view b)
-{
-    return std::ranges::equal(
-        a, b,
-        [](char x, char y)
-        {
-            const auto lower = [](char c)
-            { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-            return lower(x) == lower(y);
-        });
-}
 
 Status Invalid(std::string_view path, std::string_view message)
 {
@@ -93,7 +83,7 @@ Result<std::uint32_t> FindColumn(std::string_view name, std::span<const std::str
     return Invalid(path, "there is no column " + Quoted(name));
 }
 
-std::optional<LayoutKind> KindFromName(std::string_view name)
+std::optional<LayoutKind> LayoutKindFromName(std::string_view name)
 {
     for (const LayoutKind kind :
          {LayoutKind::kRow, LayoutKind::kColumn, LayoutKind::kPax, LayoutKind::kHybrid})
@@ -199,7 +189,7 @@ Result<Layout> LayoutFromJson(const JsonValue &json, std::span<const std::string
                            "\"pax\" or \"hybrid\"");
     }
     MAPSQL_RETURN_IF_ERROR(Expect(*kind_json, JsonValue::Kind::kString, "layout"));
-    const std::optional<LayoutKind> kind = KindFromName(kind_json->AsString());
+    const std::optional<LayoutKind> kind = LayoutKindFromName(kind_json->AsString());
     if (!kind)
     {
         return Invalid("layout", Quoted(kind_json->AsString()) +

@@ -119,3 +119,44 @@ foreach(mode IN ITEMS embedded server)
     add_test(NAME CapiTest.${mode}
              COMMAND mapsql_capi_test ${mode} ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
+
+# The amalgamation (tools/amalgamate), checked by running the C API's suite against it too, so it
+# keeps building as the sources change. Needs Python 3; skipped without it.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    set(amalgamation_dir ${CMAKE_BINARY_DIR}/amalgamation)
+    file(GLOB_RECURSE amalgamation_inputs CONFIGURE_DEPENDS
+         ${PROJECT_SOURCE_DIR}/src/*.h ${PROJECT_SOURCE_DIR}/src/*.cpp
+         ${PROJECT_SOURCE_DIR}/src/*.def ${PROJECT_SOURCE_DIR}/include/*.h)
+    add_custom_command(
+        OUTPUT ${amalgamation_dir}/mapsql.cpp ${amalgamation_dir}/mapsql.h
+        COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/amalgamate/amalgamate.py
+                ${PROJECT_SOURCE_DIR} ${amalgamation_dir}
+        DEPENDS ${PROJECT_SOURCE_DIR}/tools/amalgamate/amalgamate.py
+                ${PROJECT_SOURCE_DIR}/src/CMakeLists.txt ${amalgamation_inputs}
+        COMMENT "Building the amalgamation")
+    add_library(mapsql_amalgamation STATIC ${amalgamation_dir}/mapsql.cpp)
+    target_include_directories(mapsql_amalgamation PUBLIC ${amalgamation_dir})
+    target_compile_features(mapsql_amalgamation PUBLIC cxx_std_20)
+    find_package(Threads REQUIRED)
+    target_link_libraries(mapsql_amalgamation PUBLIC Threads::Threads)
+    if(WIN32)
+        target_link_libraries(mapsql_amalgamation PUBLIC bcrypt ws2_32)
+    endif()
+    if(MSVC)
+        target_compile_options(mapsql_amalgamation PRIVATE /bigobj)
+    endif()
+    mapsql_configure_target(mapsql_amalgamation)
+
+    add_executable(mapsql_capi_amalgamation_test capi/capi_test.c)
+    set_target_properties(mapsql_capi_amalgamation_test PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
+    target_link_libraries(mapsql_capi_amalgamation_test PRIVATE mapsql_amalgamation)
+    mapsql_configure_target(mapsql_capi_amalgamation_test)
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/amalgamation_test)
+    foreach(mode IN ITEMS embedded server)
+        add_test(NAME CapiAmalgamationTest.${mode}
+                 COMMAND mapsql_capi_amalgamation_test ${mode}
+                         ${CMAKE_CURRENT_BINARY_DIR}/amalgamation_test)
+    endforeach()
+endif()

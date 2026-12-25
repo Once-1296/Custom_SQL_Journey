@@ -25,11 +25,6 @@ constexpr std::size_t kFreeCountOffset = 48;
 constexpr std::size_t kChangeCounterOffset = 56;
 constexpr std::size_t kRootsOffset = 64;
 
-Status Damaged(const std::string &what)
-{
-    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
-}
-
 } // namespace
 
 std::string_view PageTypeName(PageType type) noexcept
@@ -77,7 +72,7 @@ Status PageFile::ReadPage(PageId id, std::span<std::byte> out)
     MAPSQL_RETURN_IF_ERROR(file_->ReadAt(std::uint64_t{id.Value()} * page_size_, out));
     if (LoadLe<std::uint32_t>(out.data()) != ComputePageChecksum(id, out))
     {
-        return Damaged("page " + std::to_string(id.Value()) + " has a wrong checksum");
+        return DamagedFile("page " + std::to_string(id.Value()) + " has a wrong checksum");
     }
     return Status::Ok();
 }
@@ -130,7 +125,7 @@ Result<std::uint32_t> ReadPageSize(std::span<const std::byte> prefix)
     const std::uint32_t page_size = LoadLe<std::uint32_t>(prefix.data() + kPageSizeOffset);
     if (!IsValidPageSize(page_size))
     {
-        return Damaged("the page size " + std::to_string(page_size) + " is not valid");
+        return DamagedFile("the page size " + std::to_string(page_size) + " is not valid");
     }
     return page_size;
 }
@@ -140,7 +135,7 @@ Result<FileHeader> DecodeFileHeader(std::span<const std::byte> page)
     MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t page_size, ReadPageSize(page));
     if (GetPageType(page) != PageType::kFileHeader)
     {
-        return Damaged("page 0 is not a file header");
+        return DamagedFile("page 0 is not a file header");
     }
     FileHeader header;
     header.page_size = page_size;
@@ -158,7 +153,7 @@ Result<FileHeader> DecodeFileHeader(std::span<const std::byte> page)
         header.free_list_head.IsValid() != (header.free_page_count > 0) ||
         !in_file(header.free_list_head) || !std::ranges::all_of(header.roots, in_file))
     {
-        return Damaged("the file header is inconsistent");
+        return DamagedFile("the file header is inconsistent");
     }
     return header;
 }

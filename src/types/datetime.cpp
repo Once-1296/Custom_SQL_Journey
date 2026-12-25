@@ -20,24 +20,6 @@ std::uint32_t DaysInMonth(std::int32_t year, std::uint32_t month) noexcept
     return month == 2 && IsLeapYear(year) ? 29 : kDays[month - 1];
 }
 
-bool IsSpace(char c) noexcept
-{
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-}
-
-std::string_view Trim(std::string_view text) noexcept
-{
-    while (!text.empty() && IsSpace(text.front()))
-    {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && IsSpace(text.back()))
-    {
-        text.remove_suffix(1);
-    }
-    return text;
-}
-
 // Reads exactly `count` digits at text[pos], advancing past them; -1 if they aren't all there.
 std::int64_t ReadDigits(std::string_view text, std::size_t &pos, int count) noexcept
 {
@@ -265,7 +247,7 @@ std::string FormatTimestamp(std::int64_t micros)
 
 Result<std::int32_t> ParseDate(std::string_view text)
 {
-    const std::string_view trimmed = Trim(text);
+    const std::string_view trimmed = TrimSpace(text);
     std::size_t pos = 0;
     Reading date = ReadDate(trimmed, pos);
     if (date.ok && pos != trimmed.size())
@@ -281,7 +263,7 @@ Result<std::int32_t> ParseDate(std::string_view text)
 
 Result<std::int64_t> ParseTime(std::string_view text)
 {
-    const std::string_view trimmed = Trim(text);
+    const std::string_view trimmed = TrimSpace(text);
     std::size_t pos = 0;
     Reading time = ReadTime(trimmed, pos);
     if (time.ok && pos != trimmed.size())
@@ -297,7 +279,7 @@ Result<std::int64_t> ParseTime(std::string_view text)
 
 Result<std::int64_t> ParseTimestamp(std::string_view text)
 {
-    const std::string_view trimmed = Trim(text);
+    const std::string_view trimmed = TrimSpace(text);
     std::size_t pos = 0;
     Reading date = ReadDate(trimmed, pos);
     Reading time;

@@ -6,6 +6,13 @@
 namespace mapsql
 {
 
+// SQL's white space: space, tab, newline, carriage return, form feed and vertical tab.
+bool IsSqlSpace(char c) noexcept;
+// `text` without SQL white space at either end.
+std::string_view TrimSpace(std::string_view text) noexcept;
+// Whether two names are equal ignoring ASCII case.
+bool EqualsIgnoringCase(std::string_view a, std::string_view b) noexcept;
+
 // `text` as an SQL string literal: it's -> 'it''s'.
 std::string QuoteSqlString(std::string_view text);
 

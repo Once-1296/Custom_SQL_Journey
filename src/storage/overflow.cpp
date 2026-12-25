@@ -12,13 +12,8 @@ namespace mapsql
 namespace
 {
 
-constexpr std::size_t kNextOffset = 16;
+constexpr std::size_t kOverflowNextOffset = 16;
 constexpr std::size_t kLengthOffset = 20;
-
-Status Damaged(const std::string &what)
-{
-    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
-}
 
 // Calls visit(guard, used) for each page of the chain at `first`, which must hold `length` bytes.
 template <typename Guard, typename Fetch, typename Visit>
@@ -31,21 +26,21 @@ Status WalkChain(Pager &pager, PageId first, std::uint64_t length, Fetch fetch, 
     {
         if (!id.IsValid())
         {
-            return Damaged("an overflow chain ends too early");
+            return DamagedFile("an overflow chain ends too early");
         }
         MAPSQL_ASSIGN_OR_RETURN(Guard guard, fetch(id));
         const std::uint32_t used = LoadLe<std::uint32_t>(guard.Data().data() + kLengthOffset);
         if (used == 0 || used > capacity || used > length - done)
         {
-            return Damaged("an overflow page has a wrong length");
+            return DamagedFile("an overflow page has a wrong length");
         }
         MAPSQL_RETURN_IF_ERROR(visit(guard, done, used));
         done += used;
-        id = LoadPageId(guard.Data().data() + kNextOffset);
+        id = LoadPageId(guard.Data().data() + kOverflowNextOffset);
     }
     if (id.IsValid())
     {
-        return Damaged("an overflow chain is longer than its value");
+        return DamagedFile("an overflow chain is longer than its value");
     }
     return Status::Ok();
 }
@@ -63,7 +58,7 @@ Result<PageId> WriteOverflow(Pager &pager, std::span<const std::byte> data)
     {
         const std::size_t chunk = std::min(capacity, data.size() - done);
         std::byte *out = page.Data().data();
-        StorePageId(out + kNextOffset, PageId::Invalid());
+        StorePageId(out + kOverflowNextOffset, PageId::Invalid());
         StoreLe(out + kLengthOffset, static_cast<std::uint32_t>(chunk));
         std::memcpy(out + kOverflowHeaderEnd, data.data() + done, chunk);
         done += chunk;
@@ -79,7 +74,7 @@ Result<PageId> WriteOverflow(Pager &pager, std::span<const std::byte> data)
             static_cast<void>(FreeOverflow(pager, first));
             return std::move(next).GetStatus();
         }
-        StorePageId(out + kNextOffset, next->Id());
+        StorePageId(out + kOverflowNextOffset, next->Id());
         page = std::move(next).Value();
     }
 }
@@ -115,12 +110,12 @@ Status FreeOverflow(Pager &pager, PageId first)
     {
         if (pages >= pager.PageCount())
         {
-            return Damaged("an overflow chain loops");
+            return DamagedFile("an overflow chain loops");
         }
         PageId next;
         {
             MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager.Read(id, PageType::kOverflow));
-            next = LoadPageId(page.Data().data() + kNextOffset);
+            next = LoadPageId(page.Data().data() + kOverflowNextOffset);
         }
         MAPSQL_RETURN_IF_ERROR(pager.Free(id));
         id = next;

@@ -103,12 +103,12 @@ Status NotFound(std::string message, SourceSpan span)
     return Status(ErrorCode::kNotFound, std::move(message)).WithSpan(span);
 }
 
-Status TypeError(std::string message, SourceSpan span)
+Status QueryTypeError(std::string message, SourceSpan span)
 {
     return Status(ErrorCode::kTypeError, std::move(message)).WithSpan(span);
 }
 
-Status Incomplete(SourceSpan span)
+Status IncompleteQuery(SourceSpan span)
 {
     return Status(ErrorCode::kSyntaxError, "the query is incomplete").WithSpan(span);
 }
@@ -461,10 +461,11 @@ Result<ExprPtr> QueryScope::BindSubquery(SubqueryKind kind, const ast::Query &qu
     }
     if (types.size() != 1)
     {
-        return TypeError(std::string(kind == SubqueryKind::kScalar ? "a subquery used as a value"
-                                                                   : "the subquery of IN") +
-                             " must return one column, not " + std::to_string(types.size()),
-                         span);
+        return QueryTypeError(std::string(kind == SubqueryKind::kScalar
+                                              ? "a subquery used as a value"
+                                              : "the subquery of IN") +
+                                  " must return one column, not " + std::to_string(types.size()),
+                              span);
     }
     if (kind == SubqueryKind::kScalar)
     {
@@ -532,7 +533,7 @@ Result<BoundQuery> QueryBinder::BindQuery(const ast::Query &query, QueryScope *o
             const std::optional<ast::Query> cte_query = cte.Query();
             if (!name || !cte_query)
             {
-                return Incomplete(cte.Span());
+                return IncompleteQuery(cte.Span());
             }
             const std::string cte_name = name->Value();
             for (const std::shared_ptr<CteDefinition> &earlier : own.ctes)
@@ -550,10 +551,10 @@ Result<BoundQuery> QueryBinder::BindQuery(const ast::Query &query, QueryScope *o
             {
                 if (columns.size() != bound.names.size())
                 {
-                    return TypeError(cte_name + " names " + std::to_string(columns.size()) +
-                                         " columns, but its query returns " +
-                                         std::to_string(bound.names.size()),
-                                     cte.Span());
+                    return QueryTypeError(cte_name + " names " + std::to_string(columns.size()) +
+                                              " columns, but its query returns " +
+                                              std::to_string(bound.names.size()),
+                                          cte.Span());
                 }
                 for (std::size_t i = 0; i < columns.size(); ++i)
                 {
@@ -568,7 +569,7 @@ Result<BoundQuery> QueryBinder::BindQuery(const ast::Query &query, QueryScope *o
     const SyntaxNode *body = query.Body();
     if (body == nullptr)
     {
-        return Incomplete(query.Span());
+        return IncompleteQuery(query.Span());
     }
     const std::vector<ast::OrderItem> order = query.OrderBy();
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindBody(body, outer, level, visible, order));
@@ -598,13 +599,13 @@ Result<BoundQuery> QueryBinder::BindBody(const SyntaxNode *body, QueryScope *out
         const std::optional<ast::Query> inner = paren->Inner();
         if (!inner)
         {
-            return Incomplete(body->Span());
+            return IncompleteQuery(body->Span());
         }
         bound = BindQuery(*inner, outer, level, ctes);
     }
     else
     {
-        return Incomplete(body->Span());
+        return IncompleteQuery(body->Span());
     }
     MAPSQL_RETURN_IF_ERROR(bound.GetStatus());
     if (!order.empty())
@@ -625,7 +626,7 @@ Result<BoundRelation> QueryBinder::BindFromItem(const SyntaxNode *item, QuerySco
         const std::optional<ast::NameChain> chain = ref.Table();
         if (!chain)
         {
-            return Incomplete(item->Span());
+            return IncompleteQuery(item->Span());
         }
         const std::vector<ast::Name> parts = chain->Parts();
         if (parts.size() != 1)
@@ -673,7 +674,7 @@ Result<BoundRelation> QueryBinder::BindFromItem(const SyntaxNode *item, QuerySco
         const std::optional<ast::Name> alias = ref.Alias();
         if (!query || !alias)
         {
-            return Incomplete(item->Span());
+            return IncompleteQuery(item->Span());
         }
         // A derived table can't see the other FROM items, only the enclosing queries.
         MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindQuery(*query, outer, level, ctes));
@@ -684,14 +685,14 @@ Result<BoundRelation> QueryBinder::BindFromItem(const SyntaxNode *item, QuerySco
         const SyntaxNode *inner = ast::ParenJoin(item).Inner();
         if (inner == nullptr)
         {
-            return Incomplete(item->Span());
+            return IncompleteQuery(item->Span());
         }
         return BindFromItem(inner, outer, level, ctes);
     }
     case NodeKind::kJoin:
         return BindJoin(ast::Join(item), outer, level, ctes);
     default:
-        return Incomplete(item->Span());
+        return IncompleteQuery(item->Span());
     }
 }
 
@@ -742,7 +743,7 @@ Result<BoundRelation> QueryBinder::BindJoin(const ast::Join &join, QueryScope *o
     const SyntaxNode *right_syntax = join.Right();
     if (left_syntax == nullptr || right_syntax == nullptr)
     {
-        return Incomplete(join.Span());
+        return IncompleteQuery(join.Span());
     }
     MAPSQL_ASSIGN_OR_RETURN(BoundRelation left, BindFromItem(left_syntax, outer, level, ctes));
     MAPSQL_ASSIGN_OR_RETURN(BoundRelation right, BindFromItem(right_syntax, outer, level, ctes));
@@ -803,9 +804,9 @@ Result<BoundRelation> QueryBinder::BindJoin(const ast::Join &join, QueryScope *o
                 const std::optional<LogicalType> type = CommonType(l->type, r->type);
                 if (!type)
                 {
-                    return TypeError("can't compare " + l->type.ToString() + " with " +
-                                         r->type.ToString(),
-                                     name.Span());
+                    return QueryTypeError("can't compare " + l->type.ToString() + " with " +
+                                              r->type.ToString(),
+                                          name.Span());
                 }
                 ExprPtr l_value = ImplicitCast(l_ref->Clone(), *type);
                 std::vector<ExprPtr> children;
@@ -829,7 +830,7 @@ Result<BoundRelation> QueryBinder::BindJoin(const ast::Join &join, QueryScope *o
     }
     else if (kind != JoinKind::kCross)
     {
-        return Incomplete(join.Span());
+        return IncompleteQuery(join.Span());
     }
     BoundRelation relation;
     relation.plan = std::make_unique<JoinPlan>(kind, std::move(left.plan), std::move(right.plan),
@@ -900,7 +901,8 @@ public:
 private:
     static Status Ungrouped(const BoundColumnRef &ref)
     {
-        return TypeError(ref.Name() + " must appear in GROUP BY or in an aggregate", ref.Span());
+        return QueryTypeError(ref.Name() + " must appear in GROUP BY or in an aggregate",
+                              ref.Span());
     }
 
     // A correlated subquery's references to this query's columns (at `depth`) now read the
@@ -1027,7 +1029,7 @@ Result<BoundQuery> QueryBinder::BindSelect(const ast::SelectCore &core, QuerySco
         const std::optional<ast::Expr> expr = item.Expr();
         if (!expr)
         {
-            return Incomplete(item.Span());
+            return IncompleteQuery(item.Span());
         }
         MAPSQL_ASSIGN_OR_RETURN(ExprPtr bound, binder.Bind(*expr));
         const std::optional<ast::Name> alias = item.Alias();
@@ -1042,17 +1044,17 @@ Result<BoundQuery> QueryBinder::BindSelect(const ast::SelectCore &core, QuerySco
         {
             if (*position < 1 || static_cast<std::size_t>(*position) > items.size())
             {
-                return TypeError("GROUP BY " + std::to_string(*position) +
-                                     " is out of range: the select list has " +
-                                     std::to_string(items.size()) + " columns",
-                                 group.Span());
+                return QueryTypeError("GROUP BY " + std::to_string(*position) +
+                                          " is out of range: the select list has " +
+                                          std::to_string(items.size()) + " columns",
+                                      group.Span());
             }
             const ExprPtr &item = items[static_cast<std::size_t>(*position) - 1].expr;
             if (ContainsAggregate(*item))
             {
-                return TypeError("GROUP BY " + std::to_string(*position) +
-                                     " refers to an aggregate",
-                                 group.Span());
+                return QueryTypeError("GROUP BY " + std::to_string(*position) +
+                                          " refers to an aggregate",
+                                      group.Span());
             }
             groups.push_back(item->Clone());
             continue;
@@ -1092,7 +1094,7 @@ Result<BoundQuery> QueryBinder::BindSelect(const ast::SelectCore &core, QuerySco
         const std::optional<ast::Expr> expr = item.Expr();
         if (!expr)
         {
-            return Incomplete(item.Span());
+            return IncompleteQuery(item.Span());
         }
         OrderKey key;
         key.descending = item.IsDescending();
@@ -1101,10 +1103,10 @@ Result<BoundQuery> QueryBinder::BindSelect(const ast::SelectCore &core, QuerySco
         {
             if (*position < 1 || static_cast<std::size_t>(*position) > items.size())
             {
-                return TypeError("ORDER BY " + std::to_string(*position) +
-                                     " is out of range: the select list has " +
-                                     std::to_string(items.size()) + " columns",
-                                 expr->Span());
+                return QueryTypeError("ORDER BY " + std::to_string(*position) +
+                                          " is out of range: the select list has " +
+                                          std::to_string(items.size()) + " columns",
+                                      expr->Span());
             }
             key.item = static_cast<std::size_t>(*position) - 1;
         }
@@ -1192,9 +1194,9 @@ Result<BoundQuery> QueryBinder::BindSelect(const ast::SelectCore &core, QuerySco
         }
         if (core.IsDistinct())
         {
-            return TypeError("with SELECT DISTINCT, ORDER BY expressions must appear in the "
-                             "select list",
-                             key.expr->Span());
+            return QueryTypeError("with SELECT DISTINCT, ORDER BY expressions must appear in the "
+                                  "select list",
+                                  key.expr->Span());
         }
         key.item = exprs.size();
         names.push_back(key.expr->ToString());
@@ -1250,17 +1252,18 @@ Result<BoundQuery> QueryBinder::BindValues(const ast::ValuesCore &values, QueryS
         }
         if (!rows.empty() && bound_row.size() != rows[0].size())
         {
-            return TypeError("every row of VALUES must have the same number of values: this one "
-                             "has " +
-                                 std::to_string(bound_row.size()) + ", the first " +
-                                 std::to_string(rows[0].size()),
-                             row.Span());
+            return QueryTypeError(
+                "every row of VALUES must have the same number of values: this one "
+                "has " +
+                    std::to_string(bound_row.size()) + ", the first " +
+                    std::to_string(rows[0].size()),
+                row.Span());
         }
         rows.push_back(std::move(bound_row));
     }
     if (rows.empty())
     {
-        return Incomplete(values.Span());
+        return IncompleteQuery(values.Span());
     }
     std::vector<LogicalType> types(rows[0].size());
     for (std::size_t column = 0; column < types.size(); ++column)
@@ -1271,10 +1274,10 @@ Result<BoundQuery> QueryBinder::BindValues(const ast::ValuesCore &values, QueryS
                 CommonType(types[column], row[column]->Type());
             if (!common)
             {
-                return TypeError("VALUES can't mix " + types[column].ToString() + " and " +
-                                     row[column]->Type().ToString() + " in column " +
-                                     std::to_string(column + 1),
-                                 row[column]->Span());
+                return QueryTypeError("VALUES can't mix " + types[column].ToString() + " and " +
+                                          row[column]->Type().ToString() + " in column " +
+                                          std::to_string(column + 1),
+                                      row[column]->Span());
             }
             types[column] = *common;
         }
@@ -1305,7 +1308,7 @@ Result<BoundQuery> QueryBinder::BindSetOperation(const ast::SetOperation &operat
     const SyntaxNode *right_syntax = operation.Right();
     if (left_syntax == nullptr || right_syntax == nullptr)
     {
-        return Incomplete(operation.Span());
+        return IncompleteQuery(operation.Span());
     }
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery left, BindBody(left_syntax, outer, level, ctes, {}));
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery right, BindBody(right_syntax, outer, level, ctes, {}));
@@ -1328,10 +1331,10 @@ Result<BoundQuery> QueryBinder::BindSetOperation(const ast::SetOperation &operat
     const std::vector<LogicalType> right_types = right.plan->Types();
     if (left_types.size() != right_types.size())
     {
-        return TypeError("both sides of " + word + " must have the same number of columns, not " +
-                             std::to_string(left_types.size()) + " and " +
-                             std::to_string(right_types.size()),
-                         operation.Span());
+        return QueryTypeError(
+            "both sides of " + word + " must have the same number of columns, not " +
+                std::to_string(left_types.size()) + " and " + std::to_string(right_types.size()),
+            operation.Span());
     }
     std::vector<LogicalType> types;
     for (std::size_t i = 0; i < left_types.size(); ++i)
@@ -1339,9 +1342,10 @@ Result<BoundQuery> QueryBinder::BindSetOperation(const ast::SetOperation &operat
         const std::optional<LogicalType> common = CommonType(left_types[i], right_types[i]);
         if (!common)
         {
-            return TypeError(word + " can't combine " + left_types[i].ToString() + " and " +
-                                 right_types[i].ToString() + " in column " + std::to_string(i + 1),
-                             operation.Span());
+            return QueryTypeError(word + " can't combine " + left_types[i].ToString() + " and " +
+                                      right_types[i].ToString() + " in column " +
+                                      std::to_string(i + 1),
+                                  operation.Span());
         }
         types.push_back(*common);
     }
@@ -1388,7 +1392,7 @@ Status QueryBinder::BindOutputOrder(BoundQuery &query, std::span<const ast::Orde
         const std::optional<ast::Expr> expr = item.Expr();
         if (!expr)
         {
-            return Incomplete(item.Span());
+            return IncompleteQuery(item.Span());
         }
         SortKey key;
         key.descending = item.IsDescending();
@@ -1397,10 +1401,10 @@ Status QueryBinder::BindOutputOrder(BoundQuery &query, std::span<const ast::Orde
         {
             if (*position < 1 || static_cast<std::size_t>(*position) > bindings.size())
             {
-                return TypeError("ORDER BY " + std::to_string(*position) +
-                                     " is out of range: the query has " +
-                                     std::to_string(bindings.size()) + " columns",
-                                 expr->Span());
+                return QueryTypeError("ORDER BY " + std::to_string(*position) +
+                                          " is out of range: the query has " +
+                                          std::to_string(bindings.size()) + " columns",
+                                      expr->Span());
             }
             const auto i = static_cast<std::size_t>(*position) - 1;
             key.expr = ColumnRef(bindings[i], types[i], query.names[i]);
@@ -1423,8 +1427,9 @@ Result<std::optional<std::uint64_t>> CountClause(const ast::Expr &expr, std::str
     MAPSQL_ASSIGN_OR_RETURN(ExprPtr bound, binder.Bind(expr));
     if (!bound->Type().IsInteger() && !IsNull(bound->Type()))
     {
-        return TypeError(std::string(clause) + " needs an integer, not " + bound->Type().ToString(),
-                         expr.Span());
+        return QueryTypeError(std::string(clause) + " needs an integer, not " +
+                                  bound->Type().ToString(),
+                              expr.Span());
     }
     ExecutionContext context;
     Result<Value> value = EvaluateConstant(*bound, context);
@@ -1476,7 +1481,7 @@ Result<Table *> FindTargetTable(Database &database, const std::optional<ast::Nam
 {
     if (!chain)
     {
-        return Incomplete(whole);
+        return IncompleteQuery(whole);
     }
     const std::vector<ast::Name> parts = chain->Parts();
     if (parts.size() != 1)
@@ -1578,7 +1583,7 @@ Result<BoundQuery> BindReturning(QueryBinder &binder, PlanPtr plan, const Table 
         const std::optional<ast::Expr> expr = item.Expr();
         if (!expr)
         {
-            return Incomplete(item.Span());
+            return IncompleteQuery(item.Span());
         }
         MAPSQL_ASSIGN_OR_RETURN(ExprPtr bound, expressions.Bind(*expr));
         exprs.push_back(std::move(bound));
@@ -1659,15 +1664,15 @@ Result<BoundQuery> BindInsertStatement(QueryBinder &binder, Database &database,
         const std::optional<ast::Query> query = statement.Query();
         if (!query)
         {
-            return Incomplete(statement.Span());
+            return IncompleteQuery(statement.Span());
         }
         MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, binder.BindQuery(*query, nullptr, 0, nullptr));
         if (bound.names.size() != targets.size())
         {
-            return TypeError("INSERT into " + std::to_string(targets.size()) +
-                                 " columns got rows of " + std::to_string(bound.names.size()) +
-                                 " values",
-                             query->Span());
+            return QueryTypeError("INSERT into " + std::to_string(targets.size()) +
+                                      " columns got rows of " + std::to_string(bound.names.size()) +
+                                      " values",
+                                  query->Span());
         }
         values = OutputRefs(*bound.plan, bound.names);
         for (ExprPtr &value : values)
@@ -1721,7 +1726,7 @@ Result<BoundQuery> BindUpdateStatement(QueryBinder &binder, Database &database,
         const std::optional<ast::Expr> value = assignment.Value();
         if (!name || !value)
         {
-            return Incomplete(assignment.Span());
+            return IncompleteQuery(assignment.Span());
         }
         const std::optional<std::uint32_t> column = table->FindColumn(name->Value());
         if (!column)

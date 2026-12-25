@@ -12,11 +12,11 @@ namespace mapsql
 namespace
 {
 
-constexpr std::size_t kNextOffset = 16;
-constexpr std::size_t kRowsOffset = 20;
+constexpr std::size_t kColumnPageNextOffset = 16;
+constexpr std::size_t kColumnPageRowsOffset = 20;
 constexpr std::size_t kDirectoryOffset = 24;
 constexpr std::size_t kEntrySize = 8;
-constexpr std::uint32_t kOverflowFlag = 0x8000'0000;
+constexpr std::uint32_t kColumnOverflowFlag = 0x8000'0000;
 
 std::size_t BitmapSize(std::size_t rows)
 {
@@ -26,11 +26,6 @@ std::size_t BitmapSize(std::size_t rows)
 std::size_t CodeWidth(std::size_t entries)
 {
     return entries <= 256 ? 1 : entries <= 65536 ? 2 : 4;
-}
-
-Status Damaged(const std::string &what)
-{
-    return Status(ErrorCode::kCorruption, "the database file is damaged: " + what);
 }
 
 } // namespace
@@ -175,7 +170,8 @@ void ColumnPage::EncodeColumn(const Column &column, std::byte *out) const
             const StoredValue &value = column.values[i];
             const auto length = static_cast<std::uint32_t>(value.null ? 0 : value.bytes.size());
             StoreLe(out + pos + i * kEntrySize, static_cast<std::uint32_t>(data));
-            StoreLe(out + pos + i * kEntrySize + 4, length | (value.overflow ? kOverflowFlag : 0));
+            StoreLe(out + pos + i * kEntrySize + 4,
+                    length | (value.overflow ? kColumnOverflowFlag : 0));
             if (length > 0)
             {
                 std::memcpy(out + data, value.bytes.data(), length);
@@ -219,8 +215,8 @@ void ColumnPage::Encode(std::span<std::byte> page) const
 {
     assert(page.size() >= EncodedSize());
     std::fill(page.begin() + kPageHeaderSize, page.end(), std::byte{0});
-    StorePageId(page.data() + kNextOffset, next_);
-    StoreLe(page.data() + kRowsOffset, rows_);
+    StorePageId(page.data() + kColumnPageNextOffset, next_);
+    StoreLe(page.data() + kColumnPageRowsOffset, rows_);
     std::size_t offset = kDirectoryOffset + kEntrySize * columns_.size();
     for (std::size_t i = 0; i < columns_.size(); ++i)
     {
@@ -242,14 +238,14 @@ Result<ColumnPage> ColumnPage::Decode(std::span<const std::byte> page,
     const std::size_t directory_end = kDirectoryOffset + kEntrySize * types.size();
     if (directory_end > page.size())
     {
-        return Damaged("a column page is too small for its columns");
+        return DamagedFile("a column page is too small for its columns");
     }
     ColumnPage result(types, std::vector<Encoding>(types.size(), Encoding::kPlain));
-    result.next_ = LoadPageId(page.data() + kNextOffset);
-    const std::uint32_t rows = LoadLe<std::uint32_t>(page.data() + kRowsOffset);
+    result.next_ = LoadPageId(page.data() + kColumnPageNextOffset);
+    const std::uint32_t rows = LoadLe<std::uint32_t>(page.data() + kColumnPageRowsOffset);
     if (rows == 0 || rows > page.size() * 8)
     {
-        return Damaged("a column page has an impossible row count");
+        return DamagedFile("a column page has an impossible row count");
     }
     result.rows_ = rows;
     for (std::size_t c = 0; c < types.size(); ++c)
@@ -262,13 +258,13 @@ Result<ColumnPage> ColumnPage::Decode(std::span<const std::byte> page,
         if (offset < directory_end || std::size_t{offset} + size > page.size() ||
             size < 1 + BitmapSize(rows))
         {
-            return Damaged("a column page's mini-page lies outside it");
+            return DamagedFile("a column page's mini-page lies outside it");
         }
         const std::span<const std::byte> mini = page.subspan(offset, size);
         const auto encoding = std::to_integer<std::uint8_t>(mini[0]);
         if (encoding > 1)
         {
-            return Damaged("a mini-page has an unknown encoding");
+            return DamagedFile("a mini-page has an unknown encoding");
         }
         column.encoding = static_cast<Encoding>(encoding);
         for (std::size_t row = 0; row < rows; ++row)
@@ -282,20 +278,20 @@ Result<ColumnPage> ColumnPage::Decode(std::span<const std::byte> page,
         {
             if (pos + 4 > size)
             {
-                return Damaged("a mini-page is too short");
+                return DamagedFile("a mini-page is too short");
             }
             count = LoadLe<std::uint32_t>(mini.data() + pos);
             pos += 4;
             if (count > rows)
             {
-                return Damaged("a mini-page's dictionary is bigger than its page");
+                return DamagedFile("a mini-page's dictionary is bigger than its page");
             }
         }
         const std::size_t value_size =
             column.type.IsVariableSize() ? kEntrySize : column.type.FixedSize();
         if (pos + count * value_size > size)
         {
-            return Damaged("a mini-page is too short");
+            return DamagedFile("a mini-page is too short");
         }
         std::size_t end = pos + count * value_size;
         for (std::size_t i = 0; i < count; ++i)
@@ -308,12 +304,12 @@ Result<ColumnPage> ColumnPage::Decode(std::span<const std::byte> page,
                     LoadLe<std::uint32_t>(mini.data() + pos + i * kEntrySize);
                 const std::uint32_t length =
                     LoadLe<std::uint32_t>(mini.data() + pos + i * kEntrySize + 4);
-                value.overflow = (length & kOverflowFlag) != 0;
-                const std::uint32_t stored = length & ~kOverflowFlag;
+                value.overflow = (length & kColumnOverflowFlag) != 0;
+                const std::uint32_t stored = length & ~kColumnOverflowFlag;
                 if (data < pos + count * kEntrySize || std::size_t{data} + stored > size ||
                     (value.overflow && stored != kOverflowRefSize))
                 {
-                    return Damaged("a mini-page's value lies outside it");
+                    return DamagedFile("a mini-page's value lies outside it");
                 }
                 value.bytes.assign(reinterpret_cast<const char *>(mini.data() + data), stored);
                 end = std::max<std::size_t>(end, std::size_t{data} + stored);
@@ -334,7 +330,7 @@ Result<ColumnPage> ColumnPage::Decode(std::span<const std::byte> page,
             const std::size_t width = CodeWidth(count);
             if (end + rows * width > size)
             {
-                return Damaged("a mini-page is too short");
+                return DamagedFile("a mini-page is too short");
             }
             for (std::size_t row = 0; row < rows; ++row)
             {
@@ -344,7 +340,7 @@ Result<ColumnPage> ColumnPage::Decode(std::span<const std::byte> page,
                                                         : LoadLe<std::uint32_t>(code_at);
                 if (!column.nulls[row] && code >= count)
                 {
-                    return Damaged("a mini-page's code is past its dictionary");
+                    return DamagedFile("a mini-page's code is past its dictionary");
                 }
                 column.codes.push_back(column.nulls[row] ? 0 : code);
             }
@@ -368,7 +364,7 @@ Result<Value> ColumnPage::Materialize(const Column &column, const StoredValue &v
     const OverflowRef ref = LoadOverflowRef(bytes);
     if (ref.length > kMaxValueSize)
     {
-        return Damaged("a value is larger than any MapSQL stores");
+        return DamagedFile("a value is larger than any MapSQL stores");
     }
     MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::byte> data,
                             ReadOverflow(pager, ref.first, ref.length));

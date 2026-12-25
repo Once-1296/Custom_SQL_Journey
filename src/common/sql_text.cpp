@@ -5,6 +5,42 @@
 namespace mapsql
 {
 
+bool IsSqlSpace(char c) noexcept
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+std::string_view TrimSpace(std::string_view text) noexcept
+{
+    while (!text.empty() && IsSqlSpace(text.front()))
+    {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && IsSqlSpace(text.back()))
+    {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+bool EqualsIgnoringCase(std::string_view a, std::string_view b) noexcept
+{
+    const auto lower = [](char c)
+    { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    if (a.size() != b.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        if (lower(a[i]) != lower(b[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::string QuoteSqlString(std::string_view text)
 {
     std::string out = "'";

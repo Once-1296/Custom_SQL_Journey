@@ -4,6 +4,7 @@
 #include "binder/expression_binder.h"
 #include "common/casting.h"
 #include "common/source_text.h"
+#include "common/sql_text.h"
 #include "engine/changes.h"
 #include "engine/interpreter.h"
 #include "execution/cast.h"
@@ -71,17 +72,6 @@ Result<std::string> TableName(const std::optional<ast::NameChain> &chain)
     return parts[0].Value();
 }
 
-std::string Trim(std::string_view text)
-{
-    const std::size_t first = text.find_first_not_of(" \t\r\n");
-    if (first == std::string_view::npos)
-    {
-        return "";
-    }
-    const std::size_t last = text.find_last_not_of(" \t\r\n");
-    return std::string(text.substr(first, last - first + 1));
-}
-
 Result<std::string> ReadTextFile(const std::string &path)
 {
     Result<std::unique_ptr<File>> file = OpenOsFile(path, OpenMode::kOpenExisting);
@@ -112,7 +102,7 @@ Result<Layout> ResolveLayout(const std::optional<std::string> &text,
     {
         return BuiltInLayout(default_layout, columns.size());
     }
-    const std::string trimmed = Trim(*text);
+    const std::string trimmed = std::string(TrimSpace(*text));
     if (trimmed.starts_with('{'))
     {
         return ParseLayout(trimmed, columns);
@@ -223,7 +213,7 @@ Result<ConstraintSchema> ReadConstraint(Database &database, const TableSchema &s
         {
             return Status(ErrorCode::kSyntaxError, "CHECK needs a condition");
         }
-        constraint.check_sql = Trim((*expression)->Text());
+        constraint.check_sql = std::string(TrimSpace((*expression)->Text()));
         if (column == nullptr)
         {
             names.clear();
@@ -390,7 +380,7 @@ Result<ColumnSchema> ReadColumn(const ast::ColumnDef &definition)
             {
                 return Status(ErrorCode::kSyntaxError, "DEFAULT needs a value");
             }
-            column.default_sql = Trim((*expression)->Text());
+            column.default_sql = std::string(TrimSpace((*expression)->Text()));
             break;
         }
         default:
@@ -913,7 +903,7 @@ Result<StatementResult> AlterTable(Database &database, const ast::AlterTableStmt
             {
                 return Status(ErrorCode::kSyntaxError, "SET DEFAULT needs a value");
             }
-            changed.default_sql = Trim((*expression)->Text());
+            changed.default_sql = std::string(TrimSpace((*expression)->Text()));
             MAPSQL_RETURN_IF_ERROR(DefaultValue(changed).GetStatus());
         }
         else if (const std::optional<ast::TypeName> type =
@@ -1000,7 +990,7 @@ Result<StatementResult> CreateView(Database &database, const SyntaxNode *stateme
     // Binding the query checks it and gives its columns.
     Binder binder(database);
     MAPSQL_ASSIGN_OR_RETURN(const BoundQuery bound, binder.BindQuery(*query));
-    ViewSchema view{name, ColumnListOf(statement), Trim(query->Text())};
+    ViewSchema view{name, ColumnListOf(statement), std::string(TrimSpace(query->Text()))};
     if (!view.columns.empty() && view.columns.size() != bound.names.size())
     {
         return Status(ErrorCode::kTypeError,

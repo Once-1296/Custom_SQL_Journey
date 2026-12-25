@@ -49,11 +49,6 @@ struct ExactNumber
     bool has_exponent = false;
 };
 
-bool IsSpace(char c) noexcept
-{
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-}
-
 int DigitValue(char c, int base) noexcept
 {
     int value = 99;
@@ -134,7 +129,7 @@ std::optional<ExactNumber> ScanNumber(std::string_view text, bool cast_form)
     std::size_t pos = 0;
     if (cast_form)
     {
-        while (pos < text.size() && IsSpace(text[pos]))
+        while (pos < text.size() && IsSqlSpace(text[pos]))
         {
             ++pos;
         }
@@ -217,7 +212,7 @@ std::optional<ExactNumber> ScanNumber(std::string_view text, bool cast_form)
     }
     if (cast_form)
     {
-        while (pos < text.size() && IsSpace(text[pos]))
+        while (pos < text.size() && IsSqlSpace(text[pos]))
         {
             ++pos;
         }
