@@ -86,8 +86,10 @@ struct Message
     MessageReader reader;
 };
 
-Status SendMessage(Socket &socket, MessageType type, const MessageWriter &payload = {});
-Result<Message> ReceiveMessage(Socket &socket);
+// Not SendMessage and ReceiveMessage: windows.h makes SendMessage a macro, which would rename it
+// in part of the amalgamation.
+Status WriteMessage(Socket &socket, MessageType type, const MessageWriter &payload = {});
+Result<Message> ReadMessage(Socket &socket);
 
 // An error as a kError message, and back.
 Status SendError(Socket &socket, const Status &status);

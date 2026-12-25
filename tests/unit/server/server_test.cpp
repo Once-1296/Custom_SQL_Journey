@@ -84,8 +84,8 @@ std::pair<std::string, std::uint32_t> ChallengeFor(std::uint16_t port, const std
     hello.U32(kProtocolVersion);
     hello.Bytes(user);
     hello.Bytes("nonce");
-    EXPECT_TRUE(SendMessage(socket, MessageType::kHello, hello).IsOk());
-    Message reply = ReceiveMessage(socket).Value();
+    EXPECT_TRUE(WriteMessage(socket, MessageType::kHello, hello).IsOk());
+    Message reply = ReadMessage(socket).Value();
     EXPECT_EQ(reply.type, MessageType::kChallenge);
     std::string salt = reply.reader.Bytes().Value();
     return {salt, reply.reader.U32().Value()};
@@ -142,8 +142,8 @@ TEST_F(ServerTest, StatementsBeforeLoginCloseTheConnection)
     Socket socket = Socket::Connect("127.0.0.1", server_->Port()).Value();
     MessageWriter query;
     query.Bytes("SELECT 1");
-    ASSERT_TRUE(SendMessage(socket, MessageType::kExecute, query).IsOk());
-    EXPECT_EQ(ReceiveMessage(socket).GetStatus().Message(), "the connection was closed");
+    ASSERT_TRUE(WriteMessage(socket, MessageType::kExecute, query).IsOk());
+    EXPECT_EQ(ReadMessage(socket).GetStatus().Message(), "the connection was closed");
 }
 
 TEST_F(ServerTest, AnotherProtocolVersionIsRefused)
@@ -153,8 +153,8 @@ TEST_F(ServerTest, AnotherProtocolVersionIsRefused)
     hello.U32(kProtocolVersion + 1);
     hello.Bytes("ada");
     hello.Bytes("nonce");
-    ASSERT_TRUE(SendMessage(socket, MessageType::kHello, hello).IsOk());
-    Result<Message> reply = ReceiveMessage(socket);
+    ASSERT_TRUE(WriteMessage(socket, MessageType::kHello, hello).IsOk());
+    Result<Message> reply = ReadMessage(socket);
     ASSERT_TRUE(reply.IsOk());
     ASSERT_EQ(reply->type, MessageType::kError);
     EXPECT_EQ(ReadError(reply->reader).Message(),

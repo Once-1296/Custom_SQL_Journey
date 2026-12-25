@@ -115,8 +115,8 @@ TEST(ProtocolTest, FramesAndErrorsCrossASocket)
     MessageWriter hello;
     hello.U32(kProtocolVersion);
     hello.Bytes("ada");
-    ASSERT_TRUE(SendMessage(*client, MessageType::kHello, hello).IsOk());
-    Result<Message> received = ReceiveMessage(*server);
+    ASSERT_TRUE(WriteMessage(*client, MessageType::kHello, hello).IsOk());
+    Result<Message> received = ReadMessage(*server);
     ASSERT_TRUE(received.IsOk()) << received.GetStatus();
     EXPECT_EQ(received->type, MessageType::kHello);
     EXPECT_EQ(received->reader.U32().Value(), kProtocolVersion);
@@ -125,7 +125,7 @@ TEST(ProtocolTest, FramesAndErrorsCrossASocket)
     ASSERT_TRUE(
         SendError(*server, Status(ErrorCode::kNotFound, "there is no column nope").WithSpan({7, 4}))
             .IsOk());
-    Result<Message> error = ReceiveMessage(*client);
+    Result<Message> error = ReadMessage(*client);
     ASSERT_TRUE(error.IsOk());
     ASSERT_EQ(error->type, MessageType::kError);
     const Status status = ReadError(error->reader);
@@ -136,7 +136,7 @@ TEST(ProtocolTest, FramesAndErrorsCrossASocket)
     EXPECT_EQ(status.Span()->length, 4u);
 
     server->Close();
-    EXPECT_EQ(ReceiveMessage(*client).GetStatus().Message(), "the connection was closed");
+    EXPECT_EQ(ReadMessage(*client).GetStatus().Message(), "the connection was closed");
 }
 
 } // namespace
