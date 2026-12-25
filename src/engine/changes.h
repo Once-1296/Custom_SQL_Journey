@@ -16,7 +16,10 @@
 // So a statement that breaks a constraint changes nothing, and a statement may pass through
 // states that break one (say, swapping two keys) as long as it ends in one that doesn't.
 //
-// Until indexes (Part 8), checking a table's keys reads all of its rows.
+// Only the rows a statement changes are read; the rest are found through indexes: a key through
+// its constraint's index, a reference through the referenced key's index, and the rows that
+// refer to a key through an index on the foreign key's columns when the table has one. Without
+// that last index, a deleted or re-keyed parent row still means reading the referencing table.
 
 #include "catalog/database.h"
 #include "common/status.h"

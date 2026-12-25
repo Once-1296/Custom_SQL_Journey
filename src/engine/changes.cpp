@@ -2,6 +2,7 @@
 
 #include "binder/binder.h"
 #include "binder/expression_binder.h"
+#include "common/casting.h"
 #include "common/sql_text.h"
 #include "execution/cast.h"
 #include "execution/expression_executor.h"
@@ -87,34 +88,37 @@ std::string Describe(const Table &table, const std::vector<std::uint32_t> &colum
     return "(" + names + ") = (" + values + ")";
 }
 
-// What a statement does to one table, with its rows as they were before it.
+// The values of a row's `columns`, or nullopt if one is NULL (a key with a NULL matches nothing).
+std::optional<std::vector<Value>> KeyValues(const Row &row,
+                                            const std::vector<std::uint32_t> &columns)
+{
+    std::vector<Value> values;
+    for (const std::uint32_t column : columns)
+    {
+        if (row[column].IsNull())
+        {
+            return std::nullopt;
+        }
+        values.push_back(row[column]);
+    }
+    return values;
+}
+
+// What a statement does to one table: only the rows it changes, with their stored values read
+// when first needed. Every other row is found through an index (Changes::StoredWithKey).
 struct TableChanges
 {
     Table *table = nullptr;
-    std::map<std::uint64_t, Row> before;   // every row, by ID, as the table holds it now
     std::map<std::uint64_t, Row> replaced; // rows that get new values (ID → new row)
     std::set<std::uint64_t> deleted;
     std::vector<Row> inserted;
-    bool changed_rows = false; // whether constraints on new rows need checking
+    std::map<std::uint64_t, Row> stored; // stored values of rows read so far
+    bool changed_rows = false;           // whether constraints on new rows need checking
 
-    // The rows the table will have.
-    std::vector<const Row *> Final() const
+    // Whether the statement leaves the stored row as it is.
+    bool Untouched(std::uint64_t id) const
     {
-        std::vector<const Row *> rows;
-        for (const auto &[id, row] : before)
-        {
-            if (deleted.contains(id))
-            {
-                continue;
-            }
-            const auto found = replaced.find(id);
-            rows.push_back(found != replaced.end() ? &found->second : &row);
-        }
-        for (const Row &row : inserted)
-        {
-            rows.push_back(&row);
-        }
-        return rows;
+        return !deleted.contains(id) && !replaced.contains(id);
     }
 
     // The rows that are new or have new values: the ones whose constraints need checking.
@@ -134,13 +138,6 @@ struct TableChanges
         }
         return rows;
     }
-
-    // The current values of a row the statement hasn't deleted.
-    const Row &Current(std::uint64_t id) const
-    {
-        const auto found = replaced.find(id);
-        return found != replaced.end() ? found->second : before.at(id);
-    }
 };
 
 class Changes
@@ -151,18 +148,8 @@ public:
     Result<TableChanges *> For(Table &table)
     {
         auto [found, added] = tables_.try_emplace(&table);
-        TableChanges &changes = found->second;
-        if (added)
-        {
-            changes.table = &table;
-            MAPSQL_RETURN_IF_ERROR(table.Scan(
-                [&](RowId id, std::span<const Value> row)
-                {
-                    changes.before.emplace(id.Value(), Row(row.begin(), row.end()));
-                    return Status::Ok();
-                }));
-        }
-        return &changes;
+        found->second.table = &table;
+        return &found->second;
     }
 
     // Foreign keys' actions, until no table has deletions or key changes left to look at.
@@ -230,6 +217,102 @@ public:
     }
 
 private:
+    // A row as the table stores it, read once.
+    Result<const Row *> Stored(TableChanges &changes, std::uint64_t id)
+    {
+        auto found = changes.stored.find(id);
+        if (found == changes.stored.end())
+        {
+            MAPSQL_ASSIGN_OR_RETURN(Row row, changes.table->Get(RowId(id)));
+            found = changes.stored.emplace(id, std::move(row)).first;
+        }
+        return &found->second;
+    }
+
+    // A row's values as the statement leaves them (it must not be deleting it).
+    Result<const Row *> Current(TableChanges &changes, std::uint64_t id)
+    {
+        const auto replaced = changes.replaced.find(id);
+        if (replaced != changes.replaced.end())
+        {
+            return &replaced->second;
+        }
+        return Stored(changes, id);
+    }
+
+    // The stored rows of `table` whose `columns` equal `values` (in those columns' types): through
+    // an index whose first columns are these, or by reading the whole table when none is.
+    Result<std::vector<RowId>> StoredWithKey(Table &table,
+                                             const std::vector<std::uint32_t> &columns,
+                                             const std::vector<Value> &values)
+    {
+        for (const std::unique_ptr<TableIndex> &index : table.Indexes())
+        {
+            const IndexSchema &schema = index->Schema();
+            if (schema.kind == IndexKind::kZoneMap || schema.columns.size() < columns.size() ||
+                (schema.kind == IndexKind::kHash && schema.columns.size() != columns.size()))
+            {
+                continue;
+            }
+            std::vector<Value> ordered;
+            for (std::size_t i = 0; i < columns.size(); ++i)
+            {
+                const auto at = std::find(columns.begin(), columns.end(), schema.columns[i]);
+                if (at == columns.end())
+                {
+                    break;
+                }
+                ordered.push_back(values[static_cast<std::size_t>(at - columns.begin())]);
+            }
+            if (ordered.size() != columns.size())
+            {
+                continue;
+            }
+            if (auto *tree = dyn_cast<BTreeIndex>(index.get()))
+            {
+                return tree->Find(ordered);
+            }
+            return cast<HashTableIndex>(index.get())->Find(ordered);
+        }
+        std::vector<RowId> ids;
+        Row key_row(table.Columns().size());
+        for (std::size_t i = 0; i < columns.size(); ++i)
+        {
+            key_row[columns[i]] = values[i];
+        }
+        const std::optional<std::string> wanted = KeyOf(key_row, columns);
+        MAPSQL_RETURN_IF_ERROR(table.Scan(
+            [&](RowId id, std::span<const Value> row)
+            {
+                if (KeyOf(Row(row.begin(), row.end()), columns) == wanted)
+                {
+                    ids.push_back(id);
+                }
+                return Status::Ok();
+            }));
+        return ids;
+    }
+
+    // Key values in another table's column types, or nullopt if one doesn't convert exactly (so
+    // no row there can have that key).
+    static Result<std::optional<std::vector<Value>>>
+    Converted(const std::vector<Value> &values, const Table &table,
+              const std::vector<std::uint32_t> &columns)
+    {
+        std::vector<Value> converted;
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> value,
+                                    CastExactly(values[i], table.Columns()[columns[i]].type));
+            if (!value)
+            {
+                return std::optional<std::vector<Value>>();
+            }
+            converted.push_back(std::move(*value));
+        }
+        return std::optional<std::vector<Value>>(std::move(converted));
+    }
+
     // The values a child row gets for SET DEFAULT: each column's DEFAULT, or NULL.
     Result<Value> DefaultValue(const Table &table, std::uint32_t column)
     {
@@ -259,37 +342,48 @@ private:
     Result<bool> Act(Table &parent, Table &child, const ConstraintSchema &key)
     {
         MAPSQL_ASSIGN_OR_RETURN(TableChanges * parents, For(parent));
-        // The keys the parent will still have, and those it loses (with the new key of a row
-        // whose key changed, for ON UPDATE CASCADE).
-        std::set<std::string> remaining;
-        for (const Row *row : parents->Final())
+        // A key the parent's deleted or re-keyed rows had is lost unless a new row has it or a
+        // row the statement leaves alone still does.
+        std::set<std::string> new_keys;
+        for (const Row *row : parents->NewRows())
         {
             if (std::optional<std::string> value = KeyOf(*row, key.referenced_columns))
             {
-                remaining.insert(*value);
+                new_keys.insert(*value);
             }
         }
         struct Lost
         {
             bool deleted;
-            const Row *old_row;
-            const Row *new_row;
+            Row old_row;
+            std::optional<Row> new_row;
         };
         std::map<std::string, Lost> lost;
-        for (const auto &[id, row] : parents->before)
+        std::set<std::uint64_t> leaving(parents->deleted.begin(), parents->deleted.end());
+        for (const auto &[id, row] : parents->replaced)
         {
-            const std::optional<std::string> old_key = KeyOf(row, key.referenced_columns);
-            if (!old_key || remaining.contains(*old_key))
+            leaving.insert(id);
+        }
+        for (const std::uint64_t id : leaving)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const Row *old, Stored(*parents, id));
+            const std::optional<std::string> old_key = KeyOf(*old, key.referenced_columns);
+            if (!old_key || new_keys.contains(*old_key) || lost.contains(*old_key))
+            {
+                continue;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(const std::vector<RowId> holders,
+                                    StoredWithKey(parent, key.referenced_columns,
+                                                  *KeyValues(*old, key.referenced_columns)));
+            if (std::any_of(holders.begin(), holders.end(),
+                            [&](RowId holder) { return parents->Untouched(holder.Value()); }))
             {
                 continue;
             }
             const bool deleted = parents->deleted.contains(id);
-            const auto replaced = parents->replaced.find(id);
-            if (!deleted && replaced == parents->replaced.end())
-            {
-                continue;
-            }
-            lost.emplace(*old_key, Lost{deleted, &row, deleted ? nullptr : &replaced->second});
+            lost.emplace(*old_key, Lost{deleted, *old,
+                                        deleted ? std::nullopt
+                                                : std::optional<Row>(parents->replaced.at(id))});
         }
         if (lost.empty())
         {
@@ -297,83 +391,95 @@ private:
         }
         MAPSQL_ASSIGN_OR_RETURN(TableChanges * children, For(child));
         bool changed = false;
-        std::vector<std::uint64_t> ids;
-        for (const auto &[id, row] : children->before)
+        for (const auto &[lost_key, gone] : lost)
         {
-            ids.push_back(id);
-        }
-        for (const std::uint64_t id : ids)
-        {
-            if (children->deleted.contains(id))
+            // The child rows that may refer to it: stored ones with the key (through an index on
+            // the foreign key's columns when there is one), and those the statement changes.
+            std::set<std::uint64_t> candidates;
+            MAPSQL_ASSIGN_OR_RETURN(
+                const std::optional<std::vector<Value>> in_child,
+                Converted(*KeyValues(gone.old_row, key.referenced_columns), child, key.columns));
+            if (in_child)
             {
-                continue;
-            }
-            const Row &row = children->Current(id);
-            const std::optional<std::string> reference = KeyOf(row, key.columns);
-            if (!reference)
-            {
-                continue;
-            }
-            const auto found = lost.find(*reference);
-            if (found == lost.end())
-            {
-                continue;
-            }
-            const Lost &gone = found->second;
-            const ReferentialAction action = gone.deleted ? key.on_delete : key.on_update;
-            switch (action)
-            {
-            case ReferentialAction::kNoAction:
-            case ReferentialAction::kRestrict:
-                return Violation("the FOREIGN KEY " + key.name + " of " + child.Name() +
-                                 " still refers to the row of " + parent.Name() + " with " +
-                                 Describe(parent, key.referenced_columns, *gone.old_row));
-            case ReferentialAction::kCascade:
-                if (gone.deleted)
+                MAPSQL_ASSIGN_OR_RETURN(const std::vector<RowId> stored,
+                                        StoredWithKey(child, key.columns, *in_child));
+                for (const RowId id : stored)
                 {
-                    children->deleted.insert(id);
+                    candidates.insert(id.Value());
                 }
-                else
-                {
-                    Row updated = row;
-                    for (std::size_t i = 0; i < key.columns.size(); ++i)
-                    {
-                        MAPSQL_ASSIGN_OR_RETURN(
-                            updated[key.columns[i]],
-                            CastValue((*gone.new_row)[key.referenced_columns[i]],
-                                      child.Columns()[key.columns[i]].type));
-                    }
-                    children->replaced[id] = std::move(updated);
-                }
-                break;
-            case ReferentialAction::kSetNull:
-            case ReferentialAction::kSetDefault:
+            }
+            for (const auto &[id, row] : children->replaced)
             {
-                Row updated = row;
-                for (const std::uint32_t column : key.columns)
+                candidates.insert(id);
+            }
+            for (const std::uint64_t id : candidates)
+            {
+                if (children->deleted.contains(id))
                 {
-                    if (action == ReferentialAction::kSetNull)
+                    continue;
+                }
+                MAPSQL_ASSIGN_OR_RETURN(const Row *current, Current(*children, id));
+                const Row row = *current;
+                const std::optional<std::string> reference = KeyOf(row, key.columns);
+                if (!reference || *reference != lost_key)
+                {
+                    continue;
+                }
+                const ReferentialAction action = gone.deleted ? key.on_delete : key.on_update;
+                switch (action)
+                {
+                case ReferentialAction::kNoAction:
+                case ReferentialAction::kRestrict:
+                    return Violation("the FOREIGN KEY " + key.name + " of " + child.Name() +
+                                     " still refers to the row of " + parent.Name() + " with " +
+                                     Describe(parent, key.referenced_columns, gone.old_row));
+                case ReferentialAction::kCascade:
+                    if (gone.deleted)
                     {
-                        updated[column] = Value::Null(child.Columns()[column].type);
+                        children->deleted.insert(id);
                     }
                     else
                     {
-                        MAPSQL_ASSIGN_OR_RETURN(updated[column], DefaultValue(child, column));
+                        Row updated = row;
+                        for (std::size_t i = 0; i < key.columns.size(); ++i)
+                        {
+                            MAPSQL_ASSIGN_OR_RETURN(
+                                updated[key.columns[i]],
+                                CastValue((*gone.new_row)[key.referenced_columns[i]],
+                                          child.Columns()[key.columns[i]].type));
+                        }
+                        children->replaced[id] = std::move(updated);
                     }
+                    break;
+                case ReferentialAction::kSetNull:
+                case ReferentialAction::kSetDefault:
+                {
+                    Row updated = row;
+                    for (const std::uint32_t column : key.columns)
+                    {
+                        if (action == ReferentialAction::kSetNull)
+                        {
+                            updated[column] = Value::Null(child.Columns()[column].type);
+                        }
+                        else
+                        {
+                            MAPSQL_ASSIGN_OR_RETURN(updated[column], DefaultValue(child, column));
+                        }
+                    }
+                    children->replaced[id] = std::move(updated);
+                    break;
                 }
-                children->replaced[id] = std::move(updated);
-                break;
+                }
+                children->changed_rows = true;
+                changed = true;
             }
-            }
-            children->changed_rows = true;
-            changed = true;
         }
         return changed;
     }
 
     Status CheckTable(TableChanges &changes)
     {
-        const Table &table = *changes.table;
+        Table &table = *changes.table;
         const std::vector<const Row *> new_rows = changes.NewRows();
         for (const Row *row : new_rows)
         {
@@ -386,11 +492,27 @@ private:
             case ConstraintKind::kPrimaryKey:
             case ConstraintKind::kUnique:
             {
+                // A new key may not repeat among the new rows, nor be held by a stored row the
+                // statement leaves alone (the constraint's index finds those).
                 std::unordered_set<std::string> seen;
-                for (const Row *row : changes.Final())
+                for (const Row *row : new_rows)
                 {
                     const std::optional<std::string> key = KeyOf(*row, constraint.columns);
-                    if (key && !seen.insert(*key).second)
+                    if (!key)
+                    {
+                        continue;
+                    }
+                    bool shared = !seen.insert(*key).second;
+                    if (!shared)
+                    {
+                        MAPSQL_ASSIGN_OR_RETURN(
+                            const std::vector<RowId> holders,
+                            StoredWithKey(table, constraint.columns,
+                                          *KeyValues(*row, constraint.columns)));
+                        shared = std::any_of(holders.begin(), holders.end(), [&](RowId holder)
+                                             { return changes.Untouched(holder.Value()); });
+                    }
+                    if (shared)
                     {
                         return Violation("rows of " + table.Name() + " would share " +
                                          Describe(table, constraint.columns, *row) +
@@ -413,19 +535,37 @@ private:
                                   "the FOREIGN KEY " + constraint.name + " refers to a table " +
                                       "that doesn't exist: " + constraint.references);
                 }
+                // The parent row must be one the statement adds or changes, or a stored one it
+                // leaves alone (the referenced key's index finds those).
                 MAPSQL_ASSIGN_OR_RETURN(TableChanges * parents, For(*parent));
-                std::unordered_set<std::string> keys;
-                for (const Row *row : parents->Final())
+                std::unordered_set<std::string> new_keys;
+                for (const Row *row : parents->NewRows())
                 {
                     if (std::optional<std::string> key = KeyOf(*row, constraint.referenced_columns))
                     {
-                        keys.insert(*key);
+                        new_keys.insert(*key);
                     }
                 }
                 for (const Row *row : new_rows)
                 {
                     const std::optional<std::string> key = KeyOf(*row, constraint.columns);
-                    if (key && !keys.contains(*key))
+                    if (!key || new_keys.contains(*key))
+                    {
+                        continue;
+                    }
+                    MAPSQL_ASSIGN_OR_RETURN(const std::optional<std::vector<Value>> in_parent,
+                                            Converted(*KeyValues(*row, constraint.columns), *parent,
+                                                      constraint.referenced_columns));
+                    bool found = false;
+                    if (in_parent)
+                    {
+                        MAPSQL_ASSIGN_OR_RETURN(
+                            const std::vector<RowId> holders,
+                            StoredWithKey(*parent, constraint.referenced_columns, *in_parent));
+                        found = std::any_of(holders.begin(), holders.end(), [&](RowId holder)
+                                            { return parents->Untouched(holder.Value()); });
+                    }
+                    if (!found)
                     {
                         return Violation("the FOREIGN KEY " + constraint.name + " of " +
                                          table.Name() + " needs a row of " + parent->Name() +

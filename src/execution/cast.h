@@ -9,6 +9,8 @@
 #include "types/type.h"
 #include "types/value.h"
 
+#include <optional>
+
 namespace mapsql
 {
 
@@ -20,6 +22,11 @@ bool CanCast(const LogicalType &from, const LogicalType &to);
 Status CastVector(const Vector &input, const Selection &rows, Vector &output);
 
 Result<Value> CastValue(const Value &value, const LogicalType &target);
+
+// `value` as a value of `target` if it converts exactly, so that converting it back gives the
+// same value; nullopt if it doesn't (then no value of `target` equals it). NULL converts.
+// Index lookups use it: a key is looked up in its column's own type.
+Result<std::optional<Value>> CastExactly(const Value &value, const LogicalType &target);
 
 // The number of characters (code points) of UTF-8 text.
 std::size_t CountCharacters(std::string_view text) noexcept;

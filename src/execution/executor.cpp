@@ -70,31 +70,6 @@ Result<std::vector<ExpressionEvaluator>> MakeEvaluators(std::span<const ExprPtr>
 
 // ----- Sources --------------------------------------------------------------------------------
 
-// `value` as a value of `type`, if it converts exactly (and back again unchanged); nullopt if it
-// doesn't, so no value of that type can equal it.
-Result<std::optional<Value>> ExactlyAs(const Value &value, const LogicalType &type)
-{
-    if (value.IsNull())
-    {
-        return std::optional<Value>(Value::Null(type));
-    }
-    if (value.Type() == type)
-    {
-        return std::optional<Value>(value);
-    }
-    Result<Value> cast = CastValue(value, type);
-    if (!cast.IsOk())
-    {
-        return std::optional<Value>();
-    }
-    Result<Value> back = CastValue(*cast, value.Type());
-    if (!back.IsOk() || !(*back == value))
-    {
-        return std::optional<Value>();
-    }
-    return std::optional<Value>(std::move(*cast));
-}
-
 // Reads a table one row group at a time, applying its pushed-down filters to each batch; or,
 // with an index (ScanPlan::Access), only the rows the index finds, or only the row groups a zone
 // map doesn't rule out. Either way every filter is checked on every row read.
@@ -274,7 +249,7 @@ private:
                                  std::size_t column) -> Result<std::optional<Value>>
         {
             MAPSQL_ASSIGN_OR_RETURN(const Value value, EvaluateConstant(expr, context_));
-            return ExactlyAs(value, type_of(column));
+            return CastExactly(value, type_of(column));
         };
         if (auto *zones = dyn_cast<ZoneMapIndex>(access.index))
         {

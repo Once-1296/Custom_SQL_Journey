@@ -334,4 +334,27 @@ Result<Value> CastValue(const Value &value, const LogicalType &target)
     return output.GetValue(0);
 }
 
+Result<std::optional<Value>> CastExactly(const Value &value, const LogicalType &target)
+{
+    if (value.IsNull())
+    {
+        return std::optional<Value>(Value::Null(target));
+    }
+    if (value.Type() == target)
+    {
+        return std::optional<Value>(value);
+    }
+    Result<Value> cast = CastValue(value, target);
+    if (!cast.IsOk())
+    {
+        return std::optional<Value>();
+    }
+    Result<Value> back = CastValue(*cast, value.Type());
+    if (!back.IsOk() || !(*back == value))
+    {
+        return std::optional<Value>();
+    }
+    return std::optional<Value>(std::move(*cast));
+}
+
 } // namespace mapsql

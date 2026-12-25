@@ -204,3 +204,52 @@ EXPLAIN SELECT id FROM orders WHERE customer + 1 = 3 OR id = total
 ----
 Project id
   Scan orders [id, customer, total] WHERE (((CAST(customer AS BIGINT) + 1) = 3) OR (id = total))
+
+# Constraints are checked through indexes: a key through its constraint's index, a reference
+# through the referenced key's index, and the rows that refer to a key through an index on the
+# foreign key's columns when there is one (otherwise by reading the table).
+statement ok
+CREATE TABLE parents (id INTEGER PRIMARY KEY, name TEXT UNIQUE)
+
+statement ok
+CREATE TABLE kids (id INTEGER PRIMARY KEY, parent BIGINT REFERENCES parents ON DELETE CASCADE ON UPDATE CASCADE, nanny INTEGER REFERENCES parents ON DELETE SET NULL)
+
+statement ok
+CREATE INDEX kids_by_parent ON kids (parent)
+
+statement ok
+INSERT INTO parents VALUES (1, 'ann'), (2, 'bo'), (3, 'cy')
+
+statement ok
+INSERT INTO kids VALUES (10, 1, 2), (11, 1, 3), (12, 2, NULL), (13, 3, 2)
+
+statement error rows of parents would share (name) = ('bo'), which the UNIQUE parents_name_key forbids
+INSERT INTO parents VALUES (4, 'bo')
+
+statement error the FOREIGN KEY kids_parent_fkey of kids needs a row of parents for (parent) = (9)
+INSERT INTO kids VALUES (14, 9, NULL)
+
+# Swapping two keys passes through a state that breaks the key, and ends in one that doesn't.
+statement ok
+UPDATE parents SET name = CASE name WHEN 'ann' THEN 'bo' WHEN 'bo' THEN 'ann' ELSE name END
+
+query IT rowsort
+SELECT id, name FROM parents
+----
+1	bo
+2	ann
+3	cy
+
+# ON UPDATE CASCADE follows the key; ON DELETE CASCADE and SET NULL reach the kids.
+statement ok
+UPDATE parents SET id = 7 WHERE id = 1
+
+statement ok
+DELETE FROM parents WHERE id = 2
+
+query III rowsort
+SELECT id, parent, nanny FROM kids
+----
+10	7	NULL
+11	7	3
+13	3	NULL
