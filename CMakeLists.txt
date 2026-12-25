@@ -51,6 +51,7 @@ option(MAPSQL_BUILD_BINDINGS "Build the language bindings whose tools are instal
 if(MAPSQL_BUILD_BINDINGS)
     add_subdirectory(bindings/python)
     add_subdirectory(bindings/node)
+    add_subdirectory(bindings/go)
 endif()
 if(MAPSQL_BUILD_TESTS)
     add_subdirectory(examples)

@@ -11,6 +11,7 @@ suite runs it for every language.
 | C++ | [`cpp/shop.cpp`](cpp/shop.cpp) | `include/mapsql.hpp` |
 | Python | [`python/shop.py`](python/shop.py) | `bindings/python` (`import mapsql`) |
 | JavaScript | [`javascript/shop.js`](javascript/shop.js) | `bindings/node` (`require('mapsql')`) |
+| Go | [`go/shop.go`](go/shop.go) | `bindings/go` (`database/sql`) |
 
 Each program takes the database's URI as its argument, and the password (for a `mapsql://` URI)
 from the environment variable `MAPSQL_PASSWORD`:

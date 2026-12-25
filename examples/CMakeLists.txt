@@ -49,3 +49,15 @@ if(MAPSQL_NODE_STAGE)
     mapsql_add_example(javascript ENVIRONMENT MAPSQL_NODE_PACKAGE=${MAPSQL_NODE_STAGE}
                        COMMAND ${MAPSQL_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/javascript/shop.js {uri})
 endif()
+
+if(MAPSQL_GO AND MAPSQL_GO_ENV)
+    set(go_shop ${CMAKE_CURRENT_BINARY_DIR}/go/shop${CMAKE_EXECUTABLE_SUFFIX})
+    add_custom_target(mapsql_example_go ALL
+        COMMAND ${CMAKE_COMMAND} -E env ${MAPSQL_GO_ENV}
+                ${MAPSQL_GO} build -tags mapsql_static -o ${go_shop} .
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/go
+        COMMENT "Building the Go example"
+        VERBATIM)
+    add_dependencies(mapsql_example_go mapsql_core)
+    mapsql_add_example(go COMMAND ${go_shop} {uri})
+endif()
