@@ -1,5 +1,6 @@
 #include "execution/executor.h"
 
+#include "binder/type_rules.h"
 #include "catalog/database.h"
 #include "common/casting.h"
 #include "common/checked_math.h"
@@ -808,12 +809,42 @@ private:
     RowEmitter emitter_;
 };
 
-// Joins by trying every pair of rows; the right side is read into memory first.
-class NestedLoopJoinOperator final : public PhysicalOperator
+// Whether two values of these types encode equally (AppendKey) exactly when they are equal: the
+// same physical type, and for integers and DECIMALs the same scale.
+bool SameKeyEncoding(const LogicalType &a, const LogicalType &b) noexcept
+{
+    const auto scale = [](const LogicalType &type)
+    { return type.Id() == TypeId::kDecimal ? type.Scale() : 0; };
+    return PhysicalOf(a) == PhysicalOf(b) && scale(a) == scale(b) && !IsNull(a) && !IsNull(b);
+}
+
+bool ReadsOnly(const BoundExpr &expr, const std::vector<ColumnBinding> &bindings)
+{
+    bool has_subquery = false;
+    ForEachExpr(expr, [&](const BoundExpr &node)
+                { has_subquery = has_subquery || isa<BoundSubquery>(&node); });
+    if (has_subquery)
+    {
+        return false;
+    }
+    std::vector<ColumnBinding> used;
+    CollectBindings(expr, used);
+    return !used.empty() &&
+           std::all_of(
+               used.begin(), used.end(), [&](const ColumnBinding &binding)
+               { return std::find(bindings.begin(), bindings.end(), binding) != bindings.end(); });
+}
+
+// Joins two inputs; the right one is read into memory first. When the condition has equalities
+// between an expression of each side, the right rows are put in a hash table on those keys and
+// each left row is paired only with the rows of its key (a hash join); otherwise it is paired
+// with every right row (a nested-loop join). Either way the whole condition decides which pairs
+// match, so NULL keys and the other parts of the condition work alike.
+class JoinOperator final : public PhysicalOperator
 {
 public:
-    NestedLoopJoinOperator(const JoinPlan &plan, OperatorPtr left, OperatorPtr right,
-                           ExecutionContext &context)
+    JoinOperator(const JoinPlan &plan, OperatorPtr left, OperatorPtr right,
+                 ExecutionContext &context)
         : PhysicalOperator(plan.Bindings(), plan.Types()), plan_(plan), left_(std::move(left)),
           right_(std::move(right)), context_(context)
     {
@@ -825,12 +856,19 @@ public:
         MAPSQL_RETURN_IF_ERROR(right_->Init());
         MAPSQL_ASSIGN_OR_RETURN(right_rows_, Drain(*right_));
         right_matched_.assign(right_rows_.size, 0);
-        if (plan_.Condition() != nullptr)
+        if (plan_.Condition() == nullptr)
         {
-            MAPSQL_ASSIGN_OR_RETURN(
-                ExpressionEvaluator evaluator,
-                ExpressionEvaluator::Create(*plan_.Condition(), Layout(), context_));
-            condition_ = std::make_unique<ExpressionEvaluator>(std::move(evaluator));
+            all_rows_ = Identity(right_rows_.size);
+            return Status::Ok();
+        }
+        MAPSQL_ASSIGN_OR_RETURN(
+            ExpressionEvaluator evaluator,
+            ExpressionEvaluator::Create(*plan_.Condition(), Layout(), context_));
+        condition_ = std::make_unique<ExpressionEvaluator>(std::move(evaluator));
+        MAPSQL_RETURN_IF_ERROR(BuildHashTable());
+        if (left_keys_.empty())
+        {
+            all_rows_ = Identity(right_rows_.size);
         }
         return Status::Ok();
     }
@@ -870,12 +908,13 @@ public:
             {
                 MAPSQL_ASSIGN_OR_RETURN(const bool more, left_->Next(left_batch_));
                 left_done_ = !more;
-                left_row_ = 0;
-                right_offset_ = 0;
-                left_matched_ = false;
+                if (more)
+                {
+                    MAPSQL_RETURN_IF_ERROR(StartLeftBatch());
+                }
                 continue;
             }
-            if (right_offset_ < right_rows_.size)
+            if (candidate_ < candidates_->size())
             {
                 MAPSQL_RETURN_IF_ERROR(JoinSlice(out));
                 continue;
@@ -893,24 +932,126 @@ public:
                 ++out.size;
             }
             ++left_row_;
-            right_offset_ = 0;
-            left_matched_ = false;
+            StartLeftRow();
         }
         return out.size > 0;
     }
 
 private:
-    // Pairs the current left row with the next slice of right rows and keeps the pairs that meet
-    // the condition.
+    // Finds the condition's equalities between the two sides and hashes the right rows by them.
+    Status BuildHashTable()
+    {
+        std::vector<ExprPtr> parts;
+        SplitConjunction(plan_.Condition()->Clone(), parts);
+        const std::vector<ColumnBinding> &left_layout = left_->Layout();
+        const std::vector<ColumnBinding> &right_layout = right_->Layout();
+        for (ExprPtr &part : parts)
+        {
+            const auto *equal = dyn_cast<BoundBinary>(part.get());
+            if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
+            {
+                continue;
+            }
+            const BoundExpr *a = &equal->Child(0);
+            const BoundExpr *b = &equal->Child(1);
+            if (ReadsOnly(*b, left_layout) && ReadsOnly(*a, right_layout))
+            {
+                std::swap(a, b);
+            }
+            if (!ReadsOnly(*a, left_layout) || !ReadsOnly(*b, right_layout) ||
+                !SameKeyEncoding(a->Type(), b->Type()))
+            {
+                continue;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator left_key,
+                                    ExpressionEvaluator::Create(*a, left_layout, context_));
+            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator right_key,
+                                    ExpressionEvaluator::Create(*b, right_layout, context_));
+            left_keys_.push_back(std::move(left_key));
+            right_keys_.push_back(std::move(right_key));
+            key_exprs_.push_back(std::move(part)); // keeps a and b alive
+        }
+        if (left_keys_.empty())
+        {
+            return Status::Ok();
+        }
+        std::vector<const Vector *> keys;
+        for (ExpressionEvaluator &key : right_keys_)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const Vector *values, key.Evaluate(right_rows_));
+            keys.push_back(values);
+        }
+        for (std::size_t row = 0; row < right_rows_.size; ++row)
+        {
+            std::string key;
+            if (MakeKey(keys, row, key))
+            {
+                table_[key].push_back(static_cast<std::uint32_t>(row));
+            }
+        }
+        return Status::Ok();
+    }
+
+    // The hash key of a row, or false if a part of it is NULL (which matches nothing).
+    static bool MakeKey(const std::vector<const Vector *> &keys, std::size_t row, std::string &key)
+    {
+        for (const Vector *values : keys)
+        {
+            if (values->IsNull(row))
+            {
+                return false;
+            }
+            AppendKey(*values, row, key);
+        }
+        return true;
+    }
+
+    Status StartLeftBatch()
+    {
+        left_row_ = 0;
+        left_key_values_.clear();
+        for (ExpressionEvaluator &key : left_keys_)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const Vector *values, key.Evaluate(left_batch_));
+            left_key_values_.push_back(values);
+        }
+        StartLeftRow();
+        return Status::Ok();
+    }
+
+    void StartLeftRow()
+    {
+        candidate_ = 0;
+        left_matched_ = false;
+        candidates_ = &all_rows_;
+        if (left_keys_.empty() || left_row_ >= left_batch_.size)
+        {
+            return;
+        }
+        static const std::vector<std::uint32_t> kNone;
+        candidates_ = &kNone;
+        std::string key;
+        if (MakeKey(left_key_values_, left_row_, key))
+        {
+            if (const auto found = table_.find(key); found != table_.end())
+            {
+                candidates_ = &found->second;
+            }
+        }
+    }
+
+    // Pairs the current left row with the next slice of its candidate right rows and keeps the
+    // pairs that meet the condition.
     Status JoinSlice(DataChunk &out)
     {
-        const std::size_t end = std::min(right_rows_.size, right_offset_ + kBatchSize);
-        const std::size_t count = end - right_offset_;
+        const std::size_t end = std::min(candidates_->size(), candidate_ + kBatchSize);
+        const std::span<const std::uint32_t> rows =
+            std::span(*candidates_).subspan(candidate_, end - candidate_);
         pairs_.columns.clear();
         for (const Vector &column : left_batch_.columns)
         {
-            Vector repeated(column.Type(), count);
-            for (std::size_t i = 0; i < count; ++i)
+            Vector repeated(column.Type(), rows.size());
+            for (std::size_t i = 0; i < rows.size(); ++i)
             {
                 repeated.CopyRow(column, left_row_, i);
             }
@@ -918,21 +1059,21 @@ private:
         }
         for (const Vector &column : right_rows_.columns)
         {
-            Vector slice(column.Type(), count);
-            for (std::size_t i = 0; i < count; ++i)
+            Vector slice(column.Type(), rows.size());
+            for (std::size_t i = 0; i < rows.size(); ++i)
             {
-                slice.CopyRow(column, right_offset_ + i, i);
+                slice.CopyRow(column, rows[i], i);
             }
             pairs_.columns.push_back(std::move(slice));
         }
-        pairs_.size = count;
-        Selection rows = Selection::All(count);
+        pairs_.size = rows.size();
+        Selection matches = Selection::All(rows.size());
         if (condition_ != nullptr)
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, condition_->Evaluate(pairs_));
-            rows = SelectTrue(*condition, rows);
+            matches = SelectTrue(*condition, matches);
         }
-        rows.ForEach(
+        matches.ForEach(
             [&](std::size_t i)
             {
                 for (std::size_t c = 0; c < pairs_.columns.size(); ++c)
@@ -940,10 +1081,10 @@ private:
                     out.columns[c].AppendRow(pairs_.columns[c], i);
                 }
                 ++out.size;
-                right_matched_[right_offset_ + i] = 1;
+                right_matched_[rows[i]] = 1;
                 left_matched_ = true;
             });
-        right_offset_ = end;
+        candidate_ = end;
         return Status::Ok();
     }
 
@@ -954,13 +1095,21 @@ private:
     std::unique_ptr<ExpressionEvaluator> condition_;
     DataChunk right_rows_;
     std::vector<std::uint8_t> right_matched_;
+    // The hash join's keys: an evaluator per side for each equality, and the right rows by key.
+    std::vector<ExprPtr> key_exprs_;
+    std::vector<ExpressionEvaluator> left_keys_;
+    std::vector<ExpressionEvaluator> right_keys_;
+    std::unordered_map<std::string, std::vector<std::uint32_t>> table_;
+    std::vector<std::uint32_t> all_rows_; // the candidates without keys: every right row
     DataChunk left_batch_;
-    DataChunk pairs_;
+    std::vector<const Vector *> left_key_values_;
     std::size_t left_row_ = 0;
-    std::size_t right_offset_ = 0;
+    const std::vector<std::uint32_t> *candidates_ = &all_rows_;
+    std::size_t candidate_ = 0;
     bool left_matched_ = false;
     bool left_done_ = false;
     std::size_t unmatched_ = 0;
+    DataChunk pairs_;
 };
 
 // UNION, INTERSECT and EXCEPT, with or without ALL. Both inputs have the same column types.
@@ -1167,7 +1316,7 @@ Result<std::unique_ptr<PhysicalOperator>> BuildOperator(const LogicalPlan &plan,
         return OperatorPtr(std::make_unique<AggregateOperator>(*cast<AggregatePlan>(&plan),
                                                                std::move(children[0]), context));
     case PlanKind::kJoin:
-        return OperatorPtr(std::make_unique<NestedLoopJoinOperator>(
+        return OperatorPtr(std::make_unique<JoinOperator>(
             *cast<JoinPlan>(&plan), std::move(children[0]), std::move(children[1]), context));
     case PlanKind::kSort:
         return OperatorPtr(std::make_unique<SortOperator>(*cast<SortPlan>(&plan),

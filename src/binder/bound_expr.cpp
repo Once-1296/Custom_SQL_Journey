@@ -313,6 +313,16 @@ BoundSubquery::BoundSubquery(const BoundSubquery &other)
 
 BoundSubquery::~BoundSubquery() = default;
 
+std::unique_ptr<LogicalPlan> BoundSubquery::TakePlan() noexcept
+{
+    return std::move(plan_);
+}
+
+void BoundSubquery::SetPlan(std::unique_ptr<LogicalPlan> &&plan) noexcept
+{
+    plan_ = std::move(plan);
+}
+
 std::string BoundSubquery::ToString() const
 {
     switch (subquery_)

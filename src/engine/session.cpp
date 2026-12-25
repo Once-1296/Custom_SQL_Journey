@@ -6,6 +6,7 @@
 #include "execution/executor.h"
 #include "parser/ast.h"
 #include "parser/parser.h"
+#include "planner/optimizer.h"
 #include "storage/file.h"
 
 #include <algorithm>
@@ -331,7 +332,8 @@ std::string_view ChangeWord(NodeKind kind) noexcept
 
 Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement)
 {
-    MAPSQL_ASSIGN_OR_RETURN(const BoundQuery bound, BindPlanned(database, statement));
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement));
+    bound.plan = Optimize(std::move(bound.plan));
     ExecutionContext context(&database, ExecutorPlanRunner());
     StatementResult result;
     std::uint64_t count = 0;
@@ -361,6 +363,7 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
     return result;
 }
 
+// EXPLAIN: the optimized plan, one row per node, indented by depth.
 Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &explain)
 {
     const SyntaxNode *statement = explain.Statement();
@@ -368,13 +371,19 @@ Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &expl
     {
         return Status(ErrorCode::kSyntaxError, "EXPLAIN needs a statement");
     }
-    MAPSQL_ASSIGN_OR_RETURN(const BoundQuery bound, BindPlanned(database, statement));
-    std::string plan = ExplainPlan(*bound.plan);
-    if (plan.ends_with('\n'))
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement));
+    bound.plan = Optimize(std::move(bound.plan));
+    StatementResult result;
+    result.columns = {"plan"};
+    result.types = {LogicalType::Text()};
+    const std::string plan = ExplainPlan(*bound.plan);
+    for (std::size_t start = 0; start < plan.size();)
     {
-        plan.pop_back();
+        const std::size_t end = plan.find('\n', start);
+        result.rows.push_back({Value::Text(plan.substr(start, end - start))});
+        start = end == std::string::npos ? plan.size() : end + 1;
     }
-    return StatementResult{{}, {}, {}, std::nullopt, std::move(plan)};
+    return result;
 }
 
 Result<StatementResult> Truncate(Database &database, const ast::TruncateStmt &statement)

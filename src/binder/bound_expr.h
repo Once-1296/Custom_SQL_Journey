@@ -358,6 +358,9 @@ public:
     SubqueryKind Subquery() const noexcept { return subquery_; }
     const LogicalPlan &Plan() const noexcept { return *plan_; }
     LogicalPlan &MutablePlan() noexcept { return *plan_; }
+    // Takes the plan out, for a pass that rewrites it; put the result back with SetPlan().
+    std::unique_ptr<LogicalPlan> TakePlan() noexcept;
+    void SetPlan(std::unique_ptr<LogicalPlan> &&plan) noexcept;
     bool IsCorrelated() const noexcept { return correlated_; }
     bool SameAs(const BoundSubquery &other) const { return this == &other; }
     std::string ToString() const override;

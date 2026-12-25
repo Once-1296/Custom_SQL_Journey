@@ -28,6 +28,7 @@ add_library(mapsql_core
     parser/syntax_tree.cpp
     parser/token.cpp
     planner/logical_plan.cpp
+    planner/optimizer.cpp
     storage/buffer_pool.cpp
     storage/file.cpp
     storage/overflow.cpp

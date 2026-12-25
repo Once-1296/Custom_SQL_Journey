@@ -1,0 +1,132 @@
+# EXPLAIN shows the optimized plan, one node per row, children indented under their parent.
+
+statement ok
+CREATE TABLE a (id INTEGER, x TEXT, n INTEGER)
+
+statement ok
+CREATE TABLE b (id INTEGER, y TEXT)
+
+# Scans read only the columns the query uses.
+query T
+EXPLAIN SELECT x FROM a
+----
+Project x
+  Scan a [x]
+
+# Conditions move into the scan; constants are folded.
+query T
+EXPLAIN SELECT x FROM a WHERE n > 1 + 2 AND x LIKE 'a%'
+----
+Project x
+  Scan a [x, n] WHERE (n > 3) AND (x LIKE 'a%')
+
+# A condition that is always TRUE disappears; one that fails when evaluated stays.
+query T
+EXPLAIN SELECT x FROM a WHERE 1 = 1
+----
+Project x
+  Scan a [x]
+
+query T
+EXPLAIN SELECT CASE WHEN n > 0 THEN 1 ELSE 1 / 0 END FROM a
+----
+Project CASE WHEN (n > 0) THEN 1 ELSE (1 / 0) END
+  Scan a [n]
+
+# A cross join with a condition on both sides becomes an inner join; one-sided conditions go to
+# their side.
+query T
+EXPLAIN SELECT x, y FROM a, b WHERE a.id = b.id AND a.n > 5 AND b.y = 'q'
+----
+Project x, y
+  InnerJoin ON (a.id = b.id)
+    Scan a [id, x, n] WHERE (a.n > 5)
+    Scan b [id, y] WHERE (b.y = 'q')
+
+# The ON condition of an inner join is split the same way.
+query T
+EXPLAIN SELECT x FROM a JOIN b ON a.id = b.id AND b.y = 'q'
+----
+Project x
+  InnerJoin ON (a.id = b.id)
+    Scan a [id, x]
+    Scan b [id, y] WHERE (b.y = 'q')
+
+# A LEFT JOIN keeps every left row: a WHERE on the left side can go below it, but one on the
+# right side can't, while an ON condition on the right side can.
+query T
+EXPLAIN SELECT x FROM a LEFT JOIN b ON a.id = b.id AND b.y = 'q' WHERE a.n = 1 AND b.y IS NULL
+----
+Project x
+  Filter (b.y IS NULL)
+    LeftJoin ON (a.id = b.id)
+      Scan a [id, x, n] WHERE (a.n = 1)
+      Scan b [id, y] WHERE (b.y = 'q')
+
+# An ON condition on the left side of a LEFT JOIN stays in the join.
+query T
+EXPLAIN SELECT x FROM a LEFT JOIN b ON a.id = b.id AND a.n = 1
+----
+Project x
+  LeftJoin ON ((a.id = b.id) AND (a.n = 1))
+    Scan a [id, x, n]
+    Scan b [id]
+
+query T
+EXPLAIN SELECT x FROM a FULL JOIN b ON a.id = b.id WHERE a.n = 1
+----
+Project x
+  Filter (a.n = 1)
+    FullJoin ON (a.id = b.id)
+      Scan a [id, x, n]
+      Scan b [id]
+
+# A condition on group columns moves below the aggregate; one on an aggregate can't.
+query T
+EXPLAIN SELECT x, count(*) FROM a GROUP BY x HAVING x <> 'z' AND count(*) > 1
+----
+Project x, count(*)
+  Filter (count(*) > 1)
+    Aggregate count(*) BY x
+      Scan a [x] WHERE (x <> 'z')
+
+# Conditions on a derived table's columns move into it.
+query T
+EXPLAIN SELECT s.total FROM (SELECT x, n * 2 AS total FROM a) s WHERE s.x = 'k'
+----
+Project s.total
+  Project x, total
+    Project x, (CAST(n AS BIGINT) * 2)
+      Scan a [x, n] WHERE (x = 'k')
+
+# Subqueries are optimized too, and a correlated one keeps the columns it reads from outside.
+query T
+EXPLAIN SELECT x FROM a WHERE n > (SELECT count(*) FROM b WHERE b.id = a.id)
+----
+Project x
+  Scan a [id, x, n] WHERE (n > (subquery))
+
+# LIMIT stops conditions from moving below it.
+query T
+EXPLAIN SELECT * FROM (SELECT id FROM a LIMIT 3) t WHERE t.id = 1
+----
+Project id
+  Project id
+    Filter (id = 1)
+      Limit 3
+        Project id
+          Scan a [id]
+
+# Data changes have plans too.
+query T
+EXPLAIN UPDATE a SET n = n + 1 WHERE id = 7
+----
+Update a
+  Project rowid, id, x, CAST((CAST(n AS BIGINT) + 1) AS INTEGER)
+    Scan a [rowid, id, x, n] WHERE (id = 7)
+
+query T
+EXPLAIN DELETE FROM b WHERE y IS NULL
+----
+Delete b
+  Scan b [rowid, id, y] WHERE (y IS NULL)
