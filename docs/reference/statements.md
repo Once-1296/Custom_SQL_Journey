@@ -149,8 +149,9 @@ release       = "RELEASE" [ "SAVEPOINT" ] name ;
 ## Users, roles and privileges
 
 ```ebnf
-create_user   = "CREATE" "USER" [ "IF" "NOT" "EXISTS" ] name [ "WITH" "PASSWORD" string ] ;
-alter_user    = "ALTER" "USER" name "WITH" "PASSWORD" string ;
+create_user   = "CREATE" "USER" [ "IF" "NOT" "EXISTS" ] name [ "WITH" user_option { user_option } ] ;
+alter_user    = "ALTER" "USER" name "WITH" user_option { user_option } ;
+user_option   = "PASSWORD" string | "SUPERUSER" | "NOSUPERUSER" ;
 drop_user     = "DROP" "USER" [ "IF" "EXISTS" ] name ;
 create_role   = "CREATE" "ROLE" [ "IF" "NOT" "EXISTS" ] name ;
 drop_role     = "DROP" "ROLE" [ "IF" "EXISTS" ] name ;
@@ -167,6 +168,13 @@ privilege     = "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "CREATE" | "ALTER" |
 
 The second forms of `GRANT` and `REVOKE` give or take away membership of roles: `GRANT analyst TO
 ada`.
+
+A user is a **superuser** or not (`NOSUPERUSER`, the default for a new user). Each option can be
+given once; `ALTER USER` changes only the options it names, so `ALTER USER ada WITH SUPERUSER`
+keeps her password. On a [server](server.md), only a superuser may create or drop users, change
+another user, or make or unmake a superuser; anyone may change their own password. A session in
+this process (embedded) acts as a superuser, since whoever opens the file has it all anyway.
+Privileges on tables (`GRANT`, `REVOKE`) arrive in Part 10.
 
 ## Scripting
 
@@ -311,3 +319,13 @@ Made while building Part 4.
 | A function sees NULL arguments (it isn't strict) | Make functions strict, as the built-ins are | A function can decide what NULL means for it (`coalesce`-like functions need that) |
 | Functions and procedures can be nested 64 calls deep | Unlimited, or a setting | Recursion that runs away fails fast with a clear message instead of exhausting the stack |
 | User functions can't be called in CHECK constraints or DEFAULTs | Allow them | Those are bound outside any script, and a constraint that depends on a function's body would change meaning when the function is replaced |
+
+Made while fixing the security list (2026-12-25). The user chose a superuser flag now, with
+table privileges left for Part 10.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| `SUPERUSER` and `NOSUPERUSER` are options after `WITH`, next to `PASSWORD`, in any order | PostgreSQL's `CREATE ROLE … SUPERUSER` without `WITH` | One `WITH` list for every option, which Part 10 can extend (`LOGIN`, say) |
+| A user's own `ALTER USER … WITH PASSWORD` needs no superuser, but changing their own `SUPERUSER` flag does | Only superusers change passwords | People can change their own password, but nobody can make themselves a superuser |
+| A procedure runs with its caller's rights: a superuser calling a procedure another user wrote runs its user statements as a superuser | Run with the rights of the procedure's creator | Routines have no owner yet; owners and `SECURITY DEFINER` belong with Part 10's privileges |
+| Users in a file from before this change open as non-superusers | Make them all superusers | The safe default: make one a superuser with `mapsqld FILE --add-user NAME --superuser`, or embedded with `ALTER USER name WITH SUPERUSER` |

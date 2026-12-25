@@ -1401,7 +1401,7 @@ private:
             Bump(); // ALTER
             Bump(); // USER
             ParseName();
-            ParsePasswordClause(true);
+            ParseUserOptions();
             ParseStatementEnd(top_level);
             FinishNode();
             return;
@@ -1646,22 +1646,43 @@ private:
         ParseName();
         if (kind == NodeKind::kCreateUserStmt && At(TokenKind::kKwWith))
         {
-            ParsePasswordClause(false);
+            ParseUserOptions();
         }
         ParseStatementEnd(top_level);
         FinishNode();
     }
 
-    void ParsePasswordClause(bool required)
+    // WITH and one or more of PASSWORD 'text', SUPERUSER and NOSUPERUSER.
+    void ParseUserOptions()
     {
-        if (!required && !At(TokenKind::kKwWith))
-        {
-            return;
-        }
-        StartNode(NodeKind::kPasswordClause);
+        StartNode(NodeKind::kUserOptions);
         Expect(TokenKind::kKwWith);
-        ExpectWord("password");
-        Expect(TokenKind::kString);
+        bool any = false;
+        while (true)
+        {
+            if (AtWord("password"))
+            {
+                StartNode(NodeKind::kPasswordOption);
+                Bump();
+                Expect(TokenKind::kString);
+                FinishNode();
+            }
+            else if (AtWord("superuser") || AtWord("nosuperuser"))
+            {
+                StartNode(NodeKind::kSuperuserOption);
+                Bump();
+                FinishNode();
+            }
+            else
+            {
+                break;
+            }
+            any = true;
+        }
+        if (!any)
+        {
+            ErrorExpected("`PASSWORD`, `SUPERUSER` or `NOSUPERUSER`");
+        }
         FinishNode();
     }
 

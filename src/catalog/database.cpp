@@ -25,6 +25,11 @@ constexpr std::size_t kRoutinesSlot = 4;
 constexpr std::size_t kUsersSlot = 5;
 constexpr std::size_t kSettingsSlot = 6;
 constexpr std::string_view kPasswordIterationsSetting = "password_iterations";
+constexpr std::string_view kCatalogVersionSetting = "catalog_version";
+// 2: mapsql_users has a superuser column.
+constexpr std::uint32_t kCatalogVersion = 2;
+constexpr std::size_t kUserFields = 6;
+constexpr std::size_t kVersionOneUserFields = 5;
 // More rounds than a client accepts in a challenge (client/remote.cpp) would lock everyone out.
 constexpr std::uint32_t kMaxPasswordIterations = 10'000'000;
 
@@ -44,24 +49,60 @@ Status CheckPasswordIterations(std::uint64_t iterations)
     return Status::Ok();
 }
 
-std::vector<LogicalType> UsersTypes()
+// mapsql_users' columns; a version 1 catalog has the first five.
+std::vector<LogicalType> UsersTypes(std::size_t fields = kUserFields)
 {
-    return {LogicalType::Text(), LogicalType::Blob(), LogicalType::BigInt(), LogicalType::Blob(),
-            LogicalType::Blob()};
+    std::vector<LogicalType> types = {LogicalType::Text(),   LogicalType::Blob(),
+                                      LogicalType::BigInt(), LogicalType::Blob(),
+                                      LogicalType::Blob(),   LogicalType::Boolean()};
+    types.resize(fields);
+    return types;
 }
 
 std::vector<Value> UserRow(const UserSchema &user)
 {
     if (!user.credentials)
     {
-        return {Value::Text(user.name), Value::Null(LogicalType::Blob()),
-                Value::Null(LogicalType::BigInt()), Value::Null(LogicalType::Blob()),
-                Value::Null(LogicalType::Blob())};
+        return {Value::Text(user.name),
+                Value::Null(LogicalType::Blob()),
+                Value::Null(LogicalType::BigInt()),
+                Value::Null(LogicalType::Blob()),
+                Value::Null(LogicalType::Blob()),
+                Value::Boolean(user.superuser)};
     }
     const ScramCredentials &c = *user.credentials;
-    return {Value::Text(user.name), Value::Blob(c.salt),
-            Value::BigInt(static_cast<std::int64_t>(c.iterations)), Value::Blob(c.stored_key),
-            Value::Blob(c.server_key)};
+    return {Value::Text(user.name),
+            Value::Blob(c.salt),
+            Value::BigInt(static_cast<std::int64_t>(c.iterations)),
+            Value::Blob(c.stored_key),
+            Value::Blob(c.server_key),
+            Value::Boolean(user.superuser)};
+}
+
+// A user from a row of mapsql_users, of either version.
+Result<UserSchema> UserFromRow(std::span<const Value> values)
+{
+    if (values[0].IsNull())
+    {
+        return DamagedFile("the catalog has a user without a name");
+    }
+    UserSchema user{std::string(values[0].GetBytes())};
+    if (!values[1].IsNull())
+    {
+        if (values[2].IsNull() || values[3].IsNull() || values[4].IsNull() ||
+            values[2].GetInteger() <= 0)
+        {
+            return DamagedFile("the catalog has a user with incomplete credentials");
+        }
+        user.credentials = ScramCredentials{
+            std::string(values[1].GetBytes()), static_cast<std::uint32_t>(values[2].GetInteger()),
+            std::string(values[3].GetBytes()), std::string(values[4].GetBytes())};
+    }
+    if (values.size() > kVersionOneUserFields)
+    {
+        user.superuser = !values[5].IsNull() && values[5].GetBoolean();
+    }
+    return user;
 }
 
 std::vector<LogicalType> RoutinesTypes()
@@ -526,12 +567,15 @@ Status Database::Bootstrap()
     pager_->SetRoot(kViewsSlot, views_->Root());
     MAPSQL_ASSIGN_OR_RETURN(routines_, TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
     pager_->SetRoot(kRoutinesSlot, routines_->Root());
-    MAPSQL_ASSIGN_OR_RETURN(users_, TableStore::Create(*pager_, UsersTypes(), RowLayout(5)));
+    MAPSQL_ASSIGN_OR_RETURN(users_,
+                            TableStore::Create(*pager_, UsersTypes(), RowLayout(kUserFields)));
     pager_->SetRoot(kUsersSlot, users_->Root());
     MAPSQL_ASSIGN_OR_RETURN(settings_, TableStore::Create(*pager_, SettingsTypes(), RowLayout(2)));
     pager_->SetRoot(kSettingsSlot, settings_->Root());
     MAPSQL_RETURN_IF_ERROR(
         SetSetting(std::string(kPasswordIterationsSetting), std::to_string(password_iterations_)));
+    MAPSQL_RETURN_IF_ERROR(
+        SetSetting(std::string(kCatalogVersionSetting), std::to_string(kCatalogVersion)));
     return pager_->Flush();
 }
 
@@ -686,41 +730,6 @@ Status Database::Load()
                                 TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
         pager_->SetRoot(kRoutinesSlot, routines_->Root());
     }
-    if (const PageId users_root = pager_->Root(kUsersSlot); users_root.IsValid())
-    {
-        MAPSQL_ASSIGN_OR_RETURN(users_,
-                                TableStore::Open(*pager_, users_root, UsersTypes(), RowLayout(5)));
-        MAPSQL_RETURN_IF_ERROR(users_->Scan(
-            AllColumns(5),
-            [&](RowId row, std::span<const Value> values) -> Status
-            {
-                if (values[0].IsNull())
-                {
-                    return DamagedFile("the catalog has a user without a name");
-                }
-                UserSchema user{std::string(values[0].GetBytes())};
-                if (!values[1].IsNull())
-                {
-                    if (values[2].IsNull() || values[3].IsNull() || values[4].IsNull() ||
-                        values[2].GetInteger() <= 0)
-                    {
-                        return DamagedFile("the catalog has a user with incomplete credentials");
-                    }
-                    user.credentials = ScramCredentials{
-                        std::string(values[1].GetBytes()),
-                        static_cast<std::uint32_t>(values[2].GetInteger()),
-                        std::string(values[3].GetBytes()), std::string(values[4].GetBytes())};
-                }
-                std::string name = user.name;
-                users_by_name_.emplace(std::move(name), StoredUser{std::move(user), row});
-                return Status::Ok();
-            }));
-    }
-    else
-    {
-        MAPSQL_ASSIGN_OR_RETURN(users_, TableStore::Create(*pager_, UsersTypes(), RowLayout(5)));
-        pager_->SetRoot(kUsersSlot, users_->Root());
-    }
     if (const PageId settings_root = pager_->Root(kSettingsSlot); settings_root.IsValid())
     {
         MAPSQL_ASSIGN_OR_RETURN(
@@ -760,6 +769,69 @@ Status Database::Load()
         pager_->SetRoot(kSettingsSlot, settings_->Root());
         MAPSQL_RETURN_IF_ERROR(SetSetting(std::string(kPasswordIterationsSetting),
                                           std::to_string(password_iterations_)));
+    }
+    std::uint32_t catalog_version = 1;
+    if (const auto version = settings_by_name_.find(kCatalogVersionSetting);
+        version != settings_by_name_.end())
+    {
+        const std::string &text = version->second.first;
+        const auto [end, error] =
+            std::from_chars(text.data(), text.data() + text.size(), catalog_version);
+        if (error != std::errc() || end != text.data() + text.size() || catalog_version == 0)
+        {
+            return DamagedFile("the catalog's catalog_version setting isn't a version");
+        }
+        if (catalog_version > kCatalogVersion)
+        {
+            return Status(ErrorCode::kNotSupported,
+                          "the database file is from a newer MapSQL (its catalog is version " +
+                              text + "; this MapSQL reads up to " +
+                              std::to_string(kCatalogVersion) + ")");
+        }
+    }
+    const std::size_t user_fields = catalog_version >= 2 ? kUserFields : kVersionOneUserFields;
+    std::vector<UserSchema> old_users; // from a version 1 catalog, to copy into the new table
+    if (const PageId users_root = pager_->Root(kUsersSlot); users_root.IsValid())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(
+            users_,
+            TableStore::Open(*pager_, users_root, UsersTypes(user_fields), RowLayout(user_fields)));
+        MAPSQL_RETURN_IF_ERROR(users_->Scan(
+            AllColumns(user_fields),
+            [&](RowId row, std::span<const Value> values) -> Status
+            {
+                MAPSQL_ASSIGN_OR_RETURN(UserSchema user, UserFromRow(values));
+                if (user_fields < kUserFields)
+                {
+                    old_users.push_back(std::move(user));
+                    return Status::Ok();
+                }
+                std::string name = user.name;
+                users_by_name_.emplace(std::move(name), StoredUser{std::move(user), row});
+                return Status::Ok();
+            }));
+        if (user_fields < kUserFields)
+        {
+            // A version 1 table: copy its users into one with the superuser column (none of
+            // them is a superuser), then free the old one.
+            MAPSQL_RETURN_IF_ERROR(users_->Drop());
+            users_.reset();
+        }
+    }
+    if (users_ == nullptr)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(users_,
+                                TableStore::Create(*pager_, UsersTypes(), RowLayout(kUserFields)));
+        pager_->SetRoot(kUsersSlot, users_->Root());
+        for (UserSchema &user : old_users)
+        {
+            MAPSQL_RETURN_IF_ERROR(CreateUser(std::move(user)));
+        }
+    }
+    if (catalog_version < kCatalogVersion)
+    {
+        MAPSQL_RETURN_IF_ERROR(
+            SetSetting(std::string(kCatalogVersionSetting), std::to_string(kCatalogVersion)));
     }
     std::map<std::uint64_t, Columns> columns_of;
     MAPSQL_RETURN_IF_ERROR(columns_->Scan(

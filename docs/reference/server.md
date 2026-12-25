@@ -9,7 +9,7 @@ key (below) knows it reaches this server and no other.
 ## Running it
 
 ```text
-mapsqld FILE --add-user NAME                    add a user, or change their password
+mapsqld FILE --add-user NAME [--superuser]      add a user, or change their password
 mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE
 mapsqld FILE --password-iterations N            set the rounds for passwords set from now on
 mapsqld FILE --show-key                         print the server's key
@@ -17,17 +17,18 @@ mapsqld --version | --help
 ```
 
 `--add-user` reads the password from standard input (without echo at a terminal), so it never
-appears in the shell's history or the process list. `CREATE USER name WITH PASSWORD '...'` in
-SQL does the same, on any connection to the database.
+appears in the shell's history or the process list. With `--superuser` the user becomes a
+superuser (an existing user otherwise keeps what they were). `CREATE USER name WITH PASSWORD
+'...'` in SQL does the same, on a connection as a superuser.
 
 `ADDRESS` is `0.0.0.0` (every IPv4 address, the default) or one address, such as `127.0.0.1`
 for this machine only. `PORT` is 5480 by default. `mapsqld` runs until it gets Ctrl-C (SIGINT)
 or SIGTERM, then closes its connections and flushes the file.
 
 ```text
-$ mapsqld shop.db --add-user ada
+$ mapsqld shop.db --add-user ada --superuser
 Password:
-added the user ada
+added the user ada, a superuser
 $ mapsqld shop.db --listen 127.0.0.1
 mapsqld 2.0.0-dev serving shop.db on 127.0.0.1:5480 (encrypted)
 server key: 3e5c…(64 hexadecimal digits)…9a01
@@ -130,8 +131,15 @@ Part 9. A statement that runs long holds up the others until it finishes.
 When a user is dropped, their connections close at their next statement ("the user ada no
 longer exists").
 
-Until Part 10, any user that logs in can do anything: privileges (`GRANT`, `REVOKE`) aren't
-checked yet.
+A connection runs as the user who logged in. Only a **superuser** may create or drop users,
+change another user's password, or make or unmake a superuser; anyone may change their own
+password (`ALTER USER me WITH PASSWORD '...'`). Make the first superuser with `mapsqld FILE
+--add-user NAME --superuser`. Users in a file from before superusers existed (Part 7) are not
+superusers until one is made this way.
+
+Until Part 10, that is the only privilege: any user who logs in can read and change every table.
+Privileges on tables (`GRANT`, `REVOKE`) arrive then; until then, give server accounts only to
+people you would trust with the whole database.
 
 ## Decisions
 
@@ -139,7 +147,8 @@ The user chose, at the start of Part 6: logging in with a challenge (SCRAM), use
 database file, and listening on every address by default. On 2026-12-25 they chose encryption
 written in MapSQL itself, Noise-style (X25519 and ChaCha20-Poly1305 with the Noise NX handshake,
 SCRAM bound to it, and a long-term server key clients can pin), over TLS through OpenSSL, which
-would have been the core library's first dependency.
+would have been the core library's first dependency. They also chose a superuser flag now
+(only superusers manage other users), with table privileges left for Part 10.
 
 ## Decisions pending review
 

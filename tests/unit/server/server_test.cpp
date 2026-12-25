@@ -19,8 +19,8 @@ namespace
 
 using std::chrono::milliseconds;
 
-// A server on a free local port, serving a new file with the users ada (password hunter2) and
-// nopassword.
+// A server on a free local port, serving a new file with the users ada (password hunter2), bob
+// (swordfish, a superuser) and nopassword.
 class ServerTest : public ::testing::Test
 {
 protected:
@@ -36,7 +36,7 @@ protected:
             ASSERT_TRUE(database->CreateUser({"ada", MakeScramCredentials("hunter2", 1000).Value()})
                             .IsOk());
             ASSERT_TRUE(
-                database->CreateUser({"bob", MakeScramCredentials("swordfish", 1000).Value()})
+                database->CreateUser({"bob", MakeScramCredentials("swordfish", 1000).Value(), true})
                     .IsOk());
             ASSERT_TRUE(database->CreateUser({"nopassword", std::nullopt}).IsOk());
             ASSERT_TRUE(database->Flush().IsOk());
@@ -242,6 +242,19 @@ TEST_F(ServerTest, MessagesLargerThanARecordCrossBothWays)
     const Result<std::vector<StatementResult>> results = connection->Execute("SELECT ?", values);
     ASSERT_TRUE(results.IsOk()) << results.GetStatus();
     EXPECT_EQ(results->back().rows[0][0], Value::Text(big));
+}
+
+// A connection runs as the user who logged in: ada isn't a superuser, bob is.
+TEST_F(ServerTest, OnlyASuperuserManagesUsersOverTheNetwork)
+{
+    std::unique_ptr<Connection> ada = Login("ada", "hunter2").Value();
+    const Status status = ada->RunScript("CREATE USER eve WITH SUPERUSER PASSWORD 'x'").GetStatus();
+    EXPECT_EQ(status.Code(), ErrorCode::kPermissionDenied);
+    EXPECT_EQ(status.Message(), "only a superuser can create users");
+    EXPECT_TRUE(ada->RunScript("ALTER USER ada WITH PASSWORD 'changed'").IsOk());
+    std::unique_ptr<Connection> bob = Login("bob", "swordfish").Value();
+    EXPECT_TRUE(bob->RunScript("CREATE USER eve WITH PASSWORD 'x'").IsOk());
+    EXPECT_TRUE(Login("ada", "changed").IsOk());
 }
 
 TEST_F(ServerTest, ADroppedUsersConnectionIsClosed)

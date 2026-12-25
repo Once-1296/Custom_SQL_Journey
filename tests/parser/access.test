@@ -12,19 +12,21 @@ script
       NOT
       EXISTS
     name ada
-    password-clause
+    user-options
       WITH
-      PASSWORD
-      'secret'
+      password-option
+        PASSWORD
+        'secret'
     ;
   alter-user-stmt
     ALTER
     USER
     name ada
-    password-clause
+    user-options
       WITH
-      PASSWORD
-      'new'
+      password-option
+        PASSWORD
+        'new'
     ;
   drop-user-stmt
     DROP
@@ -44,6 +46,42 @@ script
     ROLE
     name analyst
     ;
+
+=== user options in any order
+CREATE USER root WITH SUPERUSER PASSWORD 'pw'; ALTER USER ada WITH NOSUPERUSER;
+---
+script
+  create-user-stmt
+    CREATE
+    USER
+    name root
+    user-options
+      WITH
+      superuser-option SUPERUSER
+      password-option
+        PASSWORD
+        'pw'
+    ;
+  alter-user-stmt
+    ALTER
+    USER
+    name ada
+    user-options
+      WITH
+      superuser-option NOSUPERUSER
+    ;
+
+=== ALTER USER needs an option
+ALTER USER ada WITH;
+---
+script
+  alter-user-stmt
+    ALTER
+    USER
+    name ada
+    user-options WITH
+    ;
+! 1:20 expected `PASSWORD`, `SUPERUSER` or `NOSUPERUSER`, found `;`
 
 === granting privileges on tables
 GRANT SELECT, INSERT ON TABLE orders, items TO ada, bob WITH GRANT OPTION;

@@ -494,43 +494,133 @@ Result<StatementResult> DropTable(Database &database, const ast::DropTableStmt &
 
 // ----- Users ------------------------------------------------------------------------------------
 
-std::optional<std::string> PasswordOf(const SyntaxNode *statement)
+// What a CREATE USER or ALTER USER says: each option at most once.
+struct UserOptions
 {
-    const SyntaxNode *clause = statement->ChildOfKind(NodeKind::kPasswordClause);
-    const SyntaxToken *text = clause != nullptr ? clause->TokenOfKind(TokenKind::kString) : nullptr;
-    return text != nullptr ? std::optional<std::string>(UnquoteString(text->Text())) : std::nullopt;
+    std::optional<std::string> password;
+    std::optional<bool> superuser;
+};
+
+Result<UserOptions> UserOptionsOf(const SyntaxNode *statement)
+{
+    UserOptions options;
+    const SyntaxNode *list = statement->ChildOfKind(NodeKind::kUserOptions);
+    if (list == nullptr)
+    {
+        return options;
+    }
+    for (const SyntaxNode *option : list->ChildNodes())
+    {
+        switch (option->Kind())
+        {
+        case NodeKind::kPasswordOption:
+        {
+            if (options.password)
+            {
+                return Status(ErrorCode::kSyntaxError, "`PASSWORD` is given twice")
+                    .WithSpan(option->Span());
+            }
+            const SyntaxToken *text = option->TokenOfKind(TokenKind::kString);
+            if (text == nullptr)
+            {
+                return Status(ErrorCode::kSyntaxError, "a password is missing");
+            }
+            options.password = UnquoteString(text->Text());
+            break;
+        }
+        case NodeKind::kSuperuserOption:
+        {
+            if (options.superuser)
+            {
+                return Status(ErrorCode::kSyntaxError,
+                              "`SUPERUSER` or `NOSUPERUSER` is given twice")
+                    .WithSpan(option->Span());
+            }
+            const SyntaxToken *word = option->FirstChildToken();
+            options.superuser = word != nullptr && EqualsIgnoringCase(word->Text(), "superuser");
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    return options;
+}
+
+// Whether the session's user may manage users: a superuser, or a session in this process.
+bool ActsAsSuperuser(const Database &database, const std::optional<std::string> &current)
+{
+    if (!current)
+    {
+        return true;
+    }
+    const UserSchema *user = database.FindUser(*current);
+    return user != nullptr && user->superuser;
+}
+
+Status NotSuperuser(std::string what)
+{
+    return Status(ErrorCode::kPermissionDenied, "only a superuser can " + std::move(what));
 }
 
 // CREATE USER and ALTER USER: a user with SCRAM credentials for the password (or none, so they
-// can't log in yet).
-Result<StatementResult> ChangeUser(Database &database, const SyntaxNode *statement, bool create)
+// can't log in yet). ALTER USER changes only what it names.
+Result<StatementResult> ChangeUser(Database &database, const std::optional<std::string> &current,
+                                   const SyntaxNode *statement, bool create)
 {
     const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
     if (!name)
     {
         return Status(ErrorCode::kSyntaxError, "a user name is missing");
     }
-    UserSchema user{name->Value()};
-    if (const std::optional<std::string> password = PasswordOf(statement))
+    MAPSQL_ASSIGN_OR_RETURN(const UserOptions options, UserOptionsOf(statement));
+    // Permissions come first, so the answers don't tell a non-superuser which users exist.
+    const bool superuser = ActsAsSuperuser(database, current);
+    if (!superuser)
     {
-        if (password->empty())
+        if (create)
+        {
+            return NotSuperuser("create users");
+        }
+        if (name->Value() != *current)
+        {
+            return NotSuperuser("change another user");
+        }
+        if (options.superuser)
+        {
+            return NotSuperuser("make or unmake superusers");
+        }
+    }
+    const UserSchema *existing = database.FindUser(name->Value());
+    if (create && existing != nullptr && statement->ChildOfKind(NodeKind::kIfNotExists) != nullptr)
+    {
+        return StatementResult{{},
+                               {},
+                               {},
+                               std::nullopt,
+                               "the user " + name->Value() + " already exists; nothing to do"};
+    }
+    if (!create && existing == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no user " + name->Value());
+    }
+    UserSchema user = !create ? *existing : UserSchema{name->Value()};
+    if (options.password)
+    {
+        if (options.password->empty())
         {
             return Status(ErrorCode::kInvalidArgument, "a password can't be empty");
         }
-        MAPSQL_ASSIGN_OR_RETURN(user.credentials,
-                                MakeScramCredentials(*password, database.PasswordIterations()));
+        MAPSQL_ASSIGN_OR_RETURN(
+            user.credentials,
+            MakeScramCredentials(*options.password, database.PasswordIterations()));
+    }
+    if (options.superuser)
+    {
+        user.superuser = *options.superuser;
     }
     if (create)
     {
-        if (database.FindUser(user.name) != nullptr &&
-            statement->ChildOfKind(NodeKind::kIfNotExists) != nullptr)
-        {
-            return StatementResult{{},
-                                   {},
-                                   {},
-                                   std::nullopt,
-                                   "the user " + user.name + " already exists; nothing to do"};
-        }
         MAPSQL_RETURN_IF_ERROR(database.CreateUser(std::move(user)));
         return StatementResult{{}, {}, {}, std::nullopt, "CREATE USER"};
     }
@@ -538,12 +628,17 @@ Result<StatementResult> ChangeUser(Database &database, const SyntaxNode *stateme
     return StatementResult{{}, {}, {}, std::nullopt, "ALTER USER"};
 }
 
-Result<StatementResult> DropUser(Database &database, const SyntaxNode *statement)
+Result<StatementResult> DropUser(Database &database, const std::optional<std::string> &current,
+                                 const SyntaxNode *statement)
 {
     const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
     if (!name)
     {
         return Status(ErrorCode::kSyntaxError, "a user name is missing");
+    }
+    if (!ActsAsSuperuser(database, current))
+    {
+        return NotSuperuser("drop users");
     }
     if (database.FindUser(name->Value()) == nullptr &&
         statement->ChildOfKind(NodeKind::kIfExists) != nullptr)
@@ -1249,11 +1344,11 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
         case NodeKind::kDropViewStmt:
             return DropView(database_, statement);
         case NodeKind::kCreateUserStmt:
-            return ChangeUser(database_, statement, true);
+            return ChangeUser(database_, user_, statement, true);
         case NodeKind::kAlterUserStmt:
-            return ChangeUser(database_, statement, false);
+            return ChangeUser(database_, user_, statement, false);
         case NodeKind::kDropUserStmt:
-            return DropUser(database_, statement);
+            return DropUser(database_, user_, statement);
         default:
             return NotSupported(statement);
         }

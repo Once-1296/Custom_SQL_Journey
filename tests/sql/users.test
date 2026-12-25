@@ -1,5 +1,6 @@
 # Users, who log in to the server (mapsqld). Their passwords are kept only as SCRAM-SHA-256 keys.
-# Embedded, anyone who can read the file is in; roles and privileges arrive in Part 10.
+# Embedded, anyone who can read the file is in, and acts as a superuser; what other users may do
+# on a server is in tests/unit/engine/session_test.cpp. Roles and privileges arrive in Part 10.
 
 statement ok
 CREATE USER ada WITH PASSWORD 'secret'
@@ -21,6 +22,21 @@ ALTER USER carol WITH PASSWORD 'x'
 
 statement error a password can't be empty
 CREATE USER dee WITH PASSWORD ''
+
+statement ok
+CREATE USER root WITH SUPERUSER PASSWORD 'pw'
+
+statement ok
+ALTER USER root WITH NOSUPERUSER
+
+statement ok
+ALTER USER bob WITH SUPERUSER PASSWORD 'new'
+
+statement error `PASSWORD` is given twice
+CREATE USER eve WITH PASSWORD 'a' PASSWORD 'b'
+
+statement error `SUPERUSER` or `NOSUPERUSER` is given twice
+ALTER USER ada WITH SUPERUSER NOSUPERUSER
 
 statement ok
 DROP USER bob

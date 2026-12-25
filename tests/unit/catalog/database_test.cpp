@@ -158,6 +158,43 @@ TEST_F(DatabaseTest, UsersSurviveReopening)
     EXPECT_EQ(*database_->FindUser("bob"), changed);
 }
 
+TEST_F(DatabaseTest, AUsersSuperuserFlagSurvivesReopening)
+{
+    ASSERT_TRUE(database_->CreateUser({"root", std::nullopt, true}).IsOk());
+    ASSERT_TRUE(database_->CreateUser({"ada"}).IsOk());
+    Reopen();
+    EXPECT_TRUE(database_->FindUser("root")->superuser);
+    EXPECT_FALSE(database_->FindUser("ada")->superuser);
+}
+
+// A file from Part 7 (tests/data/README.md) has users without the superuser flag: opening it
+// adds the flag, with nobody a superuser, and keeps everything else.
+TEST(DatabaseUpgradeTest, APartSevenFileGetsTheSuperuserFlag)
+{
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "mapsql_upgrade_test.db";
+    std::filesystem::copy_file(std::filesystem::path(MAPSQL_SOURCE_DIR) /
+                                   "tests/data/part7_users.db",
+                               path, std::filesystem::copy_options::overwrite_existing);
+    {
+        std::unique_ptr<Database> database = Database::OpenPath(path.string()).Value();
+        ASSERT_NE(database->FindUser("ada"), nullptr);
+        EXPECT_FALSE(database->FindUser("ada")->superuser);
+        ASSERT_TRUE(database->FindUser("ada")->credentials.has_value());
+        EXPECT_EQ(database->FindUser("ada")->credentials->iterations, 1000u);
+        EXPECT_FALSE(database->FindUser("bob")->credentials.has_value());
+        EXPECT_EQ(database->FindTable("kept")->RowCount(), 2u);
+        ASSERT_TRUE(
+            database->ReplaceUser({"ada", database->FindUser("ada")->credentials, true}).IsOk());
+        ASSERT_TRUE(database->Flush().IsOk());
+    }
+    std::unique_ptr<Database> reopened = Database::OpenPath(path.string()).Value();
+    EXPECT_TRUE(reopened->FindUser("ada")->superuser);
+    EXPECT_EQ(reopened->Users().size(), 2u);
+    reopened.reset();
+    std::filesystem::remove(path);
+}
+
 TEST_F(DatabaseTest, RowsAreCheckedAgainstTheColumns)
 {
     Table &orders = MustCreate(Orders(), RowLayout(3));

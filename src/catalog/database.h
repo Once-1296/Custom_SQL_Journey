@@ -111,11 +111,12 @@ struct RoutineSchema
 };
 
 // A user the server lets in: their SCRAM credentials (none if they have no password, which
-// means they can't log in).
+// means they can't log in), and whether they are a superuser, who may manage other users.
 struct UserSchema
 {
     std::string name;
     std::optional<ScramCredentials> credentials = {};
+    bool superuser = false;
 
     bool operator==(const UserSchema &) const = default;
 };
@@ -201,13 +202,16 @@ struct DatabaseOptions
 //                       references TEXT, referenced_columns TEXT, on_delete TEXT, on_update TEXT)
 //   mapsql_views (name TEXT, columns TEXT, sql TEXT)
 //   mapsql_routines (name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT)
-//   mapsql_users (name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB)
-//   mapsql_settings (name TEXT, value TEXT): password_iterations, and the server's secrets in
-//                   hexadecimal (server_key, login_secret)
+//   mapsql_users (name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB,
+//                 superuser BOOLEAN)
+//   mapsql_settings (name TEXT, value TEXT): password_iterations, catalog_version, and the
+//                   server's secrets in hexadecimal (server_key, login_secret)
 // (column lists as positions: "0,2"; a view's column names separated by U+001F). A file from
-// before constraints, views or routines gets those tables when it is opened. A routine's
-// parameters are "name TYPE" pairs separated by U+001F.
-// `layout` holds the normalized layout JSON, so the file describes itself completely.
+// before constraints, views or routines gets those tables when it is opened. catalog_version
+// counts changes to the system tables' columns: a file without it (version 1, Part 7 and
+// before) has mapsql_users without superuser, and is brought up to date when it is opened. A
+// routine's parameters are "name TYPE" pairs separated by U+001F. `layout` holds the normalized
+// layout JSON, so the file describes itself completely.
 //
 // Changes reach the file at Flush() (and when the buffer pool evicts pages). Without the
 // write-ahead log (Part 9) nothing is atomic: a failure in the middle of a change can leave the

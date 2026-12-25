@@ -56,6 +56,11 @@ public:
     // unless changed. Tests run the same statements under every layout this way.
     void SetDefaultLayout(std::string name) { default_layout_ = std::move(name); }
 
+    // The user the session runs as: the server sets the one who logged in. A session without one
+    // (in this process) acts as a superuser, since whoever opened the file has all of it anyway.
+    void SetUser(std::string name) { user_ = std::move(name); }
+    const std::optional<std::string> &User() const noexcept { return user_; }
+
     // Runs one statement of a parsed script, which must have no syntax errors, passing each
     // result it produces to `emit`. Variables declared at the top level last for the session.
     Status Execute(const SyntaxNode *statement, const ResultSink &emit,
@@ -73,6 +78,7 @@ private:
     Result<StatementResult> RunSimple(const SyntaxNode *statement, const ScriptNames *names);
 
     Database &database_;
+    std::optional<std::string> user_;
     std::string default_layout_ = "row";
     std::unique_ptr<Interpreter> interpreter_;
 };

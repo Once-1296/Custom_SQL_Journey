@@ -203,5 +203,100 @@ TEST(SessionUsersTest, AChangedPasswordMovesToTheCurrentIterations)
     EXPECT_EQ(database->FindUser("bob")->credentials->iterations, 1000u);
 }
 
+// Who may manage users, as a server's sessions see it: root is a superuser, ada and bob aren't.
+class SessionSuperuserTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        DatabaseOptions options;
+        options.password_iterations = 1000;
+        database_ = Database::InMemory(options).Value();
+        Session setup(*database_); // in this process: acts as a superuser
+        ASSERT_TRUE(setup
+                        .Run("CREATE USER root WITH SUPERUSER PASSWORD 'r'; CREATE USER ada WITH "
+                             "PASSWORD 'a'; CREATE USER bob WITH PASSWORD 'b'")
+                        .IsOk());
+    }
+
+    // The outcome of `sql` run as `user`: "ok", or the error's message.
+    std::string As(const std::string &user, const std::string &sql)
+    {
+        Session session(*database_);
+        session.SetUser(user);
+        const Result<std::vector<StatementResult>> result = session.Run(sql);
+        return result.IsOk() ? "ok" : result.GetStatus().Message();
+    }
+
+    std::unique_ptr<Database> database_;
+};
+
+TEST_F(SessionSuperuserTest, OnlyASuperuserManagesOtherUsers)
+{
+    EXPECT_EQ(As("ada", "CREATE USER eve WITH PASSWORD 'e'"), "only a superuser can create users");
+    EXPECT_EQ(As("ada", "CREATE USER IF NOT EXISTS bob"), "only a superuser can create users");
+    EXPECT_EQ(As("ada", "DROP USER bob"), "only a superuser can drop users");
+    EXPECT_EQ(As("ada", "DROP USER IF EXISTS nobody"), "only a superuser can drop users");
+    EXPECT_EQ(As("ada", "ALTER USER bob WITH PASSWORD 'mine now'"),
+              "only a superuser can change another user");
+    // The same answer whether or not the user exists, so names can't be probed.
+    EXPECT_EQ(As("ada", "ALTER USER nobody WITH PASSWORD 'x'"),
+              "only a superuser can change another user");
+    EXPECT_EQ(As("ada", "ALTER USER ada WITH SUPERUSER"),
+              "only a superuser can make or unmake superusers");
+
+    EXPECT_EQ(As("root", "CREATE USER eve WITH PASSWORD 'e'"), "ok");
+    EXPECT_EQ(As("root", "ALTER USER bob WITH SUPERUSER"), "ok");
+    EXPECT_EQ(As("bob", "DROP USER eve"), "ok"); // bob is a superuser now
+    EXPECT_EQ(As("root", "ALTER USER bob WITH NOSUPERUSER"), "ok");
+    EXPECT_EQ(As("bob", "CREATE USER eve"), "only a superuser can create users");
+}
+
+TEST_F(SessionSuperuserTest, AnyoneChangesTheirOwnPassword)
+{
+    const ScramCredentials before = *database_->FindUser("ada")->credentials;
+    EXPECT_EQ(As("ada", "ALTER USER ada WITH PASSWORD 'new'"), "ok");
+    EXPECT_NE(*database_->FindUser("ada")->credentials, before);
+    EXPECT_FALSE(database_->FindUser("ada")->superuser);
+}
+
+TEST_F(SessionSuperuserTest, AlterUserChangesOnlyWhatItNames)
+{
+    const ScramCredentials password = *database_->FindUser("ada")->credentials;
+    EXPECT_EQ(As("root", "ALTER USER ada WITH SUPERUSER"), "ok");
+    EXPECT_TRUE(database_->FindUser("ada")->superuser);
+    EXPECT_EQ(*database_->FindUser("ada")->credentials, password);
+    EXPECT_EQ(As("root", "ALTER USER ada WITH PASSWORD 'other'"), "ok");
+    EXPECT_TRUE(database_->FindUser("ada")->superuser);
+}
+
+// A user who is dropped, or loses the flag, while connected loses its powers at once.
+TEST_F(SessionSuperuserTest, ASessionSeesItsUsersFlagAsItIsNow)
+{
+    Session session(*database_);
+    session.SetUser("bob");
+    EXPECT_FALSE(session.Run("CREATE USER eve").IsOk());
+    EXPECT_EQ(As("root", "ALTER USER bob WITH SUPERUSER"), "ok");
+    EXPECT_TRUE(session.Run("CREATE USER eve").IsOk());
+    EXPECT_EQ(As("root", "DROP USER bob"), "ok");
+    EXPECT_EQ(session.Run("DROP USER eve").GetStatus().Message(),
+              "only a superuser can drop users");
+}
+
+// Procedures run with their caller's rights (statements chapter, pending review).
+TEST_F(SessionSuperuserTest, AProcedureRunsWithItsCallersRights)
+{
+    EXPECT_EQ(As("root", "CREATE PROCEDURE add_eve() AS BEGIN CREATE USER eve; END"), "ok");
+    EXPECT_EQ(As("ada", "CALL add_eve()"),
+              "in the procedure add_eve: only a superuser can create users");
+    EXPECT_EQ(As("root", "CALL add_eve()"), "ok");
+}
+
+TEST_F(SessionSuperuserTest, ASessionWithoutAUserActsAsASuperuser)
+{
+    Session embedded(*database_);
+    EXPECT_TRUE(embedded.Run("CREATE USER eve WITH SUPERUSER; DROP USER bob").IsOk());
+}
+
 } // namespace
 } // namespace mapsql

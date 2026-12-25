@@ -378,6 +378,7 @@ void ServerConnection::HandleProof(Message message)
     MessageWriter welcome;
     welcome.Bytes(ScramServerSignature(credentials_, auth));
     session_ = std::make_unique<Session>(*shared_.database);
+    session_->SetUser(user_);
     stage_ = Stage::kReady;
     Send(MessageType::kWelcome, welcome);
 }

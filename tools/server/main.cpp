@@ -41,8 +41,9 @@ void PrintUsage(std::ostream &out)
 {
     out << "Usage:\n"
            "  mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE\n"
-           "  mapsqld FILE --add-user NAME                    add a user (or change a password),\n"
-           "                                                  reading the password from stdin\n"
+           "  mapsqld FILE --add-user NAME [--superuser]       add a user (or change a password),\n"
+           "                                                  reading the password from stdin;\n"
+           "                                                  --superuser makes them a superuser\n"
            "  mapsqld FILE --password-iterations N            set the PBKDF2 rounds for passwords\n"
            "                                                  set from now on\n"
            "  mapsqld FILE --show-key                         print the server's key\n"
@@ -93,8 +94,9 @@ std::string ReadPassword()
     return password;
 }
 
-// CREATE USER or ALTER USER, through the catalog, so the password never appears in SQL text.
-int AddUser(const std::string &path, const std::string &name)
+// CREATE USER or ALTER USER, through the catalog, so the password never appears in SQL text. An
+// existing user keeps their superuser flag unless `superuser` sets it.
+int AddUser(const std::string &path, const std::string &name, bool superuser)
 {
     const std::string password = ReadPassword();
     if (password.empty())
@@ -116,8 +118,10 @@ int AddUser(const std::string &path, const std::string &name)
         std::cerr << "mapsqld: " << credentials.GetStatus().Message() << '\n';
         return 1;
     }
-    mapsql::UserSchema user{name, *credentials};
-    const bool exists = (*database)->FindUser(name) != nullptr;
+    const mapsql::UserSchema *existing = (*database)->FindUser(name);
+    const bool exists = existing != nullptr;
+    mapsql::UserSchema user{name, *credentials,
+                            superuser || (existing != nullptr && existing->superuser)};
     const mapsql::Status status =
         exists ? (*database)->ReplaceUser(user) : (*database)->CreateUser(user);
     if (status.IsOk())
@@ -134,7 +138,8 @@ int AddUser(const std::string &path, const std::string &name)
         std::cerr << "mapsqld: " << status.Message() << '\n';
         return 1;
     }
-    std::cout << (exists ? "changed the password of " : "added the user ") << name << '\n';
+    std::cout << (exists ? "changed the password of " : "added the user ") << name
+              << (user.superuser ? ", a superuser" : "") << '\n';
     return 0;
 }
 
@@ -245,6 +250,7 @@ int main(int argc, char **argv)
     std::string add_user;
     std::optional<std::uint32_t> iterations;
     bool show_key = false;
+    bool superuser = false;
     for (std::size_t i = 1; i < args.size(); ++i)
     {
         const bool has_value = i + 1 < args.size();
@@ -285,6 +291,10 @@ int main(int argc, char **argv)
         {
             show_key = true;
         }
+        else if (args[i] == "--superuser")
+        {
+            superuser = true;
+        }
         else
         {
             PrintUsage(std::cerr);
@@ -298,6 +308,11 @@ int main(int argc, char **argv)
         PrintUsage(std::cerr);
         return 2;
     }
+    if (superuser && add_user.empty())
+    {
+        PrintUsage(std::cerr);
+        return 2;
+    }
     if (show_key)
     {
         return ShowKey(options.path);
@@ -306,5 +321,5 @@ int main(int argc, char **argv)
     {
         return SetIterations(options.path, *iterations);
     }
-    return add_user.empty() ? Serve(options) : AddUser(options.path, add_user);
+    return add_user.empty() ? Serve(options) : AddUser(options.path, add_user, superuser);
 }
