@@ -5,9 +5,11 @@
 #include <fstream>
 
 #ifdef _WIN32
+#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
-#include <bcrypt.h>
 #include <windows.h>
+// bcrypt.h needs windows.h's types first (this comment keeps clang-format from sorting them).
+#include <bcrypt.h>
 #endif
 
 namespace mapsql
