@@ -5,7 +5,7 @@ ends with notes for Parts 5–11. Read it in full before touching code: it cover
 and how, what exists, how it fits together, how to build and test it, the engine's design so far,
 exactly where Part 4 stopped, and what comes next.
 
-Written 2026-12-24, at the end of the first Part 4 session (branch `v2/part_4`).
+Written 2026-12-24 and updated 2026-12-25, during the second Part 4 session (branch `v2/part_4`).
 
 ---
 
@@ -14,14 +14,13 @@ Written 2026-12-24, at the end of the first Part 4 session (branch `v2/part_4`).
 1. `git switch v2/part_4` and read this whole file. **`v2/part_4` exists only on this machine**:
    the user hasn't agreed to push it yet, so ask before pushing it (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (562 tests). Run `tools/verify.sh` before every commit.
+   (720 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
+   every commit.
 3. The check-in with the user is done (their answers are in section 2). Their instruction for this
    phase: **focus on completing Part 4, then update this file for Parts 5 onward**. Don't reopen
    the decisions in section 2; build.
-4. Continue at **section 7.3**: the next piece is the expression evaluator, then the expression
-   binder with its golden tests.
-
----
+4. Queries, data changes, the optimizer and the SQLite differential test work (section 7.1).
+   Continue at **section 7.3**: constraints and schema changes, views, the shell, the docs.
 
 ## 1. The project and the people
 
@@ -102,31 +101,22 @@ The user accepted, as written, every decision Parts 1–3 made without a review 
 
 ### Pending review (made in Part 4)
 
-Documented in the **"Decisions pending review" table at the end of `docs/reference/types.md`**:
+Every decision Part 4 made without a review stop is in a **"Decisions pending review" table at the
+end of its chapter**: `docs/reference/types.md` (number printing, negative zero, text-to-number
+casts, the NULL type, DECIMAL result types, exact comparisons, CAST(BOOLEAN AS TEXT), shifts,
+`**`, float division by zero, LIKE escapes, what AND/OR/CASE/IN evaluate, nullif's type,
+compensated float sums) and `docs/reference/statements.md` (INTERSECT/EXCEPT ALL, select-item
+names, GROUP BY/ORDER BY by alias and position, LIMIT NULL, USING columns in `*`, INSERT/UPDATE
+value conversions, all-or-nothing changes). Add new ones there; at the end of Part 4 ask the user
+to review them all (section 9).
 
-- DOUBLE/REAL print in plain notation from 0.0001 to below 10^16 with `.0` on whole numbers
-  (`1000000.0`), and with an exponent beyond (`1e+16`, `1e-05`), as Python's `repr` does.
-- No negative zero: −0.0 becomes 0.
-- A DOUBLE literal too small to represent (`1e-400`) is 0, not an error.
-- `CAST(text AS number)` accepts a sign, hex, octal and binary, and rounds like a number
-  conversion (`'2.5'` → 3 as an INTEGER).
-- Date and time text must use every digit (`2026-01-05`), at most 6 digits after the point, and a
-  timestamp needs a time.
-
-**Built into the groundwork code but not yet documented.** When the code that uses each one lands,
-describe it in the right chapter and add it to that chapter's pending-review table:
-
-| Topic | What the code does |
-|---|---|
-| The NULL type | An untyped NULL has its own type, shown as `NULL` (`TypeId::kInvalid` now prints `NULL`). It takes the type its context needs; `SELECT NULL` keeps it. |
-| DECIMAL arithmetic types | `+`/`-`: scale max(s1, s2), precision (most whole digits) + scale + 1. `*`: precision p1 + p2, scale s1 + s2. `/`: DECIMAL(18, max(6, s1, s2)). All capped at 18. Integer operands count as DECIMAL(5, 0), (10, 0) or (18, 0). |
-| Exact numeric comparisons | Integers and DECIMALs of any scale compare exactly, without converting; a REAL or DOUBLE on either side makes both DOUBLE. |
-| CAST(BOOLEAN AS TEXT) | `'TRUE'`/`'FALSE'`, as the shell shows them (PostgreSQL gives lowercase). |
-| Aggregate types | `count` → BIGINT; `sum` of integers → BIGINT, of DECIMAL(p, s) → DECIMAL(18, s), of floats → DOUBLE; `avg` of DECIMAL(p, s) → DECIMAL(18, max(s, 6)), otherwise DOUBLE; `min`/`max` keep the type. |
-| Functions | `lower`/`upper` change ASCII letters only (as SQLite does); `substr` follows the SQL standard for starts below 1 and rejects negative lengths; `trim` removes spaces, or the characters of its second argument; `round(x, d)` needs a constant `d`; `round` on DOUBLE rounds the shortest decimal text (`round(2.675, 2)` is 2.68); `length` counts characters (bytes for BLOB). |
-| `**` | Always DOUBLE; `0 ** negative` and results that aren't real numbers (`(-8) ** 0.5`) are errors. |
-
----
+Not yet written up anywhere (put them in the functions chapter, step 12): `lower`/`upper` change
+ASCII only; `substr` follows the SQL standard for starts below 1 and rejects negative lengths;
+`trim` removes spaces or the characters of its second argument; `round(x, d)` needs a constant `d`;
+`round` on DOUBLE rounds the shortest decimal text; `length` counts characters (bytes for BLOB);
+aggregate result types (count BIGINT; sum of integers BIGINT, of DECIMAL(p, s) DECIMAL(18, s), of
+floats DOUBLE; avg of DECIMAL(p, s) DECIMAL(18, max(s, 6)), otherwise DOUBLE; min/max keep the
+type).
 
 ## 3. What exists
 
@@ -135,11 +125,10 @@ describe it in the right chapter and add it to that chapter's pending-review tab
 | 1. Foundations and parser | `v2/part_1` | Done |
 | 2. Storage v2 | `v2/part_2` | Done |
 | 3. Layout maps and catalog | `v2/part_3` | Done; CI green on all five platforms |
-| 4. Query engine | `v2/part_4` (local, from `v2/part_3`) | **In progress**: step 1 done, groundwork for steps 2–4 committed |
+| 4. Query engine | `v2/part_4` (local, from `v2/part_3`) | **In progress**: queries, DML, optimizer and the SQLite criterion done; constraints, views, ALTER, shell and docs left |
 | 5–11 | | See `ROADMAP.md` and section 10 |
 
-Numbers on `v2/part_4`: about 19,800 lines in `src/` and `tools/`, 11,100 in `tests/`, 1,350 of
-Markdown docs. **562 tests** pass with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
+**720 tests** pass on `v2/part_4` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
 Clang) and Release.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
@@ -192,10 +181,14 @@ src/
   table/    column_page.h   table_store.h (TableStore, RowId, RowBatch)
   catalog/  database.h (Database, Table, TableSchema, ColumnSchema)
   binder/   bound_expr.h (bound expressions, CRTP)   type_rules.h (widening, operator types)
-  planner/  logical_plan.h (plan nodes, CRTP, ExplainPlan)
+            expression_binder.h (ExpressionBinder, ExpressionScope, MakeBinary, ImplicitCast)
+            binder.h (Binder: queries, INSERT, UPDATE, DELETE → plans)
+  planner/  logical_plan.h (plan nodes, CRTP, ExplainPlan)   optimizer.h (Optimize)
   execution/ vector.h (Vector, DataChunk, Selection, AppendKey, CompareRows)
             cast.h (CanCast, CastVector, CastValue)   functions.h (scalar functions, aggregates)
-  engine/   session.h (Session, StatementResult): runs statements; Part 4 extends this
+            expression_executor.h (ExpressionEvaluator, ExecutionContext, EvaluateConstant)
+            executor.h (physical operators, RunPlan)
+  engine/   session.h (Session, StatementResult): runs every statement Part 4 supports
 tools/cli/  shell.h/.cpp (RunShell, testable), main.cpp (`mapsql [FILE] [-c TEXT]`)
 tools/verify.sh                     format check + 4 build configurations; run before every commit
 tests/
@@ -203,6 +196,9 @@ tests/
   support/   expect_assert.h   random.h (TestSeed, TestScale)   golden.h (case files)
              tree_checks.h   bytes.h   fault_injecting_file.h   random_values.h
   lexer/*.test, parser/*.test       golden cases (format in their README.md)
+  expressions/*.test                one expression per line → `TYPE value` (README.md)
+  sql/*.test                        sqllogictest files, each run once per layout (README.md)
+  unit/differential/                the SQLite differential test (SQLite built for tests only)
   unit/<module>/*_test.cpp          mirrors src/
   fuzz/                             parser and JSON fuzzers, dictionaries
 ```
@@ -288,64 +284,49 @@ SQL text ──Lex──▶ tokens ──ParseScript──▶ SyntaxTree (red-gr
 - The shell prints `StatementResult` rows as aligned tables and `text` as is; errors go to stderr
   as `error: …`, syntax errors rustc-style with the source line.
 
-### 4.4 The query engine (Part 4, partly built)
+### 4.4 The query engine (Part 4)
 
-**Numbers and dates (done, tested).** `types/number.h` is the one place numbers are read,
-converted and written: `NumericLiteral` types literal tokens (BIGINT; DECIMAL(p, s) with leading
-zeros not counted; DOUBLE beyond 18 digits or with an exponent); `TextToInteger/Decimal/Float`
-implement CAST from TEXT; `IntegerToInteger`, `DecimalToInteger`, `FloatToInteger`,
-`IntegerToDecimal`, `DecimalToDecimal`, `FloatToDecimal` (via the shortest text, so 1.005 → 1.01),
-`DecimalToFloat` and `FloatToReal` convert between numeric types, rounding half away from zero and
-returning kDataError with the type's range ("40000 is out of range for SMALLINT (-32768 to
-32767)"). `types/datetime.h` adds `ParseDate/ParseTime/ParseTimestamp`.
+A statement flows: `Session::Execute` → `Binder` (names, types) → `Optimize` → `RunPlan`
+(operators) → `StatementResult` (typed `Value` rows, a changed-row count, text).
 
-**Groundwork (compiles, not yet used or tested).**
-
-- **Batches** (`execution/vector.h`): a `Vector` is one column of a batch (type, NULL flag per
-  row, and int64, double or string storage by `PhysicalOf(type)`); a `DataChunk` is up to
-  `kBatchSize` = 2,048 rows (one row group); a `Selection` lists the rows an operation works on.
-  Every kernel computes only the selected rows of its output (other rows are unspecified). This
-  is what lets `CASE`, `AND`, `OR` (and the `COALESCE`/`NULLIF` rewrites) evaluate a branch only
-  for the rows that reach it, so `CASE WHEN x = 0 THEN 0 ELSE 1 / x END` never divides by zero.
-  `AppendKey` encodes a row for hashing (NULLs equal, 0.0 = −0.0); `CompareRows` orders two rows
-  of one type (strings by bytes = code points).
-- **Bound expressions** (`binder/bound_expr.h`): kinds Constant, ColumnRef (a `ColumnBinding`
-  plus a depth for correlated outer references), Unary (negate, ~, NOT, IS [NOT] NULL/TRUE/FALSE),
-  Binary (arithmetic, `||`, bitwise, comparisons, IS [NOT] DISTINCT FROM, AND, OR), Cast (implicit
-  or written), Case (children c1, r1, …, else), InList, Like, Function, Aggregate and Subquery
-  (scalar, EXISTS, IN, NOT IN; holds a plan). **The CRTP**: every class derives from
-  `BoundExprNode<Derived, Kind>`, which supplies `classof` and `Clone()`; children live in the base
-  class, whose copy constructor clones them, so each class's implicit copy constructor is all
-  `Clone()` needs. `Equals` compares structurally (GROUP BY matching); `ToString` renders SQL-like
-  text for EXPLAIN. Helpers: `ForEachExpr`, `IsConstantExpr`, `CollectBindings`,
-  `SplitConjunction`, `JoinConjunction`.
-- **Logical plans** (`planner/logical_plan.h`): Scan (table, alias, table index, columns with
-  `kRowIdColumn` for row IDs, pushed filters), Values, SingleRow (SELECT without FROM), Filter,
-  Project, Aggregate (groups then aggregates, two table indexes), Join (inner, left, right, full,
-  cross), Sort (keys with NULLS FIRST/LAST), Limit, Distinct, SetOperation (union, intersect,
-  except; ALL), Insert, Update, Delete. Same CRTP (`PlanNode<Derived, Kind>`). `Bindings()` and
-  `Types()` give each node's output; `Expressions()` returns every expression slot for rewriting
-  passes; `ExplainPlan` prints the tree indented by two spaces per level.
-  **ColumnBindings are the key idea**: a column is (table index, column), where every node that
-  makes columns gets a fresh table index from the binder. Expressions refer to bindings, never to
-  positions, so predicate and projection pushdown can move them freely; the executor resolves a
-  binding to a position in its input batch when it builds an operator.
-- **Type rules** (`binder/type_rules.h`): `CommonType` (numeric widening, TEXT/VARCHAR, DATE with
-  TIMESTAMP, NULL type), `ArithmeticTypes(op, left, right)` (the cast for each operand and the
-  result type; DECIMAL rules in section 2), `ComparisonTypes` (integers/DECIMALs compare exactly
-  as they are; a float makes both DOUBLE).
-- **CAST** (`execution/cast.h`): `CanCast` (bind time), `CastVector`/`CastValue` (run time), every
-  row of the CAST table; text into `VARCHAR(n)` is checked, never truncated.
-- **Functions** (`execution/functions.h`): each scalar function has a bind step (argument checks,
-  parameter types, result type; `constants` lets `round(x, 2)` see its digits) and a batch kernel.
-  All are strict, so **the evaluator must** set NULL where any argument is NULL and call the kernel
-  only on the other rows. `FindAggregate` and `AggregateType` cover count/sum/avg/min/max.
-  `coalesce`, `nullif` and `typeof` are meant to be handled by the binder (rewrites to CASE, and a
-  constant for typeof), not registered here.
-- `Status` has an optional `SourceSpan` (`WithSpan`): the binder should attach the span of the
-  offending SQL, and the shell should render such errors with `RenderDiagnostic`.
-
----
+- **Numbers and dates**: `types/number.h` reads, converts and writes numbers (literals, CAST from
+  text, conversions with rounding and range errors, `DivideDecimal`, `OutOfRangeError`);
+  `types/datetime.h` dates and times.
+- **Batches** (`execution/vector.h`): a `Vector` is one column (NULL flags plus int64, double or
+  string storage by `PhysicalOf(type)`; accessors assert the physical type); a `DataChunk` is a
+  batch; a `Selection` the rows an operation computes. Rows outside it are unspecified.
+- **Bound expressions** (`binder/bound_expr.h`): CRTP classes (`BoundExprNode<Derived, Kind>`
+  supplies `classof` and `Clone()`). Column references are `ColumnBinding`s (table index, column)
+  with a depth for correlated references.
+- **Expression binder** (`binder/expression_binder.h`): literals (a minus folds into a number),
+  operators through `type_rules.h` with implicit `BoundCast`s, CAST, CASE, BETWEEN, IN, LIKE, IS,
+  functions, aggregates; rewrites BETWEEN, simple CASE, coalesce, nullif and typeof. Names and
+  subqueries go through `ExpressionScope`. Errors carry spans.
+- **Evaluator** (`execution/expression_executor.h`): a node tree per expression; AND/OR/CASE/IN
+  evaluate parts only for the rows that reach them; exact DECIMAL arithmetic (128-bit products,
+  long division); LIKE with a compiled-pattern cache; subqueries through `ExecutionContext`
+  (uncorrelated run once; correlated once per row, with the row pushed as an `OuterRow`).
+- **Query binder** (`binder/binder.h`): `QueryScope` per SELECT; names search the FROM entries,
+  then enclosing queries (depth + 1 per subquery level; derived tables skip their siblings).
+  Correlation is tracked per subquery level (`QueryBinder::MarkCorrelated`). FROM → WHERE →
+  Aggregate (GROUP BY items and aggregates become columns, deduplicated with `Equals`; correlated
+  subqueries' references are rewritten too) → HAVING → Project (with hidden ORDER BY columns) →
+  DISTINCT → Sort → Limit. CTEs and derived tables are wrapped in a Project with a fresh table
+  index. INSERT/UPDATE/DELETE bind to `InsertPlan`/`UpdatePlan`/`DeletePlan` (UPDATE and DELETE
+  scan `[rowid, columns…]`), with RETURNING as a Project on top.
+- **Optimizer** (`planner/optimizer.h`): constant folding (only when it succeeds), predicate
+  pushdown (projections, sorts, DISTINCT, group columns below aggregates, join sides as the join
+  kind allows, scans), cross → inner joins, projection pushdown into scans. `UsedBindings` counts
+  correlated subqueries' references to the outer row.
+- **Executor** (`execution/executor.h`): scan (one row group per batch, pushed filters), values,
+  single row, filter, project, join (hash join on equi-keys with the same key encoding, otherwise
+  nested loop; every join kind), hash aggregate (DISTINCT aggregates, compensated float sums),
+  sort, limit, distinct, set operations, and `ChangeOperator` for INSERT/UPDATE/DELETE (reads and
+  checks every row before changing any: no Halloween problem, no half-applied statement).
+- **Session**: queries, INSERT/UPDATE/DELETE with RETURNING ("INSERT 3"), TRUNCATE, EXPLAIN (one
+  row per plan node), plus Part 3's statements. `SetDefaultLayout` picks the layout of tables
+  created without one (the SQL tests run every file under row, column and pax).
+- **Shell**: prints typed rows (NULL as `NULL`), renders errors with spans like syntax errors.
 
 ## 5. Conventions
 
@@ -435,163 +416,63 @@ ROADMAP Part 4: binder, logical plans, a rule-based optimizer, a vectorized exec
 (joins, GROUP BY/HAVING, aggregates, subqueries, set operations, CASE, LIKE, IN, BETWEEN,
 DISTINCT, LIMIT/OFFSET); writes (INSERT with column lists, multiple rows and INSERT … SELECT,
 UPDATE, DELETE, TRUNCATE); schema (CREATE/DROP/ALTER TABLE with NOT NULL, DEFAULT, CHECK, UNIQUE,
-PRIMARY KEY, FOREIGN KEY); views (`session.cpp` already promises them for Part 4); EXPLAIN; the
-full shell. **Done when** more than a million random queries show zero differences against
-SQLite.
+PRIMARY KEY, FOREIGN KEY); views (`session.cpp` promises them for Part 4); EXPLAIN; the full
+shell. **Done when** more than a million random queries show zero differences against SQLite:
+**met** on 2026-12-25 (1,000,000 queries, seeds 100–103 at `MAPSQL_TEST_SCALE=1250`, release).
 
 ### 7.1 Done
 
-`git log v2/part_3..v2/part_4`:
+`git log v2/part_3..v2/part_4`: the check-in docs; numbers and dates from text; the groundwork;
+then on 2026-12-25:
 
-1. `Record the Part 4 check-in: …` (docs only).
-2. `Read numbers and dates from text, the first step of Part 4`: step 1 complete with tests
-   (`tests/unit/types/number_test.cpp`, `datetime_test.cpp`, `common/checked_math_test.cpp`,
-   `common/sql_text_test.cpp`), mutation-checked.
-3. `Lay the groundwork for the query engine (work in progress)`: everything in section 4.4 under
-   "Groundwork". **It has no tests yet**: write them as each piece gets used (vectors, casts,
-   type rules, functions), and go over the code once more with fresh eyes before relying on it.
+1. **Evaluate bound expressions over batches** (the evaluator, with unit tests in
+   `tests/unit/execution/`). Fixed groundwork bugs: char_length's result type, substr's overflow
+   guard.
+2. **Bind expressions and specify them with golden tests** (`tests/expressions/`, 13 files).
+3. **Run queries and data changes end to end** (query binder, executor, DML, session, shell,
+   `tests/sql/` sqllogictest files).
+4. **Optimize plans and join on hash keys** (`tests/sql/explain.test`).
+5. **Compare random queries with SQLite** (`tests/unit/differential/`). Found: InExpr::Subquery()
+   took the operand's subquery (Part 1 bug); float sums now compensated.
 
-### 7.2 What the groundwork still lacks
+Golden files of every kind accept `MAPSQL_UPDATE_GOLDEN=1` (expression, lexer, parser and SQL
+tests), which writes actual results into the files: write inputs, generate, then check every
+output by hand against the docs before committing. The differential test prints its queries with
+`MAPSQL_DIFFERENTIAL_SHOW=1`.
 
-- `number.h`'s `RoundFloat` and `PowerOf` and all of `cast.cpp`, `functions.cpp`,
-  `type_rules.cpp`, `vector.cpp`, `bound_expr.cpp` and `logical_plan.cpp` are untested.
-- Shifts (`<<`, `>>`) have no semantics yet. The plan was SQLite's (a negative count shifts the
-  other way; a count of 64 or more gives 0, or -1 for a negative value shifted right), with the
-  result wrapped to the type's width (SMALLINT `1 << 15` is -32768). Decide, document as pending
-  review, test.
-- DECIMAL `*` with a combined scale above 18 must round the 128-bit product to scale 18
-  (`UInt128::Multiply`, then `Divide` by 10^k with rounding). DECIMAL `/` is planned as digit-by-digit
-  long division on unsigned magnitudes (remainder × 10 stays below 2^64), producing the result's
-  scale and one more digit for rounding. Neither is written; both belong in the evaluator.
+### 7.2 Known limits of what's built
+
+- Constraints: only NOT NULL. PRIMARY KEY, UNIQUE, CHECK and FOREIGN KEY parse but are rejected.
+- No views, no ALTER TABLE beyond SET LAYOUT, no WITH RECURSIVE (an error says so).
+- Correlated subqueries rebuild their operators for every outer row (slow on big inputs, fine for
+  now); the join reads its right side into memory; sort and aggregate materialize.
+- The shell has no `.mode`, `.nullvalue`, `.read`, `.tables` or `.schema` yet.
+- A ctest quirk: `gtest_discover_tests` only re-lists tests when the test binary changes, so a new
+  `.test` file shows up in ctest after the next rebuild (the binary itself always runs them all).
 
 ### 7.3 Next steps, in order
 
 Commit each step with its tests; run `verify.sh` before each commit.
 
-1. **The expression evaluator** (`execution/expression_executor.h/.cpp`). The plan:
-   - `ExpressionEvaluator(expr, layout, context)`: builds a tree of nodes mirroring the bound
-     expression, each with its own result `Vector`; resolves every depth-0 `BoundColumnRef` to a
-     position in `layout` (the input batch's bindings) once.
-   - `Result<const Vector *> Evaluate(const DataChunk &input, const Selection &rows)`: column refs
-     return the input column itself; other nodes fill their own vector (resized to `input.size`).
-   - AND evaluates its right side only where the left isn't FALSE; OR only where it isn't TRUE;
-     CASE evaluates each result only on rows whose condition is TRUE and the ELSE on the rest.
-   - Arithmetic with overflow checks (`checked_math.h`; a SMALLINT result is checked against
-     SMALLINT's range), integer division toward zero, `% 0` and `/ 0` errors (also for DOUBLE),
-     `MIN % -1` is 0, `MIN / -1` overflows; DOUBLE results must be finite, REAL results go through
-     `FloatToReal`, zero results normalize to +0.0; `**` through `PowerOf`.
-   - Comparisons: equal scales compare directly; integer vs DECIMAL or two scales compare via
-     `UInt128` after scaling the smaller-scale side by 10^k. Three-valued logic per the types
-     chapter; IS [NOT] DISTINCT FROM never gives NULL.
-   - LIKE on code points with `%` and `_`, case-sensitive; ESCAPE must be one character, and a
-     pattern ending in the escape character is an error. Cache the decoded pattern while it
-     repeats.
-   - IN lists: TRUE on a match, otherwise NULL if the operand or any element is NULL, else FALSE.
-   - Functions: NULL where any argument is NULL, kernel on the rest (a sub-Selection).
-   - Subqueries through an `ExecutionContext` that holds the database, a stack of outer rows
-     (`{chunk, row, layout}`) for correlated references (depth d reads frame `size - d`), and a
-     callback that runs a plan to completion (set by the executor, which avoids a dependency
-     cycle). Uncorrelated subqueries run once and cache: a scalar subquery is NULL with no rows
-     and an error with more than one ("a subquery used as a value returned 2 rows"); IN builds a
-     set of `AppendKey` encodings and remembers whether a NULL came up (x IN (empty) is FALSE even
-     for a NULL x).
-   - `EvaluateConstant(expr, context)`: a one-row evaluation for constant folding, DEFAULT
-     values, LIMIT and the expression golden tests.
-2. **The expression binder and golden expression tests.** Bind `SELECT expr` without FROM first:
-   literals (`NumericLiteral`, folding a minus into a number literal), strings (`UnquoteString`),
-   blobs (`DecodeBlob`), TRUE/FALSE/NULL, operators through `type_rules.h` (insert implicit
-   `BoundCast`s), CAST through `CanCast`, CASE (simple form → `x = v`), BETWEEN → `x >= a AND
-   x <= b` (NOT BETWEEN → `x < a OR x > b`), COALESCE and NULLIF → CASE, `typeof(x)` → a TEXT
-   constant, LIKE, IN, IS, functions. Attach spans to every error (`Status::WithSpan`).
-   Messages such as "`+` can't combine TEXT and BIGINT; it needs numbers". Then
-   `tests/expressions/*.test` in the golden format, one expression per input line and its result
-   as `TYPE value` (or `error: message`) per output line, with a README; one file per area
-   (literals, arithmetic, decimals, comparisons, logic, null, casts, text, functions, like, case).
-   **This is the main thing the user will review** for semantics, so keep the cases small,
-   commented by section of the types chapter, and cover every error message.
-3. **Query binder → logical plans** (`binder/binder.h/.cpp`). Scopes: FROM gives a list of
-   entries (alias, table index, column names/types/bindings); `a` searches all entries
-   (ambiguous if two have it), `t.a` one entry; scopes chain to enclosing queries for correlated
-   subqueries (depth + 1 per level). SELECT `*` and `t.*`; JOIN … ON / USING (USING columns appear
-   once in `*`); derived tables; CTEs (bind once, `Clone()` the plan per reference; WITH RECURSIVE
-   needs a fixpoint operator — optional); VALUES (columns named column1, column2, …); set
-   operations (cast both sides to common types; names from the left). GROUP BY: bind the select
-   list, HAVING and ORDER BY in the input scope, then replace each aggregate with a column of the
-   Aggregate node (dedupe with `Equals`) and each grouped expression with a group column; any
-   other input column left is an error ("orders.amount must appear in GROUP BY or in an
-   aggregate"). `GROUP BY 1` and GROUP BY a select alias are allowed. ORDER BY may name a select
-   alias, a position, or (without DISTINCT/aggregation) any input expression, added as a hidden
-   projected column and dropped after the sort. LIMIT/OFFSET must be constant non-negative
-   integers (evaluate with `EvaluateConstant`). EXISTS subqueries get a `LimitPlan(1)`. Use the
-   interner for names here if it helps.
-4. **The executor** (`execution/operators.h/.cpp`, `execution/executor.h/.cpp`): physical
-   operators with `Init()` and `Result<bool> Next(DataChunk &out)` (the ROADMAP's "vectorized
-   Volcano"): TableScan (one `ReadRowGroup` per batch, pushed filters applied per batch, then
-   compact), Values, SingleRow, Filter (evaluate, compact the TRUE rows), Projection, HashJoin
-   (equi-conditions; inner/left/right/full; residual condition), NestedLoopJoin (any condition),
-   HashAggregate (keys via `AppendKey`; DISTINCT aggregates; with no GROUP BY, exactly one row even
-   for empty input), Sort (materialize; `CompareRows` with NULL smallest unless NULLS LAST),
-   Limit, Distinct, Union/Intersect/Except (ALL keeps counts), and the DML operators. Build them
-   from the optimized logical plan, resolving bindings to positions.
-5. **Session wiring.** `StatementResult` should carry column names, types and rows of `Value`s
-   (not strings) plus a changed-row count, so the shell can print NULL as `NULL` and the C API
-   (Part 6) gets typed values. Run queries, INSERT/UPDATE/DELETE/TRUNCATE and EXPLAIN. Errors with
-   spans render through `RenderDiagnostic` in the shell.
-6. **DML.** INSERT with column lists, `DEFAULT` from `default_sql` (parse with `ParseExpression`,
-   bind, `EvaluateConstant`), multiple rows, INSERT … SELECT, `DEFAULT VALUES`, RETURNING. Values
-   convert to column types like CAST between numbers and text-to-VARCHAR (with length checks); any
-   other mismatch is a type error with a hint (a TEXT for a DATE column: "write
-   CAST('2026-12-24' AS DATE)"). UPDATE and DELETE: **collect every target row (ID and new values)
-   before changing anything** (the Halloween problem: updates append rows the scan would see
-   again), check all constraints against the final state, then apply. TRUNCATE →
-   `Table::Truncate`.
-7. **Constraints and schema changes.** A third system table, `mapsql_constraints`, through the
-   same catalog code (root slot 2; create it when an older file doesn't have it): PRIMARY KEY
-   (implies NOT NULL), UNIQUE (NULLs don't collide), CHECK (stored SQL, evaluated per row; NULL
-   passes), FOREIGN KEY with RESTRICT/NO ACTION/CASCADE/SET NULL/SET DEFAULT. Until indexes
-   (Part 8), check uniqueness by building a hash set of `AppendKey` encodings per statement.
-   ALTER TABLE ADD/DROP/RENAME COLUMN, RENAME TO, ALTER COLUMN; adding or dropping a column
-   rewrites the table with an adjusted layout. Views: `CREATE VIEW` stores the query text
-   (another system table, or a `kind` column), bound on use; DROP VIEW.
-8. **Optimizer** (`planner/optimizer.h/.cpp`): constant folding (fold only when evaluation
-   succeeds, so `CASE WHEN FALSE THEN 1 / 0 END` stays valid), predicate pushdown (split ANDs;
-   push through projections by substituting, into join sides when only one side is referenced —
-   respecting outer joins — and into scans), turning a filtered cross join with an equality into
-   an inner join, projection pushdown (scans read only needed columns: the payoff of column
-   layouts). **EXPLAIN** golden tests in `tests/explain/*.test`.
-9. **Shell**: `.mode table|csv|json`, `.nullvalue TEXT`, `.read FILE`, `.tables`, `.schema`;
-   update the README's shell section.
-10. **sqllogictest** `.test` files for SQL behavior (`statement ok`, `statement error <message>`,
-    `query <types> [rowsort|valuesort|nosort]` with `----` results) and a small runner in
-    `tests/unit/`. These, with the expression goldens, are the user-reviewed spec: joins,
-    aggregates, subqueries, set operations, DML, constraints, NULL handling, errors.
-11. **Differential testing against SQLite.** FetchContent the official amalgamation zip from
-    sqlite.org (pin it with `URL_HASH SHA256=…`; check the current version on sqlite.org), build
-    it as a C static library only the test binary links (`enable_language(C)`, warnings off,
-    `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION`). A generator of random STRICT schemas,
-    rows (with NULLs) and queries in the shared subset, run on both, results compared as sorted
-    multisets unless the ORDER BY is total; numbers compared numerically (with a tolerance for
-    floats), TRUE/FALSE as 1/0. Steer around the known differences:
-    - division or `%` by zero (SQLite gives NULL);
-    - integer overflow (SQLite switches to REAL);
-    - LIKE (SQLite ignores ASCII case unless `PRAGMA case_sensitive_like = ON`);
-    - decimal literals (REAL in SQLite: compare with a tolerance, or avoid them);
-    - mixing text and numbers;
-    - scalar subqueries with several rows (SQLite takes the first);
-    - `||` on numbers;
-    - `substr` with starts below 1;
-    - `round` (REAL in SQLite);
-    - INTERSECT/EXCEPT ALL, `**` and `^` (SQLite has none of them);
-    - chained comparisons (generate fully parenthesized expressions).
-
-    Add **TLP** (a query equals the union of the same query filtered by `p`, `NOT p` and
-    `p IS NULL`) and run every generated query on every layout. Then the campaign: more than a
-    million queries in a release build (`MAPSQL_TEST_SCALE`), zero differences.
-12. **Docs and status**: a functions chapter (`docs/reference/functions.md`), the types and
-    statements chapters' Status notes, pending-review tables for every new decision, ROADMAP
-    status lines, and this file for Part 5.
-
----
+1. **Constraints.** A third system table, `mapsql_constraints`, through the same catalog code (root
+   slot 2; create it when an older file doesn't have it): PRIMARY KEY (implies NOT NULL), UNIQUE
+   (NULLs don't collide), CHECK (stored SQL, bound like DEFAULT, evaluated per row; NULL passes),
+   FOREIGN KEY with RESTRICT/NO ACTION/CASCADE/SET NULL/SET DEFAULT. Until indexes (Part 8), check
+   uniqueness by building a hash set of `AppendKey` encodings per statement. The natural place is
+   `ChangeOperator::Init`, which already sees every new row before writing: check the final state
+   (existing rows minus deleted plus new). Error code kConstraintViolation. SQL tests for each.
+2. **Schema changes and views.** ALTER TABLE ADD/DROP/RENAME COLUMN, RENAME TO, ALTER COLUMN …
+   (adding or dropping a column rewrites the table with an adjusted layout; `Database` needs the
+   operations). `CREATE VIEW` stores the query text (a system table, or a `kind` column), bound on
+   use as a derived table (the binder's `Rename` wraps it); DROP VIEW. Update the "arrive in Part 4"
+   messages in `session.cpp` and their tests.
+3. **Shell**: `.mode table|csv|json`, `.nullvalue TEXT`, `.read FILE`, `.tables`, `.schema`;
+   update the README's shell section (it still says statements don't run).
+4. **Differential testing, round two**: extend the generator to DML (INSERT … SELECT, UPDATE,
+   DELETE, compared by the resulting tables), more functions and expressions; run another million.
+5. **Docs and status**: a functions chapter (`docs/reference/functions.md`, with the decisions
+   listed in section 2), the types and statements chapters' Status notes, ROADMAP status lines,
+   and this file for Part 5. Then the review stop (section 9).
 
 ## 8. The user's engineering wish list, tracked
 
@@ -614,8 +495,9 @@ Commit each step with its tests; run `verify.sh` before each commit.
 
 ## 9. Reviews for the user
 
-- At the end of Part 4, list every "Decisions pending review" entry (section 2, plus whatever
-  Part 4 adds) and ask the user to review them, along with the new golden and sqllogictest files.
+- At the end of Part 4, list every "Decisions pending review" entry (the tables at the end of the
+  types and statements chapters, and the functions chapter once written) and ask the user to
+  review them, along with `tests/expressions/`, `tests/sql/` and the differential test.
 - Ask before pushing `v2/part_4` (it needs CI on macOS and MSVC before Part 4 can be called done).
 - No questions are open otherwise.
 
