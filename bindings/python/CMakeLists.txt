@@ -7,6 +7,13 @@ if(NOT Python3_Development.Module_FOUND)
     return()
 endif()
 
+if(MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    # A debug build makes Python's headers link python3XX_d.lib, which only a debug Python has;
+    # Part 11 packages the Windows wheels from release builds.
+    message(STATUS "Python binding: skipped in MSVC Debug builds")
+    return()
+endif()
+
 set(MAPSQL_PYTHON_STAGE ${CMAKE_CURRENT_BINARY_DIR}/stage)
 
 Python3_add_library(mapsql_python MODULE WITH_SOABI src/_mapsql.c)

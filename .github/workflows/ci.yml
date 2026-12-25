@@ -51,6 +51,24 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The language bindings' toolchains (Part 7); each binding skips itself when its tools
+      # are missing, and the sanitizer builds leave the bindings' tests out. Rust is already on
+      # the runners.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        if: matrix.preset == 'dev'
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-go@v5
+        if: matrix.preset == 'dev'
+        with:
+          go-version: 'stable'
+          cache: false
+
       - name: Install Ninja (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build
