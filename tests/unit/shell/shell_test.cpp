@@ -220,3 +220,115 @@ TEST(ShellTest, AFileThatIsntADatabaseIsRefused)
 
 } // namespace
 } // namespace mapsql
+
+namespace mapsql
+{
+namespace
+{
+
+constexpr const char *kPeople = "CREATE TABLE people (id INT, name TEXT);\n"
+                                "INSERT INTO people VALUES (1, 'ada, \"the first\"'), (2, NULL);\n";
+
+TEST(ShellTest, CsvModeQuotesFieldsThatNeedIt)
+{
+    const Session session =
+        RunSession(std::string(kPeople) + ".mode csv\nSELECT * FROM people ORDER BY id;\n");
+    EXPECT_EQ(session.exit_code, 0) << session.err;
+    EXPECT_EQ(session.out, "CREATE TABLE\nINSERT 2\n"
+                           "id,name\n"
+                           "1,\"ada, \"\"the first\"\"\"\n"
+                           "2,NULL\n");
+}
+
+TEST(ShellTest, JsonModeWritesAnArrayOfObjects)
+{
+    const Session session =
+        RunSession(std::string(kPeople) + ".mode json\nSELECT id, name, id > 1 AS later, 1.50 AS "
+                                          "price FROM people ORDER BY id;\n");
+    EXPECT_EQ(session.exit_code, 0) << session.err;
+    EXPECT_EQ(
+        session.out,
+        "CREATE TABLE\nINSERT 2\n"
+        "[{\"id\": 1, \"name\": \"ada, \\\"the first\\\"\", \"later\": false, \"price\": 1.50},\n"
+        " {\"id\": 2, \"name\": null, \"later\": true, \"price\": 1.50}]\n");
+}
+
+TEST(ShellTest, NullvalueChangesHowNullIsShown)
+{
+    const Session session =
+        RunSession(std::string(kPeople) + ".nullvalue -\nSELECT name FROM people ORDER BY id;\n");
+    EXPECT_EQ(session.out, "CREATE TABLE\nINSERT 2\n"
+                           " name\n"
+                           "------------------\n"
+                           " ada, \"the first\"\n"
+                           " -\n"
+                           "(2 rows)\n");
+}
+
+TEST(ShellTest, ModeNeedsAKnownName)
+{
+    const Session session = RunSession(".mode xml\n");
+    EXPECT_EQ(session.exit_code, 1);
+    EXPECT_EQ(session.err, "usage: .mode table|csv|json\n");
+}
+
+TEST(ShellTest, TablesListsTablesAndViews)
+{
+    const Session session = RunSession("CREATE TABLE b (x INT); CREATE TABLE a (y INT);\n"
+                                       "CREATE VIEW c AS SELECT 1;\n.tables\n");
+    EXPECT_EQ(session.out, "CREATE TABLE\nCREATE TABLE\nCREATE VIEW\na\nb\nc\n");
+}
+
+TEST(ShellTest, SchemaShowsStatementsThatRebuildTheTables)
+{
+    const std::string definitions =
+        "CREATE TABLE parent (id BIGINT PRIMARY KEY, code VARCHAR(4) UNIQUE) USING PAX;\n"
+        "CREATE TABLE child (id INTEGER NOT NULL DEFAULT 7, parent BIGINT REFERENCES parent "
+        "ON DELETE CASCADE, CHECK (id > 0)) WITH LAYOUT '{\"layout\": \"hybrid\", \"groups\": "
+        "[{\"columns\": [\"id\"]}, {\"columns\": [\"parent\"], \"format\": \"column\"}]}';\n"
+        "CREATE VIEW kids (n) AS SELECT count(*) FROM child;\n";
+    const Session first = RunSession(definitions + ".schema\n");
+    EXPECT_EQ(first.exit_code, 0) << first.err;
+    const std::string schema = first.out.substr(first.out.find("CREATE TABLE child"));
+    EXPECT_EQ(schema,
+              "CREATE TABLE child (id INTEGER NOT NULL DEFAULT 7, parent BIGINT, CONSTRAINT "
+              "child_check CHECK (id > 0), CONSTRAINT child_parent_fkey FOREIGN KEY (parent) "
+              "REFERENCES parent ON DELETE CASCADE) WITH LAYOUT '{\"layout\":\"hybrid\","
+              "\"row_group_size\":2048,\"groups\":[{\"columns\":[\"id\"],\"format\":\"row\"},"
+              "{\"columns\":[\"parent\"],\"format\":\"column\"}]}';\n"
+              "CREATE TABLE parent (id BIGINT NOT NULL, code VARCHAR(4), CONSTRAINT parent_pkey "
+              "PRIMARY KEY (id), CONSTRAINT parent_code_key UNIQUE (code)) USING PAX;\n"
+              "CREATE VIEW kids (n) AS SELECT count(*) FROM child;\n");
+    // Run in a fresh shell (parent first, since child refers to it), the statements give the
+    // same schema back.
+    const std::string parent = schema.substr(schema.find("CREATE TABLE parent"));
+    const std::string rebuilt = parent.substr(0, parent.find('\n') + 1) +
+                                schema.substr(0, schema.find('\n') + 1) +
+                                "CREATE VIEW kids (n) AS SELECT count(*) FROM child;\n";
+    const Session second = RunSession(rebuilt + ".schema\n");
+    EXPECT_EQ(second.exit_code, 0) << second.err;
+    EXPECT_EQ(second.out.substr(second.out.find("CREATE TABLE child")), schema);
+}
+
+TEST(ShellTest, ReadRunsAFile)
+{
+    const std::string path = (std::filesystem::temp_directory_path() /
+                              ("mapsql_read_" + std::to_string(std::random_device{}()) + ".sql"))
+                                 .string();
+    {
+        std::ofstream file(path);
+        file << "CREATE TABLE t (a INT);\nINSERT INTO t VALUES (1), (2);\n.mode csv\n"
+                "SELECT nope FROM t;\n";
+    }
+    const Session session = RunSession(".read " + path + "\nSELECT sum(a) AS total FROM t;\n");
+    std::filesystem::remove(path);
+    EXPECT_EQ(session.exit_code, 1); // the file's last statement failed
+    EXPECT_EQ(session.out, "CREATE TABLE\nINSERT 2\ntotal\n3\n");
+    // Errors name the file they came from.
+    EXPECT_NE(session.err.find("--> " + path + ":4:8"), std::string::npos) << session.err;
+    EXPECT_EQ(RunSession(".read /nonexistent/file.sql\n").err,
+              "error: can't read /nonexistent/file.sql\n");
+}
+
+} // namespace
+} // namespace mapsql

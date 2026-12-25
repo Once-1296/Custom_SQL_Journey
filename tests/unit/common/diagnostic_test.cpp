@@ -84,3 +84,22 @@ TEST(RenderDiagnosticTest, TheGutterWidensWithTheLineNumber)
 
 } // namespace
 } // namespace mapsql
+
+namespace mapsql
+{
+namespace
+{
+
+TEST(RenderDiagnosticTest, APieceOfAFileShowsTheFilesLineNumbers)
+{
+    EXPECT_EQ(RenderDiagnostic({{7, 4}, "there is no column nope"}, "SELECT nope FROM t;",
+                               "script.sql", 120),
+              "error: there is no column nope\n"
+              "   --> script.sql:120:8\n"
+              "    |\n"
+              "120 | SELECT nope FROM t;\n"
+              "    |        ^^^^\n");
+}
+
+} // namespace
+} // namespace mapsql

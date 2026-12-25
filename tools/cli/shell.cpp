@@ -2,6 +2,8 @@
 
 #include "catalog/database.h"
 #include "common/diagnostic.h"
+#include "common/json.h"
+#include "common/sql_text.h"
 #include "common/utf8.h"
 #include "common/version.h"
 #include "engine/session.h"
@@ -10,6 +12,8 @@
 #include "parser/parser.h"
 
 #include <algorithm>
+#include <cctype>
+#include <fstream>
 #include <istream>
 #include <memory>
 #include <ostream>
@@ -28,10 +32,143 @@ constexpr std::string_view kContinuation = "   ...> ";
 constexpr std::string_view kHelp =
     "Statements end with ';' and may span several lines.\n"
     "Commands:\n"
-    "  .help          show this help\n"
-    "  .ast [on|off]  show each statement's syntax tree before running it\n"
-    "  .version       show the MapSQL version\n"
-    "  .quit, .exit   leave the shell\n";
+    "  .help                    show this help\n"
+    "  .tables                  list the tables and views\n"
+    "  .schema [NAME]           show the statements that define the tables and views\n"
+    "  .mode table|csv|json     how rows are shown (table by default)\n"
+    "  .nullvalue TEXT          how NULL is shown (NULL by default)\n"
+    "  .read FILE               run the statements and commands in a file\n"
+    "  .ast [on|off]            show each statement's syntax tree before running it\n"
+    "  .version                 show the MapSQL version\n"
+    "  .quit, .exit             leave the shell\n";
+
+enum class OutputMode
+{
+    kTable,
+    kCsv,
+    kJson,
+};
+
+// A CSV field: quoted when it holds a comma, a quote or a line break (RFC 4180).
+std::string CsvField(const std::string &text)
+{
+    if (text.find_first_of(",\"\r\n") == std::string::npos)
+    {
+        return text;
+    }
+    std::string quoted = "\"";
+    for (const char c : text)
+    {
+        quoted += c == '"' ? std::string("\"\"") : std::string(1, c);
+    }
+    return quoted + "\"";
+}
+
+std::string JsonString(const std::string &text)
+{
+    return WriteJson(JsonValue::String(text));
+}
+
+// A value in JSON: numbers as numbers, booleans as true and false, NULL as null, the rest as
+// strings.
+std::string JsonCell(const Value &value)
+{
+    if (value.IsNull())
+    {
+        return "null";
+    }
+    switch (value.Type().Id())
+    {
+    case TypeId::kBoolean:
+        return value.GetBoolean() ? "true" : "false";
+    case TypeId::kSmallInt:
+    case TypeId::kInteger:
+    case TypeId::kBigInt:
+    case TypeId::kDecimal:
+    case TypeId::kReal:
+    case TypeId::kDouble:
+        return value.ToString();
+    default:
+        return JsonString(value.ToString());
+    }
+}
+
+// The CREATE TABLE statement that defines a table as it is now.
+std::string TableSql(const Table &table)
+{
+    std::vector<std::string> parts;
+    for (const ColumnSchema &column : table.Columns())
+    {
+        std::string part = column.name + " " + column.type.ToString();
+        if (column.not_null)
+        {
+            part += " NOT NULL";
+        }
+        if (column.default_sql)
+        {
+            part += " DEFAULT " + *column.default_sql;
+        }
+        parts.push_back(std::move(part));
+    }
+    const auto names =
+        [&](const std::vector<std::uint32_t> &positions, const std::vector<ColumnSchema> &columns)
+    {
+        std::string list;
+        for (std::size_t i = 0; i < positions.size(); ++i)
+        {
+            list += (i > 0 ? ", " : "") + columns[positions[i]].name;
+        }
+        return "(" + list + ")";
+    };
+    for (const ConstraintSchema &constraint : table.Constraints())
+    {
+        std::string part = "CONSTRAINT " + constraint.name + " ";
+        switch (constraint.kind)
+        {
+        case ConstraintKind::kPrimaryKey:
+            part += "PRIMARY KEY " + names(constraint.columns, table.Columns());
+            break;
+        case ConstraintKind::kUnique:
+            part += "UNIQUE " + names(constraint.columns, table.Columns());
+            break;
+        case ConstraintKind::kCheck:
+            part += "CHECK (" + constraint.check_sql + ")";
+            break;
+        case ConstraintKind::kForeignKey:
+            part += "FOREIGN KEY " + names(constraint.columns, table.Columns()) + " REFERENCES " +
+                    constraint.references;
+            if (constraint.on_delete != ReferentialAction::kNoAction)
+            {
+                part += " ON DELETE " + std::string(ActionName(constraint.on_delete));
+            }
+            if (constraint.on_update != ReferentialAction::kNoAction)
+            {
+                part += " ON UPDATE " + std::string(ActionName(constraint.on_update));
+            }
+            break;
+        }
+        parts.push_back(std::move(part));
+    }
+    std::string sql = "CREATE TABLE " + table.Name() + " (";
+    for (std::size_t i = 0; i < parts.size(); ++i)
+    {
+        sql += (i > 0 ? ", " : "") + parts[i];
+    }
+    sql += ")";
+    // A built-in layout by its name; anything else as its JSON.
+    const Layout &layout = table.GetLayout();
+    const Result<Layout> built_in =
+        BuiltInLayout(LayoutKindName(layout.kind), table.Columns().size());
+    if (built_in.IsOk() && *built_in == layout)
+    {
+        std::string kind(LayoutKindName(layout.kind));
+        std::transform(kind.begin(), kind.end(), kind.begin(), [](char c)
+                       { return static_cast<char>(std::toupper(static_cast<unsigned char>(c))); });
+        return sql + " USING " + kind + ";";
+    }
+    return sql + " WITH LAYOUT " +
+           QuoteSqlString(LayoutToJsonText(layout, table.ColumnNames(), false)) + ";";
+}
 
 bool IsBlank(std::string_view text)
 {
@@ -94,15 +231,36 @@ public:
                         "run `mapsql FILE` to keep one.\n";
             }
         }
+        ProcessInput(in_, options_.interactive);
+        if (options_.interactive)
+        {
+            out_ << '\n';
+        }
+        return failed_ ? 1 : 0;
+    }
+
+private:
+    // Reads statements and commands until the input ends or a command says to quit. Returns
+    // false after a quit.
+    bool ProcessInput(std::istream &in, bool interactive)
+    {
         std::string buffer;
         std::string line;
-        while (Prompt(buffer.empty()) && std::getline(in_, line))
+        std::size_t line_number = 0;
+        std::size_t first_line = 1; // where the statement in `buffer` starts
+        const auto handle = [&] { Handle(buffer, static_cast<std::uint32_t>(first_line)); };
+        while (Prompt(interactive, buffer.empty()) && std::getline(in, line))
         {
+            ++line_number;
+            if (buffer.empty())
+            {
+                first_line = line_number;
+            }
             if (buffer.empty() && line.starts_with('.'))
             {
                 if (!RunCommand(line))
                 {
-                    break;
+                    return false;
                 }
                 continue;
             }
@@ -114,7 +272,7 @@ public:
             }
             else if (IsComplete(buffer))
             {
-                Handle(buffer);
+                handle();
                 buffer.clear();
             }
         }
@@ -122,20 +280,15 @@ public:
         // statement may leave out its `;`.
         if (!IsBlank(buffer))
         {
-            Handle(buffer);
+            handle();
         }
-        if (options_.interactive)
-        {
-            out_ << '\n';
-        }
-        return failed_ ? 1 : 0;
+        return true;
     }
 
-private:
     // Prints the prompt (interactive only). Always returns true, to chain into the read loop.
-    bool Prompt(bool first_line)
+    bool Prompt(bool interactive, bool first_line)
     {
-        if (options_.interactive)
+        if (interactive)
         {
             out_ << (first_line ? kPrompt : kContinuation) << std::flush;
         }
@@ -181,6 +334,103 @@ private:
                 failed_ = true;
             }
         }
+        else if (command == ".mode")
+        {
+            if (argument == "table")
+            {
+                mode_ = OutputMode::kTable;
+            }
+            else if (argument == "csv")
+            {
+                mode_ = OutputMode::kCsv;
+            }
+            else if (argument == "json")
+            {
+                mode_ = OutputMode::kJson;
+            }
+            else
+            {
+                err_ << "usage: .mode table|csv|json\n";
+                failed_ = true;
+            }
+        }
+        else if (command == ".nullvalue")
+        {
+            null_text_ = std::string(argument);
+        }
+        else if (command == ".tables")
+        {
+            std::vector<std::string> names;
+            for (const Table *table : database_->Tables())
+            {
+                names.push_back(table->Name());
+            }
+            for (const ViewSchema *view : database_->Views())
+            {
+                names.push_back(view->name);
+            }
+            std::sort(names.begin(), names.end());
+            for (const std::string &name : names)
+            {
+                out_ << name << '\n';
+            }
+        }
+        else if (command == ".schema")
+        {
+            bool found = false;
+            for (const Table *table : database_->Tables())
+            {
+                if (argument.empty() || argument == table->Name())
+                {
+                    out_ << TableSql(*table) << '\n';
+                    found = true;
+                }
+            }
+            for (const ViewSchema *view : database_->Views())
+            {
+                if (argument.empty() || argument == view->name)
+                {
+                    std::string columns;
+                    for (std::size_t i = 0; i < view->columns.size(); ++i)
+                    {
+                        columns += (i > 0 ? ", " : "") + view->columns[i];
+                    }
+                    out_ << "CREATE VIEW " << view->name
+                         << (columns.empty() ? "" : " (" + columns + ")") << " AS " << view->sql
+                         << ";\n";
+                    found = true;
+                }
+            }
+            if (!found && !argument.empty())
+            {
+                err_ << "error: there is no table or view " << argument << '\n';
+                failed_ = true;
+            }
+        }
+        else if (command == ".read")
+        {
+            std::ifstream file{std::string(argument), std::ios::binary};
+            if (argument.empty() || !file)
+            {
+                err_ << (argument.empty() ? std::string("usage: .read FILE\n")
+                                          : "error: can't read " + std::string(argument) + "\n");
+                failed_ = true;
+            }
+            else if (read_depth_ >= 16)
+            {
+                err_ << "error: .read is nested too deeply\n";
+                failed_ = true;
+            }
+            else
+            {
+                const std::string name = std::exchange(options_.input_name, std::string(argument));
+                ++read_depth_;
+                const bool keep_going = ProcessInput(file, false);
+                --read_depth_;
+                options_.input_name = name;
+                return keep_going;
+            }
+        }
         else
         {
             err_ << "unknown command " << command << "; type .help for the list\n";
@@ -189,7 +439,9 @@ private:
         return true;
     }
 
-    void Handle(std::string_view text)
+    // Runs the statements in `text`, which starts at line `first_line` of the input (for the
+    // line numbers in diagnostics).
+    void Handle(std::string_view text, std::uint32_t first_line = 1)
     {
         const Result<SyntaxTree> tree = ParseScript(text);
         if (!tree.IsOk())
@@ -202,7 +454,8 @@ private:
         {
             for (const Diagnostic &diagnostic : tree->Diagnostics())
             {
-                err_ << RenderDiagnostic(diagnostic, tree->Source(), options_.input_name);
+                err_ << RenderDiagnostic(diagnostic, tree->Source(), options_.input_name,
+                                         first_line);
             }
             failed_ = true;
             return;
@@ -220,7 +473,7 @@ private:
                 if (status.Span())
                 {
                     err_ << RenderDiagnostic({*status.Span(), status.Message()}, tree->Source(),
-                                             options_.input_name);
+                                             options_.input_name, first_line);
                 }
                 else
                 {
@@ -239,6 +492,11 @@ private:
     //     --------+--------+------
     //      orders | column | 3
     //     (1 row)
+    std::string Cell(const Value &value) const
+    {
+        return value.IsNull() ? null_text_ : value.ToString();
+    }
+
     void Print(const StatementResult &result)
     {
         if (!result.text.empty())
@@ -249,6 +507,64 @@ private:
         {
             return;
         }
+        switch (mode_)
+        {
+        case OutputMode::kCsv:
+            PrintCsv(result);
+            return;
+        case OutputMode::kJson:
+            PrintJson(result);
+            return;
+        case OutputMode::kTable:
+            PrintTable(result);
+            return;
+        }
+    }
+
+    void PrintCsv(const StatementResult &result)
+    {
+        for (std::size_t i = 0; i < result.columns.size(); ++i)
+        {
+            out_ << (i > 0 ? "," : "") << CsvField(result.columns[i]);
+        }
+        out_ << '\n';
+        for (const std::vector<Value> &row : result.rows)
+        {
+            for (std::size_t i = 0; i < row.size(); ++i)
+            {
+                out_ << (i > 0 ? "," : "") << CsvField(Cell(row[i]));
+            }
+            out_ << '\n';
+        }
+    }
+
+    // One object per row, in an array: [{"a": 1, "b": "x"}, ...]. NULL is null, whatever
+    // .nullvalue says.
+    void PrintJson(const StatementResult &result)
+    {
+        out_ << '[';
+        for (std::size_t r = 0; r < result.rows.size(); ++r)
+        {
+            out_ << (r > 0 ? ",\n " : "") << '{';
+            const std::vector<Value> &row = result.rows[r];
+            for (std::size_t i = 0; i < row.size(); ++i)
+            {
+                out_ << (i > 0 ? ", " : "") << JsonString(result.columns[i]) << ": "
+                     << JsonCell(row[i]);
+            }
+            out_ << '}';
+        }
+        out_ << "]\n";
+    }
+
+    // A result with rows becomes a table:
+    //
+    //      name   | layout | rows
+    //     --------+--------+------
+    //      orders | column | 3
+    //     (1 row)
+    void PrintTable(const StatementResult &result)
+    {
         const auto width = [](std::string_view text)
         {
             std::size_t characters = 0;
@@ -269,7 +585,7 @@ private:
             std::vector<std::string> texts;
             for (std::size_t i = 0; i < row.size(); ++i)
             {
-                texts.push_back(row[i].ToString());
+                texts.push_back(Cell(row[i]));
                 widths[i] = std::max(widths[i], width(texts.back()));
             }
             table.push_back(std::move(texts));
@@ -311,6 +627,9 @@ private:
     ShellOptions options_;
     std::unique_ptr<Database> database_;
     std::unique_ptr<Session> session_;
+    OutputMode mode_ = OutputMode::kTable;
+    std::string null_text_ = "NULL";
+    int read_depth_ = 0;
     bool failed_ = false;
 };
 

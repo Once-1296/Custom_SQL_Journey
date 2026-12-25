@@ -2,6 +2,7 @@
 
 #include "common/source_text.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -28,8 +29,9 @@ struct Diagnostic
 //
 // The marker underlines the span on its first line; an empty span (a problem at the end of the
 // text) gets a single `^`. Tabs in the shown line become four spaces. The result ends in a line
-// break.
+// break. `first_line` is the line of the file that `source` starts at, for a piece of a longer
+// file.
 std::string RenderDiagnostic(const Diagnostic &diagnostic, std::string_view source,
-                             std::string_view file_name);
+                             std::string_view file_name, std::uint32_t first_line = 1);
 
 } // namespace mapsql

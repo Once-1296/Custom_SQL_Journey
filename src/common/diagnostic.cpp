@@ -43,7 +43,7 @@ std::string ExpandTabs(std::string_view text)
 } // namespace
 
 std::string RenderDiagnostic(const Diagnostic &diagnostic, std::string_view source,
-                             std::string_view file_name)
+                             std::string_view file_name, std::uint32_t first_line)
 {
     const LineIndex lines(source);
     const LineColumn where = lines.Locate(diagnostic.span.offset);
@@ -54,7 +54,7 @@ std::string RenderDiagnostic(const Diagnostic &diagnostic, std::string_view sour
     const std::size_t start = diagnostic.span.offset - line_start;
     const std::size_t end = std::min<std::size_t>(diagnostic.span.End() - line_start, line.size());
 
-    const std::string number = std::to_string(where.line);
+    const std::string number = std::to_string(where.line + first_line - 1);
     const std::string gutter(number.size(), ' ');
     const std::size_t indent = DisplayWidth(line.substr(0, std::min(start, line.size())));
     const std::size_t marker =

@@ -33,9 +33,22 @@ targets in `tests/fuzz/`.
 ## The shell
 
 `mapsql` reads statements from the terminal, a pipe (`mapsql < script.sql`) or the command line
-(`mapsql -c 'SELECT 1'`). Statements end with `;` and may span lines. For now the shell parses
-statements and reports syntax errors; running them arrives with the query engine (Part 4).
-`.help` lists the shell's commands, such as `.ast` to show syntax trees.
+(`mapsql -c 'SELECT 1'`), and runs them against a database file (`mapsql shop.db`) or a database
+in memory. Statements end with `;` and may span lines. Results show as a table, with `NULL` for
+NULL; errors point at the part of the statement they are about.
+
+```text
+mapsql> SELECT name, count(*) FROM orders GROUP BY name ORDER BY 2 DESC;
+ name | count(*)
+------+----------
+ ada  | 2
+ bob  | 1
+(2 rows)
+```
+
+Commands start with `.`: `.tables` and `.schema [NAME]` show what the database holds,
+`.mode table|csv|json` and `.nullvalue TEXT` change how rows are shown, `.read FILE` runs a
+script, and `.ast` shows each statement's syntax tree. `.help` lists them all.
 
 ## Repository layout
 
