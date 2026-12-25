@@ -154,11 +154,16 @@ static void TestParameters(mapsql_db *db)
     CHECK(mapsql_bind_parameter_count(stmt) == 3);
     CHECK(mapsql_bind_parameter_index(stmt, ":name") == 2);
     CHECK(mapsql_bind_parameter_index(stmt, ":nope") == 0);
+    CHECK_TEXT(mapsql_bind_parameter_name(stmt, 2), ":name");
+    CHECK(mapsql_bind_parameter_name(stmt, 1) == NULL);
+    CHECK(mapsql_bind_parameter_name(stmt, 4) == NULL);
     CHECK_CODE(mapsql_bind_int64(stmt, 1, 3), MAPSQL_OK);
     CHECK_CODE(mapsql_bind_text(stmt, 2, "bob", -1), MAPSQL_OK);
     CHECK_CODE(mapsql_bind_double(stmt, 3, 4.25), MAPSQL_OK);
+    CHECK(mapsql_stmt_changes(stmt) == -1); /* it hasn't run */
     CHECK_CODE(mapsql_step(stmt), MAPSQL_DONE);
     CHECK(mapsql_changes(db) == 1);
+    CHECK(mapsql_stmt_changes(stmt) == 1);
     /* Rebinding runs the statement again with the new values; unbound parameters are NULL. */
     CHECK_CODE(mapsql_bind_int64(stmt, 1, 4), MAPSQL_OK);
     CHECK_CODE(mapsql_clear_bindings(stmt), MAPSQL_OK);
@@ -196,6 +201,24 @@ static void TestParameters(mapsql_db *db)
     CHECK_CODE(mapsql_bind_text(stmt, 1, "x", -1), MAPSQL_OK);
     CHECK_CODE(mapsql_step(stmt), MAPSQL_TYPE_ERROR);
     mapsql_finalize(stmt);
+}
+
+static void TestStatementChanges(mapsql_db *db)
+{
+    mapsql_stmt *stmt = NULL;
+    Begin("statement changes");
+    /* A statement that changes nothing is -1, though the connection remembers the last count. */
+    CHECK_CODE(mapsql_exec(db, "UPDATE people SET score = 2"), MAPSQL_OK);
+    CHECK_CODE(mapsql_prepare(db, "CREATE TABLE nothing (a BIGINT)", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_DONE);
+    CHECK(mapsql_stmt_changes(stmt) == -1);
+    CHECK(mapsql_changes(db) == 3);
+    mapsql_finalize(stmt);
+    CHECK_CODE(mapsql_prepare(db, "DELETE FROM nothing", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_DONE);
+    CHECK(mapsql_stmt_changes(stmt) == 0);
+    mapsql_finalize(stmt);
+    CHECK(mapsql_stmt_changes(NULL) == -1);
 }
 
 static void TestTypedBindings(mapsql_db *db)
@@ -359,6 +382,7 @@ int main(int argc, char **argv)
     TestParameters(db);
     TestTypedBindings(db);
     TestPrepareMistakes(db);
+    TestStatementChanges(db);
     TestScriptsKeepTheirVariables(db);
     TestOpenMistakes();
     mapsql_close(db);

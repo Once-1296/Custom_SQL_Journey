@@ -115,6 +115,9 @@ extern "C"
     MAPSQL_API int mapsql_bind_parameter_count(mapsql_stmt *stmt);
     /* The number of the parameter named ":name" (with the colon), or 0. */
     MAPSQL_API int mapsql_bind_parameter_index(mapsql_stmt *stmt, const char *name);
+    /* The name of parameter `index` (":name"), or NULL for a positional one or a number out of
+     * range. */
+    MAPSQL_API const char *mapsql_bind_parameter_name(mapsql_stmt *stmt, int index);
     MAPSQL_API int mapsql_bind_null(mapsql_stmt *stmt, int index);
     MAPSQL_API int mapsql_bind_bool(mapsql_stmt *stmt, int index, int value);
     MAPSQL_API int mapsql_bind_int64(mapsql_stmt *stmt, int index, int64_t value);
@@ -133,6 +136,9 @@ extern "C"
      * one, then MAPSQL_DONE. A script statement that produces several results gives the rows of the
      * last one that has columns. */
     MAPSQL_API int mapsql_step(mapsql_stmt *stmt);
+    /* The rows this statement changed when it ran (the last change, for one that runs several),
+     * or -1 when it changed none because it isn't an INSERT, UPDATE or DELETE, or hasn't run. */
+    MAPSQL_API int64_t mapsql_stmt_changes(mapsql_stmt *stmt);
     /* Makes the statement ready to run again, keeping its bindings. */
     MAPSQL_API int mapsql_reset(mapsql_stmt *stmt);
 

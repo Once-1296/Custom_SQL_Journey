@@ -38,6 +38,7 @@ struct mapsql_stmt
     std::vector<std::string> decltypes; // the columns' types as SQL writes them
     std::vector<std::string> texts;     // mapsql_column_text's strings for the current row
     std::vector<bool> texts_made;
+    std::int64_t changes = -1; // mapsql_stmt_changes
 };
 
 namespace
@@ -340,6 +341,16 @@ extern "C"
         return 0;
     }
 
+    const char *mapsql_bind_parameter_name(mapsql_stmt *stmt, int index)
+    {
+        if (stmt == nullptr || index < 1 || static_cast<std::size_t>(index) > stmt->names.size() ||
+            stmt->names[static_cast<std::size_t>(index) - 1].empty())
+        {
+            return nullptr;
+        }
+        return stmt->names[static_cast<std::size_t>(index) - 1].c_str();
+    }
+
     int mapsql_bind_null(mapsql_stmt *stmt, int index)
     {
         return Bind(stmt, index, Value());
@@ -437,12 +448,14 @@ extern "C"
                                }
                                // The last result with columns, else the last one.
                                stmt->result = mapsql::StatementResult();
+                               stmt->changes = -1;
                                for (mapsql::StatementResult &result : *results)
                                {
                                    if (result.changed)
                                    {
                                        stmt->db->changes =
                                            static_cast<std::int64_t>(*result.changed);
+                                       stmt->changes = stmt->db->changes;
                                    }
                                    if (!result.columns.empty() || stmt->result.columns.empty())
                                    {
@@ -468,6 +481,11 @@ extern "C"
                            stmt->texts_made.assign(stmt->result.columns.size(), false);
                            return MAPSQL_ROW;
                        });
+    }
+
+    int64_t mapsql_stmt_changes(mapsql_stmt *stmt)
+    {
+        return stmt != nullptr && stmt->started ? stmt->changes : -1;
     }
 
     int mapsql_reset(mapsql_stmt *stmt)

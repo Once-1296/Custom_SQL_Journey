@@ -44,6 +44,14 @@ endif()
 if(MAPSQL_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+# The language bindings (Part 7). Their tests and the examples need the test build.
+option(MAPSQL_BUILD_BINDINGS "Build the language bindings whose tools are installed" ${PROJECT_IS_TOP_LEVEL})
+if(MAPSQL_BUILD_BINDINGS)
+    add_subdirectory(bindings/python)
+endif()
+if(MAPSQL_BUILD_TESTS)
     add_subdirectory(examples)
 endif()
 

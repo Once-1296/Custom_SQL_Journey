@@ -44,7 +44,8 @@
         "MAPSQL_SANITIZERS": "address;undefined",
         "MAPSQL_BUILD_FUZZERS": "ON",
         "MAPSQL_BUILD_TESTS": "OFF",
-        "MAPSQL_BUILD_CLI": "OFF"
+        "MAPSQL_BUILD_CLI": "OFF",
+        "MAPSQL_BUILD_BINDINGS": "OFF"
       }
     }
   ],
