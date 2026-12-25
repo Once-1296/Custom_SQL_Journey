@@ -16,6 +16,7 @@ it.
   literals, operators and punctuation.
 - [Expressions](reference/expressions.md): expression forms and operator precedence.
 - [Types and values](reference/types.md): the types, NULL, conversions and what operators do.
+- [Functions](reference/functions.md): the built-in scalar functions and aggregates.
 - [Statements](reference/statements.md): the grammar of every statement, scripting included.
 - [Layout maps](reference/layouts.md): choosing how a table is stored, and the JSON format.
 

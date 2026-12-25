@@ -1,8 +1,10 @@
 # Statements
 
-> **Status: v0, accepted on 2026-12-24.** The parser accepts exactly this grammar
-> (`tests/parser/` pins it down). Most statements only *run* from Part 4 on; the roadmap says when
-> each part arrives.
+> **Status: v0, accepted on 2026-12-24**, with later decisions pending review at the end. The
+> parser accepts exactly this grammar (`tests/parser/` pins it down). Since Part 4, queries,
+> INSERT/UPDATE/DELETE/TRUNCATE, CREATE/DROP/ALTER TABLE with constraints, views and EXPLAIN run
+> (`tests/sql/` specifies what they do); scripting arrives in Part 5, indexes in Part 8,
+> transactions in Part 9 and users and privileges in Part 10.
 
 A MapSQL script is a sequence of statements separated by `;`. At the top level the final `;` may
 be left out; inside a block (the body of `IF`, `WHILE`, `FOR`, `TRY` or a function) every statement

@@ -2,7 +2,8 @@
 
 > **Status: v0, accepted on 2026-12-24**, with later decisions pending review at the end. Part 2
 > stores values exactly as described here, and Part 4's binder and executor implement the rules for
-> operators, conversions and NULL.
+> operators, conversions and NULL; `tests/expressions/` pins them down, one expression per line.
+> The functions are in their own chapter, [Functions](functions.md).
 
 Every value in MapSQL has a type, and MapSQL checks types strictly: it won't silently turn text into
 a number or a number into text. When a conversion is needed, you write it with `CAST`.

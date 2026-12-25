@@ -210,4 +210,17 @@ The order after Part 4 can change.
     and reads back identical rows (and frees every page on drop), and `SHOW LAYOUT` output fed to
     `SET LAYOUT` gives the same layout. The JSON fuzzer ran 17.8 million inputs clean after fixing
     the one bug it found.
-- **Next: Part 4** (query engine). See [HANDOFF.md](HANDOFF.md).
+- **Part 4: in review** (branch `v2/part_4`, not pushed yet).
+  - The expression evaluator (vectorized, with exact DECIMAL arithmetic) and binder; the query
+    binder (joins, subqueries with correlation, GROUP BY/HAVING, set operations, CTEs, views,
+    DML with RETURNING); a rule-based optimizer (constant folding, predicate and projection
+    pushdown); a vectorized executor with a hash join.
+  - Constraints (PRIMARY KEY, UNIQUE, CHECK, FOREIGN KEY with CASCADE, SET NULL and SET DEFAULT),
+    checked on the state each statement leaves; ALTER TABLE's column and constraint actions;
+    views; EXPLAIN; the full shell (`.mode`, `.nullvalue`, `.read`, `.tables`, `.schema`).
+  - The spec for review: `tests/expressions/` (13 files), `tests/sql/` (12 sqllogictest files,
+    each run under every layout), and the pending-review tables of the types, statements and
+    functions chapters.
+  - Done-when criterion met: 1,000,000 random queries compared with SQLite 3.55.0 (built for the
+    tests only) show no differences, and every one also passes a TLP check.
+- **Next:** the Part 4 review, then Part 5 (scripting runtime). See [HANDOFF.md](HANDOFF.md).

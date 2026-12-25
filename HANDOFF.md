@@ -1,11 +1,12 @@
-# Handoff: MapSQL v2, Part 4 in progress
+# Handoff: MapSQL v2, Part 4 built and in review
 
-This guide is for an agent resuming **Part 4 (the query engine)** with no memory of earlier work. It
-ends with notes for Parts 5–11. Read it in full before touching code: it covers who you work with
+This guide is for an agent resuming work with no memory of earlier sessions: **Part 4 (the query
+engine) is built and waits for the user's review**, and Part 5 comes next. It ends with notes for
+Parts 5–11. Read it in full before touching code: it covers who you work with
 and how, what exists, how it fits together, how to build and test it, the engine's design so far,
 exactly where Part 4 stopped, and what comes next.
 
-Written 2026-12-24 and updated 2026-12-25, during the second Part 4 session (branch `v2/part_4`).
+Written 2026-12-24 and updated 2026-12-25, at the end of the second Part 4 session (branch `v2/part_4`).
 
 ---
 
@@ -14,13 +15,13 @@ Written 2026-12-24 and updated 2026-12-25, during the second Part 4 session (bra
 1. `git switch v2/part_4` and read this whole file. **`v2/part_4` exists only on this machine**:
    the user hasn't agreed to push it yet, so ask before pushing it (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (720 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
+   (738 tests; the first configure downloads GoogleTest and SQLite). Run `tools/verify.sh` before
    every commit.
-3. The check-in with the user is done (their answers are in section 2). Their instruction for this
-   phase: **focus on completing Part 4, then update this file for Parts 5 onward**. Don't reopen
-   the decisions in section 2; build.
-4. Queries, data changes, the optimizer and the SQLite differential test work (section 7.1).
-   Continue at **section 7.3**: constraints and schema changes, views, the shell, the docs.
+3. **Part 4 is built** (section 7). What it needs now is the user's review (section 9): the
+   pending-review tables and the test files that act as the spec. Then push it (with permission)
+   so CI checks macOS and MSVC, and fix what they find.
+4. After the review, Part 5 (scripting) starts on a new branch `v2/part_5` from `v2/part_4`;
+   section 10 has notes for it.
 
 ## 1. The project and the people
 
@@ -102,21 +103,13 @@ The user accepted, as written, every decision Parts 1–3 made without a review 
 ### Pending review (made in Part 4)
 
 Every decision Part 4 made without a review stop is in a **"Decisions pending review" table at the
-end of its chapter**: `docs/reference/types.md` (number printing, negative zero, text-to-number
+end of its chapter**: `docs/reference/functions.md` (the functions and aggregates),
+`docs/reference/types.md` (number printing, negative zero, text-to-number
 casts, the NULL type, DECIMAL result types, exact comparisons, CAST(BOOLEAN AS TEXT), shifts,
 `**`, float division by zero, LIKE escapes, what AND/OR/CASE/IN evaluate, nullif's type,
 compensated float sums) and `docs/reference/statements.md` (INTERSECT/EXCEPT ALL, select-item
 names, GROUP BY/ORDER BY by alias and position, LIMIT NULL, USING columns in `*`, INSERT/UPDATE
-value conversions, all-or-nothing changes). Add new ones there; at the end of Part 4 ask the user
-to review them all (section 9).
-
-Not yet written up anywhere (put them in the functions chapter, step 12): `lower`/`upper` change
-ASCII only; `substr` follows the SQL standard for starts below 1 and rejects negative lengths;
-`trim` removes spaces or the characters of its second argument; `round(x, d)` needs a constant `d`;
-`round` on DOUBLE rounds the shortest decimal text; `length` counts characters (bytes for BLOB);
-aggregate result types (count BIGINT; sum of integers BIGINT, of DECIMAL(p, s) DECIMAL(18, s), of
-floats DOUBLE; avg of DECIMAL(p, s) DECIMAL(18, max(s, 6)), otherwise DOUBLE; min/max keep the
-type).
+value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add new ones there.
 
 ## 3. What exists
 
@@ -125,10 +118,10 @@ type).
 | 1. Foundations and parser | `v2/part_1` | Done |
 | 2. Storage v2 | `v2/part_2` | Done |
 | 3. Layout maps and catalog | `v2/part_3` | Done; CI green on all five platforms |
-| 4. Query engine | `v2/part_4` (local, from `v2/part_3`) | **In progress**: queries, DML, optimizer and the SQLite criterion done; constraints, views, ALTER, shell and docs left |
+| 4. Query engine | `v2/part_4` (local, from `v2/part_3`) | **Built, in review**; done-when criterion met; never through CI |
 | 5–11 | | See `ROADMAP.md` and section 10 |
 
-**720 tests** pass on `v2/part_4` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
+**738 tests** pass on `v2/part_4` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC and
 Clang) and Release.
 
 **CI works.** The workflow was never started by pushes until a copy of it existed on the default
@@ -179,7 +172,8 @@ src/
             overflow.h   value_codec.h   record.h
   layout/   layout.h (Layout, ParseLayout, BuiltInLayout, LayoutToJson)
   table/    column_page.h   table_store.h (TableStore, RowId, RowBatch)
-  catalog/  database.h (Database, Table, TableSchema, ColumnSchema)
+  catalog/  database.h (Database, Table, TableSchema, ColumnSchema, ConstraintSchema, ViewSchema,
+            RewriteTable, RenameTable)
   binder/   bound_expr.h (bound expressions, CRTP)   type_rules.h (widening, operator types)
             expression_binder.h (ExpressionBinder, ExpressionScope, MakeBinary, ImplicitCast)
             binder.h (Binder: queries, INSERT, UPDATE, DELETE → plans)
@@ -189,6 +183,7 @@ src/
             expression_executor.h (ExpressionEvaluator, ExecutionContext, EvaluateConstant)
             executor.h (physical operators, RunPlan)
   engine/   session.h (Session, StatementResult): runs every statement Part 4 supports
+            changes.h (ChangeApplier: constraints and foreign key actions for each change)
 tools/cli/  shell.h/.cpp (RunShell, testable), main.cpp (`mapsql [FILE] [-c TEXT]`)
 tools/verify.sh                     format check + 4 build configurations; run before every commit
 tests/
@@ -323,10 +318,22 @@ A statement flows: `Session::Execute` → `Binder` (names, types) → `Optimize`
   nested loop; every join kind), hash aggregate (DISTINCT aggregates, compensated float sums),
   sort, limit, distinct, set operations, and `ChangeOperator` for INSERT/UPDATE/DELETE (reads and
   checks every row before changing any: no Halloween problem, no half-applied statement).
+- **Constraints** (`engine/changes.h`): the executor's change operator hands every collected row
+  to `ChangeApplier` (through a `ChangeHandler` passed to `RunPlan`), which records the change,
+  applies foreign key actions to a fixpoint, checks each changed table's final state (CheckRow,
+  CHECK via `BindRowExpression`, PRIMARY KEY/UNIQUE key sets, references), then writes. Tables
+  without constraints or references take a fast path. Keys compare by meaning (`KeyOf`).
+- **Catalog**: four system tables now: `mapsql_tables`, `mapsql_columns`, `mapsql_constraints`
+  (root slot 2) and `mapsql_views` (slot 3); the last two are created when an older file is
+  opened. `RewriteTable` is the one path for ALTER TABLE's column changes (copies and checks rows,
+  adjusts the layout, moves other tables' foreign keys).
 - **Session**: queries, INSERT/UPDATE/DELETE with RETURNING ("INSERT 3"), TRUNCATE, EXPLAIN (one
-  row per plan node), plus Part 3's statements. `SetDefaultLayout` picks the layout of tables
-  created without one (the SQL tests run every file under row, column and pax).
-- **Shell**: prints typed rows (NULL as `NULL`), renders errors with spans like syntax errors.
+  row per plan node), CREATE/DROP VIEW, every ALTER TABLE action, plus Part 3's statements.
+  `SetDefaultLayout` picks the layout of tables created without one (the SQL tests run every file
+  under row, column and pax).
+- **Shell**: prints typed rows (NULL as `NULL` or `.nullvalue`), `.mode table|csv|json`, `.read`,
+  `.tables`, `.schema` (statements that rebuild the tables); errors with spans render like syntax
+  errors, with the line in the input or file.
 
 ## 5. Conventions
 
@@ -399,80 +406,59 @@ Verification takes about five minutes.
 - **Performance is not tuned**: `ReadRowGroup` decodes into `Value`s (a `std::string` per text
   value) before the scan fills Vectors; `Session` flushes (two fsyncs) after every changing
   statement; a `Vector` of strings copies each value.
-- **The interner is unused**: `common/interner.h` is meant for the binder's names.
-- **Constraints**: only NOT NULL is enforced. PRIMARY KEY, UNIQUE, CHECK and FOREIGN KEY are
-  parsed but rejected ("arrive in Part 4").
-- **ALTER TABLE**: only SET LAYOUT works; adding or dropping a column must also rewrite the layout.
-- **Row IDs change** on update and `ChangeLayout`. Indexes (Part 8) must account for this.
+- **The interner is still unused**: the binder compares names as `std::string`s; at this size it
+  doesn't matter. Use `common/interner.h` when name lookups show up in a profile (or for Part 5's
+  variable scopes).
+- **Constraint checks read whole tables** per statement (see 7.2); ALTER TABLE rewrites the table
+  for every column change.
+- **Row IDs change** on update, `ChangeLayout` and ALTER TABLE. Indexes (Part 8) must account for
+  this.
 - **No space reclamation** (no vacuum); the file never shrinks.
 - **Docs site**: plain Markdown; MkDocs Material and `mike` are planned, not set up.
-- The README's shell section still says statements don't run; fix it with the shell work.
 
 ---
 
-## 7. Part 4: status and plan
+## 7. Part 4: status
 
-ROADMAP Part 4: binder, logical plans, a rule-based optimizer, a vectorized executor; queries
-(joins, GROUP BY/HAVING, aggregates, subqueries, set operations, CASE, LIKE, IN, BETWEEN,
-DISTINCT, LIMIT/OFFSET); writes (INSERT with column lists, multiple rows and INSERT … SELECT,
-UPDATE, DELETE, TRUNCATE); schema (CREATE/DROP/ALTER TABLE with NOT NULL, DEFAULT, CHECK, UNIQUE,
-PRIMARY KEY, FOREIGN KEY); views (`session.cpp` promises them for Part 4); EXPLAIN; the full
-shell. **Done when** more than a million random queries show zero differences against SQLite:
-**met** on 2026-12-25 (1,000,000 queries, seeds 100–103 at `MAPSQL_TEST_SCALE=1250`, release).
+ROADMAP Part 4: binder, logical plans, a rule-based optimizer, a vectorized executor; queries,
+writes, schema with constraints, views, EXPLAIN, the full shell. **Done when** more than a million
+random queries show zero differences against SQLite: **met** on 2026-12-25 (1,000,000 queries,
+seeds 100–103 at `MAPSQL_TEST_SCALE=1250`, release build).
 
 ### 7.1 Done
 
-`git log v2/part_3..v2/part_4`: the check-in docs; numbers and dates from text; the groundwork;
-then on 2026-12-25:
+`git log v2/part_3..v2/part_4`, after the check-in docs, step 1 and the groundwork:
 
-1. **Evaluate bound expressions over batches** (the evaluator, with unit tests in
-   `tests/unit/execution/`). Fixed groundwork bugs: char_length's result type, substr's overflow
-   guard.
-2. **Bind expressions and specify them with golden tests** (`tests/expressions/`, 13 files).
-3. **Run queries and data changes end to end** (query binder, executor, DML, session, shell,
-   `tests/sql/` sqllogictest files).
-4. **Optimize plans and join on hash keys** (`tests/sql/explain.test`).
-5. **Compare random queries with SQLite** (`tests/unit/differential/`). Found: InExpr::Subquery()
-   took the operand's subquery (Part 1 bug); float sums now compensated.
+1. Evaluate bound expressions over batches (fixed groundwork bugs in char_length and substr).
+2. Bind expressions and specify them with golden tests (`tests/expressions/`).
+3. Run queries and data changes end to end (query binder, executor, DML, session, `tests/sql/`).
+4. Optimize plans and join on hash keys (`tests/sql/explain.test`).
+5. Compare random queries with SQLite (`tests/unit/differential/`; found a Part 1 bug in
+   `InExpr::Subquery()`, and led to compensated float sums).
+6. Enforce PRIMARY KEY, UNIQUE, CHECK and FOREIGN KEY (`tests/sql/constraints.test`).
+7. Add views and the remaining ALTER TABLE actions (`views.test`, `alter.test`).
+8. Complete the shell (modes, NULL text, `.read`, `.tables`, `.schema`; file line numbers).
+9. Docs: the functions chapter, status notes, ROADMAP, this file.
 
 Golden files of every kind accept `MAPSQL_UPDATE_GOLDEN=1` (expression, lexer, parser and SQL
 tests), which writes actual results into the files: write inputs, generate, then check every
 output by hand against the docs before committing. The differential test prints its queries with
 `MAPSQL_DIFFERENTIAL_SHOW=1`.
 
-### 7.2 Known limits of what's built
+### 7.2 Known limits
 
-- Constraints: only NOT NULL. PRIMARY KEY, UNIQUE, CHECK and FOREIGN KEY parse but are rejected.
-- No views, no ALTER TABLE beyond SET LAYOUT, no WITH RECURSIVE (an error says so).
-- Correlated subqueries rebuild their operators for every outer row (slow on big inputs, fine for
-  now); the join reads its right side into memory; sort and aggregate materialize.
-- The shell has no `.mode`, `.nullvalue`, `.read`, `.tables` or `.schema` yet.
+- Correlated subqueries rebuild their operators for every outer row; joins read their right side
+  into memory; sort and aggregate materialize; constraint checks read whole tables (Part 8's
+  indexes replace that).
+- No WITH RECURSIVE (an error says so), no updatable views, no DROP CONSTRAINT, no `DROP TABLE …
+  CASCADE`; renaming a column a CHECK uses is refused.
+- No transactions: a statement checks everything before writing, but a crash mid-write (or an
+  I/O error) can still leave a table half-changed (Part 9).
+- The differential test covers queries only; DML is specified by `tests/sql/` but not yet
+  compared with SQLite. Extending the generator to INSERT/UPDATE/DELETE (comparing the resulting
+  tables) would be a good first task after the review.
 - A ctest quirk: `gtest_discover_tests` only re-lists tests when the test binary changes, so a new
   `.test` file shows up in ctest after the next rebuild (the binary itself always runs them all).
-
-### 7.3 Next steps, in order
-
-Commit each step with its tests; run `verify.sh` before each commit.
-
-1. **Constraints.** A third system table, `mapsql_constraints`, through the same catalog code (root
-   slot 2; create it when an older file doesn't have it): PRIMARY KEY (implies NOT NULL), UNIQUE
-   (NULLs don't collide), CHECK (stored SQL, bound like DEFAULT, evaluated per row; NULL passes),
-   FOREIGN KEY with RESTRICT/NO ACTION/CASCADE/SET NULL/SET DEFAULT. Until indexes (Part 8), check
-   uniqueness by building a hash set of `AppendKey` encodings per statement. The natural place is
-   `ChangeOperator::Init`, which already sees every new row before writing: check the final state
-   (existing rows minus deleted plus new). Error code kConstraintViolation. SQL tests for each.
-2. **Schema changes and views.** ALTER TABLE ADD/DROP/RENAME COLUMN, RENAME TO, ALTER COLUMN …
-   (adding or dropping a column rewrites the table with an adjusted layout; `Database` needs the
-   operations). `CREATE VIEW` stores the query text (a system table, or a `kind` column), bound on
-   use as a derived table (the binder's `Rename` wraps it); DROP VIEW. Update the "arrive in Part 4"
-   messages in `session.cpp` and their tests.
-3. **Shell**: `.mode table|csv|json`, `.nullvalue TEXT`, `.read FILE`, `.tables`, `.schema`;
-   update the README's shell section (it still says statements don't run).
-4. **Differential testing, round two**: extend the generator to DML (INSERT … SELECT, UPDATE,
-   DELETE, compared by the resulting tables), more functions and expressions; run another million.
-5. **Docs and status**: a functions chapter (`docs/reference/functions.md`, with the decisions
-   listed in section 2), the types and statements chapters' Status notes, ROADMAP status lines,
-   and this file for Part 5. Then the review stop (section 9).
 
 ## 8. The user's engineering wish list, tracked
 
@@ -488,28 +474,36 @@ Commit each step with its tests; run `verify.sh` before each commit.
 | Negative tests | Every error path has one |
 | Cache testing | Buffer pool tests, including CLOCK behavior and fault injection |
 | Delimiter-based CLI | Done: statements end at `;` as the lexer and parser see it |
-| String interning | `common/interner.h` exists and is tested, **not yet used**: use it in the binder |
+| String interning | `common/interner.h` exists and is tested, **not yet used** (section 6) |
 | CRTP for `unique_ptr` | **In use**: `BoundExprNode<Derived, Kind>` and `PlanNode<Derived, Kind>` supply `classof` and a `Clone()` returning `std::unique_ptr` (section 4.4). Physical operators can follow the same pattern. |
 
 ---
 
 ## 9. Reviews for the user
 
-- At the end of Part 4, list every "Decisions pending review" entry (the tables at the end of the
-  types and statements chapters, and the functions chapter once written) and ask the user to
-  review them, along with `tests/expressions/`, `tests/sql/` and the differential test.
-- Ask before pushing `v2/part_4` (it needs CI on macOS and MSVC before Part 4 can be called done).
-- No questions are open otherwise.
+**The Part 4 review stop is now.** Ask the user to review, in this order:
 
----
+1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
+   `functions.md` (all made in Part 4).
+2. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
+   statements do), and the differential test's list of known SQLite differences (its header).
+3. Permission to push `v2/part_4`, so CI runs on macOS and MSVC (Part 4 hasn't been through CI;
+   the SQLite amalgamation must build there too).
+
+Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
+they want changed with its tests), then start Part 5.
 
 ## 10. Parts 5–11: notes for later
 
 The ROADMAP has the goals and "done when" criteria; these notes add what this codebase means for
 each part. Revise them as Part 4 settles the engine's shape.
 
-- **Part 5, scripting runtime.** Variables (`LET`/`SET`) need a bound expression kind for a
-  variable and a scope stack the binder consults after columns. IF/WHILE/FOR/BREAK/CONTINUE/
+- **Part 5, scripting runtime.** How it fits what Part 4 built: statements run through
+  `Session::Execute`, so blocks (IF/WHILE/FOR/TRY) can be a small interpreter in `engine/` that
+  walks the parsed statements and calls it. Variables (`LET`/`SET`) need a bound expression kind
+  (or a `BoundConstant` substituted at bind time for simple cases) and a scope stack that
+  `ExpressionScope::BindColumn` consults after columns; the query binder's `QueryScope` is where
+  to chain it. IF/WHILE/FOR/BREAK/CONTINUE/
   RETURN/RAISE/TRY run statements through the Session; `FOR x IN (query)` binds `x` as a row
   whose fields are `x.column`. Functions and procedures: store their SQL text in the catalog (a
   system table), bind on call, guard recursion depth; a user function call is a `BoundFunction`-
@@ -518,6 +512,8 @@ each part. Revise them as Part 4 settles the engine's shape.
   files with their error cases.
 - **Part 6, C API, wire protocol and server.** Model the API on SQLite's (open, prepare, bind,
   step, column, finalize, errcode, errmsg, and an error offset from `Status::Span`).
+  `StatementResult` already carries typed `Value`s and a changed-row count; `step` will want the
+  executor's batches instead of collecting all rows, so expose a cursor over `RunPlan`.
   `ErrorCode` numbers become ABI then: freeze them. Prepared statements need a bound parameter
   kind (`?`, `?3`, `:name` already lex) whose value comes from the statement at execution; keep
   that in mind when the binder takes shape in Part 4. One URI picks embedded (`file:`) or network
@@ -530,7 +526,9 @@ each part. Revise them as Part 4 settles the engine's shape.
   plus a safe crate; Go as a `database/sql` driver over cgo. One shared example suite and a guide
   per language. Check package names again before publishing.
 - **Part 8, indexes.** B+tree pages through the pager, hash indexes, and zone maps (per row group
-  min/max: row groups already exist). Indexes declared in layout JSON or with `CREATE INDEX`;
+  min/max: row groups already exist). `ChangeApplier` (engine/changes.cpp) is where unique and
+  foreign key checks switch from whole-table scans to index lookups, and the optimizer's scan
+  filters are where index selection plugs in. Indexes declared in layout JSON or with `CREATE INDEX`;
   index selection in the optimizer; constraints through indexes, replacing Part 4's per-statement
   hash sets. Because an UPDATE gives a row a new ID, every update deletes and re-inserts index
   entries, and `ChangeLayout` rebuilds indexes. Done when results match with and without indexes.
