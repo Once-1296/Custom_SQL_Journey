@@ -168,11 +168,6 @@ TEST_F(SessionTest, MistakesInDefinitions)
     EXPECT_EQ(RunStatus("CREATE TABLE t (a INT) USING COLUMNS").Code(), ErrorCode::kNotFound);
     EXPECT_EQ(RunStatus("CREATE TABLE s.t (a INT)").Message(),
               "qualified names such as s.t aren't supported yet; MapSQL has no schemas");
-    EXPECT_EQ(RunStatus("CREATE TABLE t (a INT PRIMARY KEY)").Message(),
-              "column constraints other than NOT NULL and DEFAULT arrive in Part 4 of the roadmap");
-    EXPECT_EQ(RunStatus("CREATE TABLE t (a INT, UNIQUE (a))").Message(),
-              "table constraints (PRIMARY KEY, UNIQUE, CHECK, FOREIGN KEY) arrive in Part 4 of the "
-              "roadmap");
     EXPECT_EQ(RunStatus("ALTER TABLE missing SET LAYOUT USING ROW").Code(), ErrorCode::kNotFound);
     MustRun("CREATE TABLE t (a INT)");
     EXPECT_EQ(RunStatus("ALTER TABLE t ADD COLUMN b INT").Message(),

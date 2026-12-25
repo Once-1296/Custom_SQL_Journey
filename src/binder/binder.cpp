@@ -1677,6 +1677,56 @@ Result<BoundQuery> BindDeleteStatement(QueryBinder &binder, Database &database,
 
 } // namespace
 
+Result<ExprPtr> BindRowExpression(Database &database, std::string_view table_name,
+                                  std::span<const ColumnSchema> columns, std::string_view sql,
+                                  std::uint32_t table_index, std::string_view clause)
+{
+    const auto without_span = [&](const Status &status)
+    {
+        return Status(status.Code(),
+                      std::string(clause) + " (" + std::string(sql) + "): " + status.Message());
+    };
+    MAPSQL_ASSIGN_OR_RETURN(const SyntaxTree tree, ParseExpression(sql));
+    const SyntaxNode *root = nullptr;
+    for (const SyntaxNode *child : tree.Root()->ChildNodes())
+    {
+        if (ast::Expr::classof(child))
+        {
+            root = child;
+        }
+    }
+    if (tree.HasErrors() || root == nullptr)
+    {
+        return Status(ErrorCode::kSyntaxError,
+                      std::string(clause) + " (" + std::string(sql) + ") doesn't parse");
+    }
+    QueryBinder binder(database);
+    QueryScope scope(binder, nullptr, 0, nullptr);
+    ScopeEntry entry{std::string(table_name), {}};
+    for (std::uint32_t i = 0; i < columns.size(); ++i)
+    {
+        entry.columns.push_back(
+            {columns[i].name, columns[i].type, {table_index, i}, false, nullptr});
+    }
+    scope.entries.push_back(std::move(entry));
+    ExpressionBinder expressions(&scope);
+    expressions.ForbidAggregates(std::string(clause));
+    Result<ExprPtr> bound = expressions.BindCondition(ast::Expr(root), clause);
+    if (!bound.IsOk())
+    {
+        return without_span(bound.GetStatus());
+    }
+    bool has_subquery = false;
+    ForEachExpr(**bound, [&](const BoundExpr &node)
+                { has_subquery = has_subquery || isa<BoundSubquery>(&node); });
+    if (has_subquery)
+    {
+        return Status(ErrorCode::kNotSupported,
+                      std::string(clause) + " (" + std::string(sql) + ") can't contain a subquery");
+    }
+    return bound;
+}
+
 Result<BoundQuery> Binder::BindInsert(const ast::InsertStmt &statement)
 {
     QueryBinder binder(database_);

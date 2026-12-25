@@ -15,13 +15,16 @@
 #include "parser/ast.h"
 #include "planner/logical_plan.h"
 
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mapsql
 {
 
 class Database;
+struct ColumnSchema;
 
 // A statement bound to a plan, with the names of its result columns. An INSERT, UPDATE or
 // DELETE without RETURNING still has a plan with rows (the changed ones), but returns none.
@@ -50,5 +53,12 @@ public:
 private:
     Database &database_;
 };
+
+// An expression over one row of a table, such as a CHECK condition: its names are the columns,
+// bound as {table_index, position}. Aggregates and subqueries aren't allowed; `clause` names the
+// expression in errors ("CHECK"). Errors carry no span, since `sql` isn't the statement's text.
+Result<ExprPtr> BindRowExpression(Database &database, std::string_view table_name,
+                                  std::span<const ColumnSchema> columns, std::string_view sql,
+                                  std::uint32_t table_index, std::string_view clause);
 
 } // namespace mapsql

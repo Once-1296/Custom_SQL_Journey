@@ -3,6 +3,7 @@
 #include "common/utf8.h"
 #include "storage/value_codec.h"
 
+#include <algorithm>
 #include <cassert>
 #include <set>
 #include <utility>
@@ -14,6 +15,100 @@ namespace
 
 constexpr std::size_t kTablesSlot = 0;
 constexpr std::size_t kColumnsSlot = 1;
+constexpr std::size_t kConstraintsSlot = 2;
+constexpr std::size_t kConstraintFields = 9;
+
+std::vector<LogicalType> ConstraintsTypes()
+{
+    return std::vector<LogicalType>{
+        LogicalType::BigInt(), LogicalType::Text(), LogicalType::Text(),
+        LogicalType::Text(),   LogicalType::Text(), LogicalType::Text(),
+        LogicalType::Text(),   LogicalType::Text(), LogicalType::Text()};
+}
+
+std::string PositionsText(const std::vector<std::uint32_t> &positions)
+{
+    std::string text;
+    for (std::size_t i = 0; i < positions.size(); ++i)
+    {
+        text += (i > 0 ? "," : "") + std::to_string(positions[i]);
+    }
+    return text;
+}
+
+std::optional<std::vector<std::uint32_t>> ParsePositions(std::string_view text)
+{
+    std::vector<std::uint32_t> positions;
+    if (text.empty())
+    {
+        return positions;
+    }
+    std::size_t start = 0;
+    while (start <= text.size())
+    {
+        const std::size_t end = std::min(text.find(',', start), text.size());
+        std::uint32_t value = 0;
+        if (end == start)
+        {
+            return std::nullopt;
+        }
+        for (std::size_t i = start; i < end; ++i)
+        {
+            if (text[i] < '0' || text[i] > '9' || value > 100000)
+            {
+                return std::nullopt;
+            }
+            value = value * 10 + static_cast<std::uint32_t>(text[i] - '0');
+        }
+        positions.push_back(value);
+        start = end + 1;
+    }
+    return positions;
+}
+
+std::optional<ConstraintKind> KindFromName(std::string_view name)
+{
+    for (const ConstraintKind kind : {ConstraintKind::kPrimaryKey, ConstraintKind::kUnique,
+                                      ConstraintKind::kCheck, ConstraintKind::kForeignKey})
+    {
+        if (ConstraintKindName(kind) == name)
+        {
+            return kind;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<ReferentialAction> ActionFromName(std::string_view name)
+{
+    for (const ReferentialAction action :
+         {ReferentialAction::kNoAction, ReferentialAction::kRestrict, ReferentialAction::kCascade,
+          ReferentialAction::kSetNull, ReferentialAction::kSetDefault})
+    {
+        if (ActionName(action) == name)
+        {
+            return action;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<Value> ConstraintRow(std::uint64_t table_id, const ConstraintSchema &constraint)
+{
+    const auto text_or_null = [](const std::string &text)
+    { return text.empty() ? Value::Null(LogicalType::Text()) : Value::Text(text); };
+    const bool foreign = constraint.kind == ConstraintKind::kForeignKey;
+    return {Value::BigInt(static_cast<std::int64_t>(table_id)),
+            Value::Text(std::string(ConstraintKindName(constraint.kind))),
+            Value::Text(constraint.name),
+            Value::Text(PositionsText(constraint.columns)),
+            text_or_null(constraint.check_sql),
+            text_or_null(constraint.references),
+            foreign ? Value::Text(PositionsText(constraint.referenced_columns))
+                    : Value::Null(LogicalType::Text()),
+            Value::Text(std::string(ActionName(constraint.on_delete))),
+            Value::Text(std::string(ActionName(constraint.on_update)))};
+}
 
 std::vector<LogicalType> TablesTypes()
 {
@@ -55,6 +150,40 @@ bool FitsPrecision(std::int64_t unscaled, int precision)
 }
 
 } // namespace
+
+std::string_view ConstraintKindName(ConstraintKind kind) noexcept
+{
+    switch (kind)
+    {
+    case ConstraintKind::kPrimaryKey:
+        return "PRIMARY KEY";
+    case ConstraintKind::kUnique:
+        return "UNIQUE";
+    case ConstraintKind::kCheck:
+        return "CHECK";
+    case ConstraintKind::kForeignKey:
+        return "FOREIGN KEY";
+    }
+    return "?";
+}
+
+std::string_view ActionName(ReferentialAction action) noexcept
+{
+    switch (action)
+    {
+    case ReferentialAction::kNoAction:
+        return "NO ACTION";
+    case ReferentialAction::kRestrict:
+        return "RESTRICT";
+    case ReferentialAction::kCascade:
+        return "CASCADE";
+    case ReferentialAction::kSetNull:
+        return "SET NULL";
+    case ReferentialAction::kSetDefault:
+        return "SET DEFAULT";
+    }
+    return "?";
+}
 
 std::vector<std::string> Table::ColumnNames() const
 {
@@ -239,8 +368,11 @@ Status Database::Bootstrap()
 {
     MAPSQL_ASSIGN_OR_RETURN(tables_, TableStore::Create(*pager_, TablesTypes(), RowLayout(4)));
     MAPSQL_ASSIGN_OR_RETURN(columns_, TableStore::Create(*pager_, ColumnsTypes(), RowLayout(6)));
+    MAPSQL_ASSIGN_OR_RETURN(constraints_, TableStore::Create(*pager_, ConstraintsTypes(),
+                                                             RowLayout(kConstraintFields)));
     pager_->SetRoot(kTablesSlot, tables_->Root());
     pager_->SetRoot(kColumnsSlot, columns_->Root());
+    pager_->SetRoot(kConstraintsSlot, constraints_->Root());
     return pager_->Flush();
 }
 
@@ -256,6 +388,50 @@ Status Database::Load()
                             TableStore::Open(*pager_, tables_root, TablesTypes(), RowLayout(4)));
     MAPSQL_ASSIGN_OR_RETURN(columns_,
                             TableStore::Open(*pager_, columns_root, ColumnsTypes(), RowLayout(6)));
+    std::map<std::uint64_t, std::vector<std::pair<ConstraintSchema, RowId>>> constraints_of;
+    if (const PageId constraints_root = pager_->Root(kConstraintsSlot); constraints_root.IsValid())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(constraints_,
+                                TableStore::Open(*pager_, constraints_root, ConstraintsTypes(),
+                                                 RowLayout(kConstraintFields)));
+        MAPSQL_RETURN_IF_ERROR(constraints_->Scan(
+            AllColumns(kConstraintFields),
+            [&](RowId row, std::span<const Value> values) -> Status
+            {
+                const auto text = [&](std::size_t i)
+                { return values[i].IsNull() ? std::string() : std::string(values[i].GetBytes()); };
+                ConstraintSchema constraint;
+                const std::optional<ConstraintKind> kind = KindFromName(text(1));
+                const std::optional<std::vector<std::uint32_t>> columns = ParsePositions(text(3));
+                const std::optional<std::vector<std::uint32_t>> referenced =
+                    ParsePositions(text(6));
+                const std::optional<ReferentialAction> on_delete = ActionFromName(text(7));
+                const std::optional<ReferentialAction> on_update = ActionFromName(text(8));
+                if (values[0].IsNull() || !kind || !columns || !referenced || !on_delete ||
+                    !on_update)
+                {
+                    return Damaged("the catalog has a constraint it can't read");
+                }
+                constraint.kind = *kind;
+                constraint.name = text(2);
+                constraint.columns = *columns;
+                constraint.check_sql = text(4);
+                constraint.references = text(5);
+                constraint.referenced_columns = *referenced;
+                constraint.on_delete = *on_delete;
+                constraint.on_update = *on_update;
+                constraints_of[static_cast<std::uint64_t>(values[0].GetInteger())].emplace_back(
+                    std::move(constraint), row);
+                return Status::Ok();
+            }));
+    }
+    else
+    {
+        // A file from before constraints: add their system table.
+        MAPSQL_ASSIGN_OR_RETURN(constraints_, TableStore::Create(*pager_, ConstraintsTypes(),
+                                                                 RowLayout(kConstraintFields)));
+        pager_->SetRoot(kConstraintsSlot, constraints_->Root());
+    }
 
     struct Columns
     {
@@ -329,6 +505,19 @@ Status Database::Load()
                 LoadTable(id, name, PageId(static_cast<std::uint32_t>(values[2].GetInteger())),
                           std::string(values[3].GetBytes()), std::move(columns), row,
                           std::move(column_rows)));
+            for (auto &[constraint, constraint_row] : constraints_of[id])
+            {
+                for (const std::uint32_t column : constraint.columns)
+                {
+                    if (column >= table->columns_.size())
+                    {
+                        return Damaged("a constraint of table " + name +
+                                       " names a column it doesn't have");
+                    }
+                }
+                table->constraints_.push_back(std::move(constraint));
+                table->constraint_rows_.push_back(constraint_row);
+            }
             next_id_ = std::max(next_id_, id + 1);
             by_name_.emplace(std::move(name), std::move(table));
             return Status::Ok();
@@ -380,6 +569,13 @@ Status Database::AddToCatalog(Table &table)
         MAPSQL_ASSIGN_OR_RETURN(const RowId id, columns_->Append(column_row));
         table.column_rows_.push_back(id);
     }
+    table.constraint_rows_.clear();
+    for (const ConstraintSchema &constraint : table.constraints_)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const RowId id,
+                                constraints_->Append(ConstraintRow(table.id_, constraint)));
+        table.constraint_rows_.push_back(id);
+    }
     return Status::Ok();
 }
 
@@ -390,7 +586,126 @@ Status Database::RemoveFromCatalog(Table &table)
     {
         MAPSQL_RETURN_IF_ERROR(columns_->Delete(row));
     }
+    for (const RowId row : table.constraint_rows_)
+    {
+        MAPSQL_RETURN_IF_ERROR(constraints_->Delete(row));
+    }
     return Status::Ok();
+}
+
+Status Database::CheckConstraints(const TableSchema &schema) const
+{
+    const auto invalid = [](std::string message)
+    { return Status(ErrorCode::kInvalidArgument, std::move(message)); };
+    bool has_primary_key = false;
+    std::set<std::string_view> names;
+    for (const ConstraintSchema &constraint : schema.constraints)
+    {
+        if (!names.insert(constraint.name).second)
+        {
+            return Status(ErrorCode::kAlreadyExists,
+                          "two constraints of " + schema.name + " are named " + constraint.name);
+        }
+        for (const std::uint32_t column : constraint.columns)
+        {
+            if (column >= schema.columns.size())
+            {
+                return invalid("the constraint " + constraint.name + " names a missing column");
+            }
+        }
+        switch (constraint.kind)
+        {
+        case ConstraintKind::kPrimaryKey:
+            if (has_primary_key)
+            {
+                return invalid("the table " + schema.name + " can have only one PRIMARY KEY");
+            }
+            has_primary_key = true;
+            break;
+        case ConstraintKind::kUnique:
+        case ConstraintKind::kCheck:
+            break;
+        case ConstraintKind::kForeignKey:
+        {
+            // The referenced columns must be the table's primary key or have a UNIQUE
+            // constraint, and match the referencing ones in number and kind of type.
+            const bool self = constraint.references == schema.name;
+            const Table *target = self ? nullptr : FindTable(constraint.references);
+            if (!self && target == nullptr)
+            {
+                return Status(ErrorCode::kNotFound, "the FOREIGN KEY " + constraint.name +
+                                                        " refers to a table that doesn't exist: " +
+                                                        constraint.references);
+            }
+            const std::vector<ColumnSchema> &target_columns =
+                self ? schema.columns : target->Columns();
+            const std::vector<ConstraintSchema> &target_constraints =
+                self ? schema.constraints : target->Constraints();
+            if (constraint.referenced_columns.size() != constraint.columns.size())
+            {
+                return invalid("the FOREIGN KEY " + constraint.name + " has " +
+                               std::to_string(constraint.columns.size()) +
+                               " columns but refers to " +
+                               std::to_string(constraint.referenced_columns.size()));
+            }
+            bool is_key = false;
+            for (const ConstraintSchema &other : target_constraints)
+            {
+                if ((other.kind == ConstraintKind::kPrimaryKey ||
+                     other.kind == ConstraintKind::kUnique) &&
+                    std::set<std::uint32_t>(other.columns.begin(), other.columns.end()) ==
+                        std::set<std::uint32_t>(constraint.referenced_columns.begin(),
+                                                constraint.referenced_columns.end()))
+                {
+                    is_key = true;
+                }
+            }
+            if (!is_key)
+            {
+                return invalid("the FOREIGN KEY " + constraint.name + " must refer to the " +
+                               "PRIMARY KEY or UNIQUE columns of " + constraint.references);
+            }
+            for (std::size_t i = 0; i < constraint.columns.size(); ++i)
+            {
+                const LogicalType &mine = schema.columns[constraint.columns[i]].type;
+                const std::uint32_t theirs_position = constraint.referenced_columns[i];
+                if (theirs_position >= target_columns.size())
+                {
+                    return invalid("the constraint " + constraint.name + " names a missing column");
+                }
+                const LogicalType &theirs = target_columns[theirs_position].type;
+                const bool both_numbers = (mine.IsInteger() || mine.Id() == TypeId::kDecimal) &&
+                                          (theirs.IsInteger() || theirs.Id() == TypeId::kDecimal);
+                if (!(mine == theirs) && !(mine.IsText() && theirs.IsText()) && !both_numbers)
+                {
+                    return Status(ErrorCode::kTypeError, "the FOREIGN KEY " + constraint.name +
+                                                             " can't match " + mine.ToString() +
+                                                             " with " + theirs.ToString());
+                }
+            }
+            break;
+        }
+        }
+    }
+    return Status::Ok();
+}
+
+std::vector<Table *> Database::ReferencingTables(const Table &table) const
+{
+    std::vector<Table *> referencing;
+    for (const auto &[name, other] : by_name_)
+    {
+        for (const ConstraintSchema &constraint : other->constraints_)
+        {
+            if (constraint.kind == ConstraintKind::kForeignKey &&
+                constraint.references == table.name_)
+            {
+                referencing.push_back(other.get());
+                break;
+            }
+        }
+    }
+    return referencing;
 }
 
 Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
@@ -426,10 +741,22 @@ Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
     {
         return Status(ErrorCode::kInvalidArgument, "the layout doesn't match the table's columns");
     }
+    MAPSQL_RETURN_IF_ERROR(CheckConstraints(schema));
+    for (const ConstraintSchema &constraint : schema.constraints)
+    {
+        if (constraint.kind == ConstraintKind::kPrimaryKey)
+        {
+            for (const std::uint32_t column : constraint.columns)
+            {
+                schema.columns[column].not_null = true;
+            }
+        }
+    }
     std::unique_ptr<Table> table(new Table());
     table->id_ = next_id_;
     table->name_ = schema.name;
     table->columns_ = std::move(schema.columns);
+    table->constraints_ = std::move(schema.constraints);
     MAPSQL_ASSIGN_OR_RETURN(table->store_,
                             TableStore::Create(*pager_, table->ColumnTypes(), std::move(layout)));
     if (Status status = AddToCatalog(*table); !status.IsOk())
@@ -451,6 +778,15 @@ Status Database::DropTable(std::string_view name)
         return Status(ErrorCode::kNotFound, "there is no table " + std::string(name));
     }
     Table &table = *it->second;
+    for (const Table *other : ReferencingTables(table))
+    {
+        if (other != &table)
+        {
+            return Status(ErrorCode::kConstraintViolation,
+                          "the table " + table.name_ + " can't be dropped: a FOREIGN KEY of " +
+                              other->name_ + " refers to it");
+        }
+    }
     MAPSQL_RETURN_IF_ERROR(table.store_->Drop());
     MAPSQL_RETURN_IF_ERROR(RemoveFromCatalog(table));
     by_name_.erase(it);

@@ -9,8 +9,11 @@
 #include "execution/expression_executor.h"
 #include "execution/vector.h"
 #include "planner/logical_plan.h"
+#include "table/table_store.h"
 
+#include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace mapsql
@@ -42,13 +45,24 @@ private:
     std::vector<LogicalType> types_;
 };
 
+class Table;
+
+// Applies an INSERT, UPDATE or DELETE once its operator has every row: `ids` are the rows an
+// UPDATE replaces or a DELETE removes, `rows` the new rows. The engine checks constraints here
+// (engine/changes.h); without a handler the operator writes the rows itself, checking only each
+// row's types and NOT NULL.
+using ChangeHandler = std::function<Status(PlanKind kind, Table &table, std::span<const RowId> ids,
+                                           std::span<const std::vector<Value>> rows)>;
+
 // The operator tree that runs `plan`. Expressions in it run with `context`, which must outlive
-// the operators.
+// the operators, as must `changes`.
 Result<std::unique_ptr<PhysicalOperator>> BuildOperator(const LogicalPlan &plan,
-                                                        ExecutionContext &context);
+                                                        ExecutionContext &context,
+                                                        const ChangeHandler *changes = nullptr);
 
 // Runs `plan` to completion, passing each batch with rows to `consume`, which may stop it early.
-Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchConsumer &consume);
+Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchConsumer &consume,
+               const ChangeHandler *changes = nullptr);
 
 // A PlanRunner for ExecutionContext that runs subqueries with RunPlan.
 PlanRunner ExecutorPlanRunner();

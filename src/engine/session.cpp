@@ -3,13 +3,16 @@
 #include "binder/binder.h"
 #include "common/casting.h"
 #include "common/source_text.h"
+#include "engine/changes.h"
 #include "execution/executor.h"
 #include "parser/ast.h"
 #include "parser/parser.h"
+#include "parser/token.h"
 #include "planner/optimizer.h"
 #include "storage/file.h"
 
 #include <algorithm>
+#include <cctype>
 #include <set>
 
 namespace mapsql
@@ -126,6 +129,235 @@ Result<Layout> ResolveLayout(const std::optional<std::string> &text,
     return layout;
 }
 
+// ----- Constraints in CREATE TABLE -------------------------------------------------------------
+
+std::optional<std::string> ConstraintNameOf(const SyntaxNode *constraint)
+{
+    const SyntaxNode *name = constraint->ChildOfKind(NodeKind::kConstraintName);
+    if (name == nullptr)
+    {
+        return std::nullopt;
+    }
+    const std::optional<ast::Name> value = ast::Name::Cast(name->ChildOfKind(NodeKind::kName));
+    return value ? std::optional<std::string>(value->Value()) : std::nullopt;
+}
+
+std::vector<std::string> ColumnListOf(const SyntaxNode *node)
+{
+    std::vector<std::string> names;
+    if (const SyntaxNode *list = node->ChildOfKind(NodeKind::kColumnList))
+    {
+        for (const SyntaxNode *name : list->ChildrenOfKind(NodeKind::kName))
+        {
+            names.push_back(ast::Name(name).Value());
+        }
+    }
+    return names;
+}
+
+// The words of a node's tokens, in capitals: "ON DELETE SET NULL".
+std::string WordsOf(const SyntaxNode *node)
+{
+    std::string words;
+    for (const SyntaxElement &child : node->Children())
+    {
+        if (child.token == nullptr || IsTrivia(child.token->Kind()))
+        {
+            continue;
+        }
+        std::string word(child.token->Text());
+        std::transform(word.begin(), word.end(), word.begin(), [](char c)
+                       { return static_cast<char>(std::toupper(static_cast<unsigned char>(c))); });
+        words += (words.empty() ? "" : " ") + word;
+    }
+    return words;
+}
+
+Result<std::vector<std::uint32_t>> Positions(const std::vector<ColumnSchema> &columns,
+                                             const std::vector<std::string> &names,
+                                             const std::string &table)
+{
+    std::vector<std::uint32_t> positions;
+    for (const std::string &name : names)
+    {
+        const auto found =
+            std::find_if(columns.begin(), columns.end(),
+                         [&](const ColumnSchema &column) { return column.name == name; });
+        if (found == columns.end())
+        {
+            return Status(ErrorCode::kNotFound, "the table " + table + " has no column " + name);
+        }
+        const auto position = static_cast<std::uint32_t>(found - columns.begin());
+        if (std::find(positions.begin(), positions.end(), position) != positions.end())
+        {
+            return Status(ErrorCode::kAlreadyExists, "the column " + name + " is listed twice");
+        }
+        positions.push_back(position);
+    }
+    return positions;
+}
+
+// A PRIMARY KEY, UNIQUE, CHECK or FOREIGN KEY constraint node, for the table being defined;
+// `column` is the column of a column constraint (whose own column list is empty).
+Result<ConstraintSchema> ReadConstraint(Database &database, const TableSchema &schema,
+                                        const SyntaxNode *node, const std::string *column)
+{
+    ConstraintSchema constraint;
+    std::vector<std::string> names = ColumnListOf(node);
+    if (column != nullptr)
+    {
+        names = {*column};
+    }
+    switch (node->Kind())
+    {
+    case NodeKind::kPrimaryKeyConstraint:
+        constraint.kind = ConstraintKind::kPrimaryKey;
+        break;
+    case NodeKind::kUniqueConstraint:
+        constraint.kind = ConstraintKind::kUnique;
+        break;
+    case NodeKind::kCheckConstraint:
+    {
+        constraint.kind = ConstraintKind::kCheck;
+        const std::vector<const SyntaxNode *> parts = node->ChildNodes();
+        const auto expression = std::ranges::find_if(parts, [](const SyntaxNode *part)
+                                                     { return isa<ast::Expr>(part); });
+        if (expression == parts.end())
+        {
+            return Status(ErrorCode::kSyntaxError, "CHECK needs a condition");
+        }
+        constraint.check_sql = Trim((*expression)->Text());
+        if (column == nullptr)
+        {
+            names.clear();
+        }
+        break;
+    }
+    case NodeKind::kForeignKeyConstraint:
+    {
+        constraint.kind = ConstraintKind::kForeignKey;
+        const SyntaxNode *references = node->ChildOfKind(NodeKind::kReferences);
+        if (references == nullptr)
+        {
+            return Status(ErrorCode::kSyntaxError, "FOREIGN KEY needs REFERENCES");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(
+            constraint.references,
+            TableName(ast::NameChain::Cast(references->ChildOfKind(NodeKind::kNameChain))));
+        // The referenced table: the one being defined, or one that exists.
+        const bool self = constraint.references == schema.name;
+        const Table *target = self ? nullptr : database.FindTable(constraint.references);
+        if (!self && target == nullptr)
+        {
+            return Status(ErrorCode::kNotFound,
+                          "REFERENCES names a table that doesn't exist: " + constraint.references);
+        }
+        const std::vector<ColumnSchema> &target_columns = self ? schema.columns : target->Columns();
+        std::vector<std::string> referenced = ColumnListOf(references);
+        if (referenced.empty())
+        {
+            // Without a column list, the referenced table's primary key.
+            const std::vector<ConstraintSchema> *target_constraints =
+                self ? nullptr : &target->Constraints();
+            if (target_constraints != nullptr)
+            {
+                for (const ConstraintSchema &other : *target_constraints)
+                {
+                    if (other.kind == ConstraintKind::kPrimaryKey)
+                    {
+                        for (const std::uint32_t position : other.columns)
+                        {
+                            referenced.push_back(target_columns[position].name);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (const ConstraintSchema &other : schema.constraints)
+                {
+                    if (other.kind == ConstraintKind::kPrimaryKey)
+                    {
+                        for (const std::uint32_t position : other.columns)
+                        {
+                            referenced.push_back(target_columns[position].name);
+                        }
+                    }
+                }
+            }
+            if (referenced.empty())
+            {
+                return Status(ErrorCode::kInvalidArgument,
+                              "REFERENCES " + constraint.references +
+                                  " needs a column list: the table has no PRIMARY KEY");
+            }
+        }
+        MAPSQL_ASSIGN_OR_RETURN(constraint.referenced_columns,
+                                Positions(target_columns, referenced, constraint.references));
+        for (const SyntaxNode *action : references->ChildrenOfKind(NodeKind::kReferentialAction))
+        {
+            const std::string words = WordsOf(action);
+            ReferentialAction what = ReferentialAction::kNoAction;
+            if (words.ends_with("CASCADE"))
+            {
+                what = ReferentialAction::kCascade;
+            }
+            else if (words.ends_with("RESTRICT"))
+            {
+                what = ReferentialAction::kRestrict;
+            }
+            else if (words.ends_with("SET NULL"))
+            {
+                what = ReferentialAction::kSetNull;
+            }
+            else if (words.ends_with("SET DEFAULT"))
+            {
+                what = ReferentialAction::kSetDefault;
+            }
+            (words.starts_with("ON DELETE") ? constraint.on_delete : constraint.on_update) = what;
+        }
+        break;
+    }
+    default:
+        return Status(ErrorCode::kInternal, "not a constraint");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(constraint.columns, Positions(schema.columns, names, schema.name));
+    if (constraint.kind != ConstraintKind::kCheck && constraint.columns.empty())
+    {
+        return Status(ErrorCode::kSyntaxError,
+                      std::string(ConstraintKindName(constraint.kind)) + " needs columns");
+    }
+    // A name, as PostgreSQL makes them up: orders_pkey, orders_email_key, orders_check,
+    // orders_customer_id_fkey.
+    if (const std::optional<std::string> name = ConstraintNameOf(node))
+    {
+        constraint.name = *name;
+    }
+    else
+    {
+        std::string base = schema.name;
+        if (constraint.kind != ConstraintKind::kPrimaryKey)
+        {
+            for (const std::uint32_t position : constraint.columns)
+            {
+                base += "_" + schema.columns[position].name;
+            }
+        }
+        const char *suffix = constraint.kind == ConstraintKind::kPrimaryKey ? "_pkey"
+                             : constraint.kind == ConstraintKind::kUnique   ? "_key"
+                             : constraint.kind == ConstraintKind::kCheck    ? "_check"
+                                                                            : "_fkey";
+        constraint.name = base + suffix;
+        for (int n = 1; std::ranges::any_of(schema.constraints, [&](const ConstraintSchema &other)
+                                            { return other.name == constraint.name; });
+             ++n)
+        {
+            constraint.name = base + suffix + std::to_string(n);
+        }
+    }
+    return constraint;
+}
+
 Result<StatementResult> CreateTable(Database &database, const ast::CreateTableStmt &statement,
                                     std::string_view default_layout)
 {
@@ -134,10 +366,6 @@ Result<StatementResult> CreateTable(Database &database, const ast::CreateTableSt
     {
         return StatementResult{
             {}, {}, {}, std::nullopt, "the table " + name + " already exists; nothing to do"};
-    }
-    if (!statement.Constraints().empty())
-    {
-        return NotYet("table constraints (PRIMARY KEY, UNIQUE, CHECK, FOREIGN KEY)", 4);
     }
     TableSchema schema;
     schema.name = name;
@@ -178,7 +406,7 @@ Result<StatementResult> CreateTable(Database &database, const ast::CreateTableSt
                 break;
             }
             default:
-                return NotYet("column constraints other than NOT NULL and DEFAULT", 4);
+                break; // the others, once every column is known
             }
         }
         if (said_null && column.not_null)
@@ -187,6 +415,48 @@ Result<StatementResult> CreateTable(Database &database, const ast::CreateTableSt
                           "the column " + column.name + " can't be both NULL and NOT NULL");
         }
         schema.columns.push_back(std::move(column));
+    }
+    // Constraints: the table's own first (so a column's REFERENCES to this table can find its
+    // primary key), then the columns'.
+    for (const SyntaxNode *node : statement.Constraints())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(ConstraintSchema constraint,
+                                ReadConstraint(database, schema, node, nullptr));
+        schema.constraints.push_back(std::move(constraint));
+    }
+    for (const ast::ColumnDef &definition : statement.Columns())
+    {
+        const std::string column = definition.Name()->Value();
+        for (const SyntaxNode *node : definition.Constraints())
+        {
+            switch (node->Kind())
+            {
+            case NodeKind::kPrimaryKeyConstraint:
+            case NodeKind::kUniqueConstraint:
+            case NodeKind::kCheckConstraint:
+            case NodeKind::kForeignKeyConstraint:
+            {
+                MAPSQL_ASSIGN_OR_RETURN(ConstraintSchema constraint,
+                                        ReadConstraint(database, schema, node, &column));
+                schema.constraints.push_back(std::move(constraint));
+                break;
+            }
+            default:
+                break;
+            }
+        }
+    }
+    std::stable_partition(schema.constraints.begin(), schema.constraints.end(),
+                          [](const ConstraintSchema &constraint)
+                          { return constraint.kind == ConstraintKind::kPrimaryKey; });
+    for (const ConstraintSchema &constraint : schema.constraints)
+    {
+        if (constraint.kind == ConstraintKind::kCheck)
+        {
+            MAPSQL_RETURN_IF_ERROR(BindRowExpression(database, schema.name, schema.columns,
+                                                     constraint.check_sql, 0, "CHECK")
+                                       .GetStatus());
+        }
     }
     std::vector<std::string> names;
     for (const ColumnSchema &column : schema.columns)
@@ -335,21 +605,27 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement));
     bound.plan = Optimize(std::move(bound.plan));
     ExecutionContext context(&database, ExecutorPlanRunner());
+    ChangeApplier applier(database);
+    const ChangeHandler changes = [&](PlanKind kind, Table &table, std::span<const RowId> ids,
+                                      std::span<const std::vector<Value>> rows)
+    { return applier.Apply(kind, table, ids, rows); };
     StatementResult result;
     std::uint64_t count = 0;
-    MAPSQL_RETURN_IF_ERROR(RunPlan(*bound.plan, context,
-                                   [&](const DataChunk &batch) -> Result<bool>
-                                   {
-                                       count += batch.size;
-                                       if (bound.returns_rows)
-                                       {
-                                           for (std::size_t row = 0; row < batch.size; ++row)
-                                           {
-                                               result.rows.push_back(batch.Row(row));
-                                           }
-                                       }
-                                       return true;
-                                   }));
+    MAPSQL_RETURN_IF_ERROR(RunPlan(
+        *bound.plan, context,
+        [&](const DataChunk &batch) -> Result<bool>
+        {
+            count += batch.size;
+            if (bound.returns_rows)
+            {
+                for (std::size_t row = 0; row < batch.size; ++row)
+                {
+                    result.rows.push_back(batch.Row(row));
+                }
+            }
+            return true;
+        },
+        &changes));
     if (bound.returns_rows)
     {
         result.columns = bound.names;

@@ -1246,9 +1246,10 @@ private:
 class ChangeOperator final : public PhysicalOperator
 {
 public:
-    ChangeOperator(const LogicalPlan &plan, Table &table, OperatorPtr child)
+    ChangeOperator(const LogicalPlan &plan, Table &table, OperatorPtr child,
+                   const ChangeHandler *changes)
         : PhysicalOperator(plan.Bindings(), plan.Types()), kind_(plan.Kind()), table_(table),
-          child_(std::move(child))
+          child_(std::move(child)), changes_(changes)
     {
     }
 
@@ -1268,13 +1269,19 @@ public:
                 ids.emplace_back(static_cast<std::uint64_t>(values[0].GetInteger()));
                 values.erase(values.begin());
             }
-            if (kind_ != PlanKind::kDelete)
+            if (kind_ != PlanKind::kDelete && changes_ == nullptr)
             {
                 MAPSQL_RETURN_IF_ERROR(table_.CheckRow(values));
             }
             rows.push_back(std::move(values));
         }
-        for (std::size_t i = 0; i < rows.size(); ++i)
+        if (changes_ != nullptr)
+        {
+            const std::span<const std::vector<Value>> new_rows =
+                kind_ == PlanKind::kDelete ? std::span<const std::vector<Value>>() : rows;
+            MAPSQL_RETURN_IF_ERROR((*changes_)(kind_, table_, ids, new_rows));
+        }
+        for (std::size_t i = 0; i < rows.size() && changes_ == nullptr; ++i)
         {
             switch (kind_)
             {
@@ -1305,18 +1312,19 @@ private:
     PlanKind kind_;
     Table &table_;
     OperatorPtr child_;
+    const ChangeHandler *changes_;
     RowEmitter emitter_;
 };
 
 } // namespace
 
-Result<std::unique_ptr<PhysicalOperator>> BuildOperator(const LogicalPlan &plan,
-                                                        ExecutionContext &context)
+Result<std::unique_ptr<PhysicalOperator>>
+BuildOperator(const LogicalPlan &plan, ExecutionContext &context, const ChangeHandler *changes)
 {
     std::vector<OperatorPtr> children;
     for (const PlanPtr &child : plan.Children())
     {
-        MAPSQL_ASSIGN_OR_RETURN(OperatorPtr built, BuildOperator(*child, context));
+        MAPSQL_ASSIGN_OR_RETURN(OperatorPtr built, BuildOperator(*child, context, changes));
         children.push_back(std::move(built));
     }
     switch (plan.Kind())
@@ -1353,20 +1361,21 @@ Result<std::unique_ptr<PhysicalOperator>> BuildOperator(const LogicalPlan &plan,
             *cast<SetOperationPlan>(&plan), std::move(children[0]), std::move(children[1])));
     case PlanKind::kInsert:
         return OperatorPtr(std::make_unique<ChangeOperator>(
-            plan, cast<InsertPlan>(&plan)->GetTable(), std::move(children[0])));
+            plan, cast<InsertPlan>(&plan)->GetTable(), std::move(children[0]), changes));
     case PlanKind::kUpdate:
         return OperatorPtr(std::make_unique<ChangeOperator>(
-            plan, cast<UpdatePlan>(&plan)->GetTable(), std::move(children[0])));
+            plan, cast<UpdatePlan>(&plan)->GetTable(), std::move(children[0]), changes));
     case PlanKind::kDelete:
         return OperatorPtr(std::make_unique<ChangeOperator>(
-            plan, cast<DeletePlan>(&plan)->GetTable(), std::move(children[0])));
+            plan, cast<DeletePlan>(&plan)->GetTable(), std::move(children[0]), changes));
     }
     return Status(ErrorCode::kNotSupported, "this plan can't run yet: " + plan.Describe());
 }
 
-Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchConsumer &consume)
+Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchConsumer &consume,
+               const ChangeHandler *changes)
 {
-    MAPSQL_ASSIGN_OR_RETURN(OperatorPtr root, BuildOperator(plan, context));
+    MAPSQL_ASSIGN_OR_RETURN(OperatorPtr root, BuildOperator(plan, context, changes));
     MAPSQL_RETURN_IF_ERROR(root->Init());
     DataChunk batch;
     while (true)

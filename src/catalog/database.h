@@ -32,10 +32,50 @@ struct ColumnSchema
     bool operator==(const ColumnSchema &) const = default;
 };
 
+enum class ConstraintKind : std::uint8_t
+{
+    kPrimaryKey,
+    kUnique,
+    kCheck,
+    kForeignKey,
+};
+
+// What a foreign key does to the referencing rows when the row they refer to is deleted or its
+// key changes. NO ACTION and RESTRICT both refuse the change (MapSQL has no deferred checks).
+enum class ReferentialAction : std::uint8_t
+{
+    kNoAction,
+    kRestrict,
+    kCascade,
+    kSetNull,
+    kSetDefault,
+};
+
+std::string_view ConstraintKindName(ConstraintKind kind) noexcept; // "PRIMARY KEY", ...
+std::string_view ActionName(ReferentialAction action) noexcept;    // "NO ACTION", ...
+
+// A table constraint. Columns are positions in the table (and, for a foreign key, in the table
+// it references).
+struct ConstraintSchema
+{
+    ConstraintKind kind = ConstraintKind::kUnique;
+    std::string name = {};
+    std::vector<std::uint32_t> columns = {};
+    std::string check_sql = {}; // CHECK: the condition as written
+    // FOREIGN KEY: the referenced table and columns, and the actions.
+    std::string references = {};
+    std::vector<std::uint32_t> referenced_columns = {};
+    ReferentialAction on_delete = ReferentialAction::kNoAction;
+    ReferentialAction on_update = ReferentialAction::kNoAction;
+
+    bool operator==(const ConstraintSchema &) const = default;
+};
+
 struct TableSchema
 {
     std::string name;
     std::vector<ColumnSchema> columns;
+    std::vector<ConstraintSchema> constraints = {};
 };
 
 inline constexpr std::size_t kMaxColumns = 1000;
@@ -55,6 +95,7 @@ public:
     std::vector<std::string> ColumnNames() const;
     std::vector<LogicalType> ColumnTypes() const;
     std::optional<std::uint32_t> FindColumn(std::string_view name) const;
+    const std::vector<ConstraintSchema> &Constraints() const noexcept { return constraints_; }
     const Layout &GetLayout() const noexcept { return store_->GetLayout(); }
     std::uint64_t RowCount() const noexcept { return store_->LiveRowCount(); }
 
@@ -80,9 +121,11 @@ private:
     std::uint64_t id_ = 0;
     std::string name_;
     std::vector<ColumnSchema> columns_;
+    std::vector<ConstraintSchema> constraints_;
     std::unique_ptr<TableStore> store_;
-    RowId catalog_row_;              // its row in mapsql_tables
-    std::vector<RowId> column_rows_; // its rows in mapsql_columns
+    RowId catalog_row_;                  // its row in mapsql_tables
+    std::vector<RowId> column_rows_;     // its rows in mapsql_columns
+    std::vector<RowId> constraint_rows_; // its rows in mapsql_constraints
 };
 
 struct DatabaseOptions
@@ -99,6 +142,10 @@ struct DatabaseOptions
 //   mapsql_tables  (id BIGINT, name TEXT, root BIGINT, layout TEXT)
 //   mapsql_columns (table_id BIGINT, position INTEGER, name TEXT, type TEXT,
 //                   not_null BOOLEAN, default_sql TEXT)
+//   mapsql_constraints (table_id BIGINT, kind TEXT, name TEXT, columns TEXT, check_sql TEXT,
+//                       references TEXT, referenced_columns TEXT, on_delete TEXT, on_update TEXT)
+// (column lists as positions: "0,2"). A file from before constraints gets the third table when
+// it is opened.
 // `layout` holds the normalized layout JSON, so the file describes itself completely.
 //
 // Changes reach the file at Flush() (and when the buffer pool evicts pages). Without the
@@ -123,10 +170,15 @@ public:
     Database &operator=(const Database &) = delete;
 
     // kAlreadyExists if the name is taken; kInvalidArgument for a reserved name, too many or
-    // repeated columns, or a layout that doesn't fit the page size.
+    // repeated columns, a layout that doesn't fit the page size, or inconsistent constraints
+    // (two primary keys, a foreign key to columns that aren't a key). A primary key's columns
+    // become NOT NULL.
     Result<Table *> CreateTable(TableSchema schema, Layout layout);
-    // kNotFound if there is no such table.
+    // kNotFound if there is no such table; kConstraintViolation if another table's foreign key
+    // refers to it.
     Status DropTable(std::string_view name);
+    // The tables with a foreign key that refers to `table` (which may include itself).
+    std::vector<Table *> ReferencingTables(const Table &table) const;
     // The table, or nullptr.
     Table *FindTable(std::string_view name) const;
     // Every user table, by name.
@@ -149,10 +201,12 @@ private:
                                              const std::string &layout,
                                              std::vector<ColumnSchema> columns, RowId catalog_row,
                                              std::vector<RowId> column_rows);
+    Status CheckConstraints(const TableSchema &schema) const;
 
     std::unique_ptr<Pager> pager_;
-    std::unique_ptr<TableStore> tables_;  // mapsql_tables
-    std::unique_ptr<TableStore> columns_; // mapsql_columns
+    std::unique_ptr<TableStore> tables_;      // mapsql_tables
+    std::unique_ptr<TableStore> columns_;     // mapsql_columns
+    std::unique_ptr<TableStore> constraints_; // mapsql_constraints
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;
     std::uint64_t next_id_ = 1;
 };

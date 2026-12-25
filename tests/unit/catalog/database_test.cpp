@@ -87,6 +87,36 @@ TEST_F(DatabaseTest, TablesAndRowsSurviveReopening)
               nullptr); // the catalog's own tables are hidden
 }
 
+TEST_F(DatabaseTest, ConstraintsSurviveReopening)
+{
+    TableSchema parent{"parent", {{"id", LogicalType::BigInt(), false, std::nullopt}}};
+    parent.constraints.push_back({ConstraintKind::kPrimaryKey, "parent_pkey", {0}});
+    MustCreate(parent, RowLayout(1));
+    TableSchema child{"child",
+                      {{"id", LogicalType::BigInt(), false, std::nullopt},
+                       {"parent", LogicalType::BigInt(), false, std::nullopt}}};
+    child.constraints.push_back({ConstraintKind::kUnique, "child_id_key", {0}});
+    child.constraints.push_back({ConstraintKind::kCheck, "child_check", {}, "id > 0"});
+    ConstraintSchema reference{ConstraintKind::kForeignKey, "child_parent_fkey", {1}};
+    reference.references = "parent";
+    reference.referenced_columns = {0};
+    reference.on_delete = ReferentialAction::kCascade;
+    reference.on_update = ReferentialAction::kSetNull;
+    child.constraints.push_back(reference);
+    MustCreate(child, RowLayout(2));
+    Reopen();
+    ASSERT_NE(database_->FindTable("child"), nullptr);
+    EXPECT_EQ(database_->FindTable("child")->Constraints(), child.constraints);
+    // The primary key made its column NOT NULL.
+    EXPECT_TRUE(database_->FindTable("parent")->Columns()[0].not_null);
+    EXPECT_EQ(database_->ReferencingTables(*database_->FindTable("parent")),
+              (std::vector<Table *>{database_->FindTable("child")}));
+    EXPECT_EQ(database_->DropTable("parent").Code(), ErrorCode::kConstraintViolation);
+    ASSERT_TRUE(database_->DropTable("child").IsOk());
+    Reopen();
+    EXPECT_TRUE(database_->DropTable("parent").IsOk());
+}
+
 TEST_F(DatabaseTest, RowsAreCheckedAgainstTheColumns)
 {
     Table &orders = MustCreate(Orders(), RowLayout(3));

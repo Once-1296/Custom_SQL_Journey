@@ -1,0 +1,184 @@
+# Constraints: PRIMARY KEY, UNIQUE, CHECK and FOREIGN KEY. A statement that breaks one changes
+# nothing; constraints are checked on the state the whole statement leaves.
+
+statement ok
+CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT UNIQUE, credit DECIMAL(8, 2) CHECK (credit >= 0))
+
+statement ok
+INSERT INTO customers VALUES (1, 'ada@x', 10), (2, 'bob@x', 0), (3, NULL, NULL)
+
+# A primary key is unique and NOT NULL.
+statement error rows of customers would share (id) = (1), which the PRIMARY KEY customers_pkey forbids
+INSERT INTO customers VALUES (1, 'new@x', 5)
+
+statement error the column customers.id can't be NULL
+INSERT INTO customers (email) VALUES ('nobody@x')
+
+# Two new rows can't share a key either, and a failing row adds nothing.
+statement error rows of customers would share (id) = (9), which the PRIMARY KEY customers_pkey forbids
+INSERT INTO customers VALUES (8, 'h@x', 1), (9, 'i@x', 1), (9, 'j@x', 1)
+
+query I
+SELECT count(*) FROM customers
+----
+3
+
+# UNIQUE lets any number of NULLs in.
+statement ok
+INSERT INTO customers VALUES (4, NULL, 1)
+
+statement error rows of customers would share (email) = ('ada@x'), which the UNIQUE customers_email_key forbids
+UPDATE customers SET email = 'ada@x' WHERE id = 2
+
+# Swapping two keys passes: only the final state counts.
+statement ok
+UPDATE customers SET id = 3 - id WHERE id IN (1, 2)
+
+query IT
+SELECT id, email FROM customers ORDER BY id
+----
+1	bob@x
+2	ada@x
+3	NULL
+4	NULL
+
+# A CHECK fails only when its condition is FALSE: NULL passes.
+statement error a row of customers breaks the CHECK constraint customers_credit_check: credit >= 0
+INSERT INTO customers VALUES (5, 'e@x', -1)
+
+statement error a row of customers breaks the CHECK constraint customers_credit_check: credit >= 0
+UPDATE customers SET credit = credit - 100
+
+# Table constraints can span columns and have names.
+statement ok
+CREATE TABLE seats (row_no INTEGER, seat INTEGER, holder TEXT, CONSTRAINT one_holder UNIQUE (row_no, seat), CHECK (seat BETWEEN 1 AND 30))
+
+statement ok
+INSERT INTO seats VALUES (1, 1, 'ada'), (1, 2, 'bob'), (2, 1, 'cy')
+
+statement error rows of seats would share (row_no, seat) = (1, 2), which the UNIQUE one_holder forbids
+INSERT INTO seats VALUES (1, 2, 'dee')
+
+statement error a row of seats breaks the CHECK constraint seats_check: seat BETWEEN 1 AND 30
+INSERT INTO seats VALUES (3, 31, 'eve')
+
+# A foreign key needs a row it refers to (NULL refers to nothing and passes).
+statement ok
+CREATE TABLE orders (id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customers, total INTEGER)
+
+statement ok
+INSERT INTO orders VALUES (10, 1, 5), (11, 1, 7), (12, 2, 3), (13, NULL, 1)
+
+statement error the FOREIGN KEY orders_customer_fkey of orders needs a row of customers for (customer) = (99)
+INSERT INTO orders VALUES (14, 99, 1)
+
+statement error the FOREIGN KEY orders_customer_fkey of orders needs a row of customers for (customer) = (98)
+UPDATE orders SET customer = 98 WHERE id = 10
+
+# By default (NO ACTION) a referenced row can't go away or change its key.
+statement error the FOREIGN KEY orders_customer_fkey of orders still refers to the row of customers with (id) = (1)
+DELETE FROM customers WHERE id = 1
+
+statement error the FOREIGN KEY orders_customer_fkey of orders still refers to the row of customers with (id) = (2)
+UPDATE customers SET id = 20 WHERE id = 2
+
+# A row nothing refers to can go.
+statement ok
+DELETE FROM customers WHERE id = 4
+
+statement error the table customers can't be dropped: a FOREIGN KEY of orders refers to it
+DROP TABLE customers
+
+# CASCADE, SET NULL and SET DEFAULT.
+statement ok
+CREATE TABLE parent (id INTEGER PRIMARY KEY)
+
+statement ok
+CREATE TABLE child (id INTEGER, p INTEGER DEFAULT 0 REFERENCES parent (id) ON DELETE CASCADE ON UPDATE CASCADE)
+
+statement ok
+CREATE TABLE loose (id INTEGER, p INTEGER REFERENCES parent ON DELETE SET NULL ON UPDATE SET DEFAULT)
+
+statement ok
+INSERT INTO parent VALUES (0), (1), (2)
+
+statement ok
+INSERT INTO child VALUES (100, 1), (101, 1), (102, 2)
+
+statement ok
+INSERT INTO loose VALUES (200, 1), (201, 2)
+
+statement ok
+UPDATE parent SET id = 5 WHERE id = 2
+
+query II rowsort
+SELECT id, p FROM child
+----
+100	1
+101	1
+102	5
+
+query II rowsort
+SELECT id, p FROM loose
+----
+200	1
+201	NULL
+
+statement ok
+DELETE FROM parent WHERE id = 1
+
+query II rowsort
+SELECT id, p FROM child
+----
+102	5
+
+query II rowsort
+SELECT id, p FROM loose
+----
+200	NULL
+201	NULL
+
+# A table can refer to itself, and cascades follow.
+statement ok
+CREATE TABLE tree (id INTEGER PRIMARY KEY, up INTEGER REFERENCES tree ON DELETE CASCADE)
+
+statement ok
+INSERT INTO tree VALUES (1, NULL), (2, 1), (3, 2), (4, NULL)
+
+statement ok
+DELETE FROM tree WHERE id = 1
+
+query I
+SELECT id FROM tree
+----
+4
+
+# Mistakes in definitions.
+statement error the table bad can have only one PRIMARY KEY
+CREATE TABLE bad (a INTEGER PRIMARY KEY, b INTEGER PRIMARY KEY)
+
+statement error REFERENCES names a table that doesn't exist: nowhere
+CREATE TABLE bad (a INTEGER REFERENCES nowhere)
+
+statement error the FOREIGN KEY bad_a_fkey must refer to the PRIMARY KEY or UNIQUE columns of orders
+CREATE TABLE bad (a INTEGER REFERENCES orders (total))
+
+statement error CHECK (nope > 1): there is no column nope
+CREATE TABLE bad (a INTEGER CHECK (nope > 1))
+
+statement error CHECK (a + 1): CHECK needs a BOOLEAN, not BIGINT
+CREATE TABLE bad (a INTEGER CHECK (a + 1))
+
+statement error two constraints of bad are named same
+CREATE TABLE bad (a INTEGER CONSTRAINT same UNIQUE, b INTEGER CONSTRAINT same UNIQUE)
+
+statement error the table bad has no column c
+CREATE TABLE bad (a INTEGER, UNIQUE (c))
+
+# Constraints survive in the catalog: SHOW COLUMNS shows the primary key's NOT NULL.
+query TTTT
+SHOW COLUMNS FROM orders
+----
+id	INTEGER	no	NULL
+customer	INTEGER	yes	NULL
+total	INTEGER	yes	NULL
