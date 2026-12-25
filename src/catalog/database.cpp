@@ -1,6 +1,7 @@
 #include "catalog/database.h"
 
 #include "common/crypto.h"
+#include "common/sql_text.h"
 #include "common/utf8.h"
 #include "storage/value_codec.h"
 
@@ -30,6 +31,14 @@ constexpr std::string_view kCatalogVersionSetting = "catalog_version";
 constexpr std::uint32_t kCatalogVersion = 2;
 constexpr std::size_t kUserFields = 6;
 constexpr std::size_t kVersionOneUserFields = 5;
+constexpr std::size_t kIndexesSlot = 7;
+constexpr std::size_t kIndexFields = 8;
+
+std::vector<LogicalType> IndexesTypes()
+{
+    return {LogicalType::Text(), LogicalType::BigInt(), LogicalType::Text(), LogicalType::Boolean(),
+            LogicalType::Text(), LogicalType::Text(),   LogicalType::Text(), LogicalType::BigInt()};
+}
 // More rounds than a client accepts in a challenge (client/remote.cpp) would lock everyone out.
 constexpr std::uint32_t kMaxPasswordIterations = 10'000'000;
 
@@ -301,6 +310,44 @@ std::vector<LogicalType> ColumnsTypes()
             LogicalType::Text(),   LogicalType::Boolean(), LogicalType::Text()};
 }
 
+std::vector<Value> IndexRow(std::uint64_t table_id, const TableIndex &index)
+{
+    const IndexSchema &schema = index.Schema();
+    std::vector<std::uint32_t> descending;
+    for (std::size_t i = 0; i < schema.descending.size(); ++i)
+    {
+        if (schema.descending[i])
+        {
+            descending.push_back(static_cast<std::uint32_t>(i));
+        }
+    }
+    return {Value::Text(schema.name),
+            Value::BigInt(static_cast<std::int64_t>(table_id)),
+            Value::Text(std::string(IndexKindName(schema.kind))),
+            Value::Boolean(schema.unique),
+            Value::Text(PositionsText(schema.columns)),
+            Value::Text(PositionsText(descending)),
+            Value::Text(schema.constraint),
+            Value::BigInt(index.Root().Value())};
+}
+
+// "(email) = ('ada@example.com')", for messages about a key.
+std::string DescribeIndexKey(const std::vector<ColumnSchema> &columns, const IndexSchema &index,
+                             std::span<const Value> row)
+{
+    std::string names;
+    std::string values;
+    for (std::size_t i = 0; i < index.columns.size(); ++i)
+    {
+        const Value &value = row[index.columns[i]];
+        names += (i > 0 ? ", " : "") + columns[index.columns[i]].name;
+        values += (i > 0 ? ", " : "") + (value.Type().IsText() && !value.IsNull()
+                                             ? QuoteSqlString(value.GetBytes())
+                                             : value.ToString());
+    }
+    return "(" + names + ") = (" + values + ")";
+}
+
 std::vector<std::uint32_t> AllColumns(std::size_t count)
 {
     std::vector<std::uint32_t> columns(count);
@@ -456,27 +503,85 @@ Status Table::CheckRow(std::span<const Value> row) const
     return Status::Ok();
 }
 
+TableIndex *Table::FindIndex(std::string_view name) const
+{
+    for (const std::unique_ptr<TableIndex> &index : indexes_)
+    {
+        if (index->Schema().name == name)
+        {
+            return index.get();
+        }
+    }
+    return nullptr;
+}
+
+TableIndex *Table::ConstraintIndex(std::string_view constraint) const
+{
+    for (const std::unique_ptr<TableIndex> &index : indexes_)
+    {
+        if (!index->Schema().constraint.empty() && index->Schema().constraint == constraint)
+        {
+            return index.get();
+        }
+    }
+    return nullptr;
+}
+
+Status Table::CheckKeys(std::span<const Value> row) const
+{
+    for (const std::unique_ptr<TableIndex> &index : indexes_)
+    {
+        MAPSQL_RETURN_IF_ERROR(index->CheckKey(row));
+    }
+    return Status::Ok();
+}
+
 Result<RowId> Table::Insert(std::span<const Value> row)
 {
     MAPSQL_RETURN_IF_ERROR(CheckRow(row));
-    return store_->Append(row);
+    MAPSQL_RETURN_IF_ERROR(CheckKeys(row));
+    MAPSQL_ASSIGN_OR_RETURN(const RowId id, store_->Append(row));
+    for (const std::unique_ptr<TableIndex> &index : indexes_)
+    {
+        MAPSQL_RETURN_IF_ERROR(index->Add(row, id));
+    }
+    return id;
 }
 
 Status Table::Delete(RowId id)
 {
+    if (!indexes_.empty())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::vector<Value> row, Get(id));
+        for (const std::unique_ptr<TableIndex> &index : indexes_)
+        {
+            MAPSQL_RETURN_IF_ERROR(index->Remove(row, id));
+        }
+    }
     return store_->Delete(id);
 }
 
 Result<RowId> Table::Update(RowId id, std::span<const Value> row)
 {
     MAPSQL_RETURN_IF_ERROR(CheckRow(row));
+    MAPSQL_RETURN_IF_ERROR(CheckKeys(row));
     MAPSQL_ASSIGN_OR_RETURN(const bool live, store_->IsLive(id));
     if (!live)
     {
         return Status(ErrorCode::kNotFound, "there is no row " + std::to_string(id.Value()));
     }
+    std::vector<Value> old;
+    if (!indexes_.empty())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(old, Get(id));
+    }
     // Append first: if that fails, the old row is still there.
     MAPSQL_ASSIGN_OR_RETURN(const RowId new_id, store_->Append(row));
+    for (const std::unique_ptr<TableIndex> &index : indexes_)
+    {
+        MAPSQL_RETURN_IF_ERROR(index->Remove(old, id));
+        MAPSQL_RETURN_IF_ERROR(index->Add(row, new_id));
+    }
     MAPSQL_RETURN_IF_ERROR(store_->Delete(id));
     return new_id;
 }
@@ -495,7 +600,12 @@ Status Table::Scan(const std::function<Status(RowId, std::span<const Value>)> &v
 
 Status Table::Truncate()
 {
-    return store_->Truncate();
+    MAPSQL_RETURN_IF_ERROR(store_->Truncate());
+    for (const std::unique_ptr<TableIndex> &index : indexes_)
+    {
+        MAPSQL_RETURN_IF_ERROR(index->Clear());
+    }
+    return Status::Ok();
 }
 
 Result<std::unique_ptr<Database>> Database::Create(std::unique_ptr<File> file,
@@ -576,6 +686,9 @@ Status Database::Bootstrap()
         SetSetting(std::string(kPasswordIterationsSetting), std::to_string(password_iterations_)));
     MAPSQL_RETURN_IF_ERROR(
         SetSetting(std::string(kCatalogVersionSetting), std::to_string(kCatalogVersion)));
+    MAPSQL_ASSIGN_OR_RETURN(index_store_,
+                            TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields)));
+    pager_->SetRoot(kIndexesSlot, index_store_->Root());
     return pager_->Flush();
 }
 
@@ -867,7 +980,7 @@ Status Database::Load()
             }
             return Status::Ok();
         }));
-    return tables_->Scan(
+    MAPSQL_RETURN_IF_ERROR(tables_->Scan(
         AllColumns(4),
         [&](RowId row, std::span<const Value> values) -> Status
         {
@@ -917,7 +1030,8 @@ Status Database::Load()
             next_id_ = std::max(next_id_, id + 1);
             by_name_.emplace(std::move(name), std::move(table));
             return Status::Ok();
-        });
+        }));
+    return LoadIndexes();
 }
 
 Result<std::unique_ptr<Table>> Database::LoadTable(std::uint64_t id, std::string name, PageId root,
@@ -1156,6 +1270,14 @@ Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
     table->name_ = schema.name;
     table->columns_ = std::move(schema.columns);
     table->constraints_ = std::move(schema.constraints);
+    // The layout map's indexes are made with the table, but kept in mapsql_indexes, not the map.
+    std::vector<IndexSchema> listed;
+    if (layout.indexes)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(listed,
+                                SchemasOf(*table, table->name_, table->columns_, *layout.indexes));
+        layout.indexes.reset();
+    }
     MAPSQL_ASSIGN_OR_RETURN(table->store_,
                             TableStore::Create(*pager_, table->ColumnTypes(), std::move(layout)));
     if (Status status = AddToCatalog(*table); !status.IsOk())
@@ -1166,6 +1288,11 @@ Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
     ++next_id_;
     Table *created = table.get();
     by_name_.emplace(schema.name, std::move(table));
+    MAPSQL_RETURN_IF_ERROR(IndexConstraints(*created));
+    for (IndexSchema &index : listed)
+    {
+        MAPSQL_RETURN_IF_ERROR(CreateIndex(created->name_, std::move(index)));
+    }
     return created;
 }
 
@@ -1186,6 +1313,7 @@ Status Database::DropTable(std::string_view name)
                               other->name_ + " refers to it");
         }
     }
+    MAPSQL_RETURN_IF_ERROR(DropIndexes(table));
     MAPSQL_RETURN_IF_ERROR(table.store_->Drop());
     MAPSQL_RETURN_IF_ERROR(RemoveFromCatalog(table));
     by_name_.erase(it);
@@ -1219,6 +1347,13 @@ Status Database::ChangeLayout(std::string_view name, Layout layout)
     {
         return Status(ErrorCode::kInvalidArgument, "the layout doesn't match the table's columns");
     }
+    std::vector<IndexSchema> secondary = SecondaryIndexes(*table);
+    if (layout.indexes)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(secondary,
+                                SchemasOf(*table, table->name_, table->columns_, *layout.indexes));
+        layout.indexes.reset();
+    }
     MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<TableStore> rewritten,
                             TableStore::Create(*pager_, table->ColumnTypes(), std::move(layout)));
     const Status copied = table->Scan([&](RowId, std::span<const Value> row)
@@ -1228,6 +1363,14 @@ Status Database::ChangeLayout(std::string_view name, Layout layout)
         static_cast<void>(rewritten->Drop());
         return copied;
     }
+    // The rows have new IDs (and maybe new row groups): every index is built again.
+    Result<std::vector<std::unique_ptr<TableIndex>>> indexes = PrepareIndexes(
+        *table, table->columns_, table->constraints_, std::move(secondary), *rewritten);
+    if (!indexes.IsOk())
+    {
+        static_cast<void>(rewritten->Drop());
+        return indexes.GetStatus();
+    }
     std::unique_ptr<TableStore> old = std::exchange(table->store_, std::move(rewritten));
     MAPSQL_RETURN_IF_ERROR(tables_->Delete(table->catalog_row_));
     const std::vector<Value> row = {
@@ -1235,6 +1378,7 @@ Status Database::ChangeLayout(std::string_view name, Layout layout)
         Value::BigInt(table->store_->Root().Value()),
         Value::Text(LayoutToJsonText(table->GetLayout(), table->ColumnNames(), false))};
     MAPSQL_ASSIGN_OR_RETURN(table->catalog_row_, tables_->Append(row));
+    MAPSQL_RETURN_IF_ERROR(InstallIndexes(*table, std::move(*indexes)));
     return old->Drop();
 }
 
@@ -1245,7 +1389,86 @@ Result<std::string> Database::LayoutJson(std::string_view name, bool pretty) con
     {
         return Status(ErrorCode::kNotFound, "there is no table " + std::string(name));
     }
-    return LayoutToJsonText(table->GetLayout(), table->ColumnNames(), pretty);
+    Layout layout = table->GetLayout();
+    layout.indexes = LayoutIndexes(*table);
+    return LayoutToJsonText(layout, table->ColumnNames(), pretty);
+}
+
+std::vector<LayoutIndex> Database::LayoutIndexes(const Table &table)
+{
+    std::vector<LayoutIndex> indexes;
+    for (const std::unique_ptr<TableIndex> &index : table.indexes_)
+    {
+        const IndexSchema &schema = index->Schema();
+        if (!schema.constraint.empty())
+        {
+            continue;
+        }
+        LayoutIndex listed{schema.name,
+                           std::string(IndexKindName(schema.kind)),
+                           schema.unique,
+                           schema.columns,
+                           {}};
+        for (std::size_t i = 0; i < schema.columns.size(); ++i)
+        {
+            if (i < schema.descending.size() && schema.descending[i])
+            {
+                listed.descending.push_back(schema.columns[i]);
+            }
+        }
+        indexes.push_back(std::move(listed));
+    }
+    return indexes;
+}
+
+Result<std::vector<IndexSchema>> Database::SchemasOf(const Table &table, const std::string &name,
+                                                     const std::vector<ColumnSchema> &columns,
+                                                     const std::vector<LayoutIndex> &indexes) const
+{
+    std::vector<IndexSchema> schemas;
+    std::set<std::string> taken;
+    for (const LayoutIndex &listed : indexes)
+    {
+        std::string index_name = listed.name;
+        if (index_name.empty())
+        {
+            std::string base = name;
+            for (const std::uint32_t column : listed.columns)
+            {
+                base += "_" + columns[column].name;
+            }
+            base += "_idx";
+            index_name = base;
+            for (int n = 1;; ++n)
+            {
+                const auto [owner, index] = FindIndex(index_name);
+                if (!taken.contains(index_name) && (index == nullptr || owner == &table))
+                {
+                    break;
+                }
+                index_name = base + std::to_string(n);
+            }
+        }
+        else if (const auto [owner, index] = FindIndex(index_name);
+                 index != nullptr && owner != &table)
+        {
+            return Status(ErrorCode::kAlreadyExists, "the index " + index_name + " already exists");
+        }
+        taken.insert(index_name);
+        IndexSchema schema{index_name,
+                           *IndexKindFromName(listed.kind),
+                           listed.unique,
+                           listed.columns,
+                           std::vector<bool>(listed.columns.size(), false),
+                           {}};
+        for (std::size_t i = 0; i < listed.columns.size(); ++i)
+        {
+            schema.descending[i] =
+                std::ranges::find(listed.descending, listed.columns[i]) != listed.descending.end();
+        }
+        schemas.push_back(std::move(schema));
+    }
+    return schemas;
 }
 
 Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> columns,
@@ -1311,6 +1534,28 @@ Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> c
             }
         }
     }
+    // The other indexes follow their columns; one whose column goes must be dropped first.
+    std::vector<IndexSchema> secondary;
+    for (const std::unique_ptr<TableIndex> &index : table->indexes_)
+    {
+        if (!index->Schema().constraint.empty())
+        {
+            continue;
+        }
+        IndexSchema schema = index->Schema();
+        for (std::uint32_t &column : schema.columns)
+        {
+            const auto to = moved.find(column);
+            if (to == moved.end())
+            {
+                return Status(ErrorCode::kConstraintViolation,
+                              "the index " + schema.name + " uses the column " +
+                                  table->columns_[column].name + "; drop the index first");
+            }
+            column = to->second;
+        }
+        secondary.push_back(std::move(schema));
+    }
     MAPSQL_ASSIGN_OR_RETURN(Layout layout, AdjustLayout(table->GetLayout(), sources));
     std::vector<LogicalType> types;
     for (const ColumnSchema &column : columns)
@@ -1351,11 +1596,19 @@ Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> c
         static_cast<void>(rewritten->Drop());
         return copied;
     }
+    Result<std::vector<std::unique_ptr<TableIndex>>> indexes =
+        PrepareIndexes(*table, columns, constraints, std::move(secondary), *rewritten);
+    if (!indexes.IsOk())
+    {
+        static_cast<void>(rewritten->Drop());
+        return indexes.GetStatus();
+    }
     MAPSQL_RETURN_IF_ERROR(RemoveFromCatalog(*table));
     std::unique_ptr<TableStore> old = std::exchange(table->store_, std::move(rewritten));
     table->columns_ = std::move(columns);
     table->constraints_ = std::move(constraints);
     MAPSQL_RETURN_IF_ERROR(AddToCatalog(*table));
+    MAPSQL_RETURN_IF_ERROR(InstallIndexes(*table, std::move(*indexes)));
     for (Table *other : referencing)
     {
         if (other == table)
@@ -1639,6 +1892,389 @@ std::vector<const UserSchema *> Database::Users() const
         users.push_back(&user.schema);
     }
     return users;
+}
+
+// ----- Indexes ----------------------------------------------------------------------------------
+
+Status Database::LoadIndexes()
+{
+    std::map<std::uint64_t, Table *> by_id;
+    for (const auto &[name, table] : by_name_)
+    {
+        by_id[table->id_] = table.get();
+    }
+    if (const PageId root = pager_->Root(kIndexesSlot); root.IsValid())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(
+            index_store_, TableStore::Open(*pager_, root, IndexesTypes(), RowLayout(kIndexFields)));
+        // Read the rows first, then open the indexes, so no page of the catalog stays pinned.
+        std::vector<std::pair<RowId, std::vector<Value>>> rows;
+        MAPSQL_RETURN_IF_ERROR(index_store_->Scan(
+            AllColumns(kIndexFields),
+            [&](RowId row, std::span<const Value> values)
+            {
+                rows.emplace_back(row, std::vector<Value>(values.begin(), values.end()));
+                return Status::Ok();
+            }));
+        for (const auto &[row, values] : rows)
+        {
+            for (const Value &value : values)
+            {
+                if (value.IsNull())
+                {
+                    return DamagedFile("the catalog has an index with missing fields");
+                }
+            }
+            const auto text = [&](std::size_t i) { return std::string(values[i].GetBytes()); };
+            const auto found = by_id.find(static_cast<std::uint64_t>(values[1].GetInteger()));
+            const std::optional<IndexKind> kind = IndexKindFromName(text(2));
+            const std::optional<std::vector<std::uint32_t>> columns = ParsePositions(text(4));
+            const std::optional<std::vector<std::uint32_t>> descending = ParsePositions(text(5));
+            if (found == by_id.end() || !kind || !columns || !descending || columns->empty())
+            {
+                return DamagedFile("the catalog's entry for the index " + text(0) +
+                                   " is inconsistent");
+            }
+            Table &table = *found->second;
+            IndexSchema schema{text(0),
+                               *kind,
+                               values[3].GetBoolean(),
+                               *columns,
+                               std::vector<bool>(columns->size(), false),
+                               text(6)};
+            for (const std::uint32_t column : *columns)
+            {
+                if (column >= table.columns_.size())
+                {
+                    return DamagedFile("the index " + schema.name +
+                                       " has a column its table lacks");
+                }
+            }
+            for (const std::uint32_t position : *descending)
+            {
+                if (position >= columns->size())
+                {
+                    return DamagedFile("the catalog's entry for the index " + schema.name +
+                                       " is inconsistent");
+                }
+                schema.descending[position] = true;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(
+                std::unique_ptr<TableIndex> index,
+                TableIndex::Open(*pager_, std::move(schema), table.ColumnTypes(),
+                                 table.GetLayout().row_group_size,
+                                 PageId(static_cast<std::uint32_t>(values[7].GetInteger()))));
+            table.indexes_.push_back(std::move(index));
+            table.index_rows_.push_back(row);
+        }
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(
+            index_store_, TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields)));
+        pager_->SetRoot(kIndexesSlot, index_store_->Root());
+    }
+    // A file from before Part 8 has no indexes for its keys yet: build them now.
+    for (const auto &[name, table] : by_name_)
+    {
+        MAPSQL_RETURN_IF_ERROR(IndexConstraints(*table));
+    }
+    return Status::Ok();
+}
+
+Result<std::unique_ptr<TableIndex>> Database::BuildIndex(const std::string &table,
+                                                         const std::vector<ColumnSchema> &columns,
+                                                         TableStore &store, IndexSchema schema,
+                                                         bool check_unique)
+{
+    MAPSQL_ASSIGN_OR_RETURN(
+        std::unique_ptr<TableIndex> index,
+        TableIndex::Create(*pager_, schema, store.Types(), store.GetLayout().row_group_size));
+    std::set<std::string> keys;
+    const Status built =
+        store.Scan(AllColumns(columns.size()),
+                   [&](RowId id, std::span<const Value> row) -> Status
+                   {
+                       MAPSQL_RETURN_IF_ERROR(index->CheckKey(row));
+                       if (check_unique && schema.unique)
+                       {
+                           // NULLs never collide, as in a UNIQUE constraint.
+                           const bool has_null = std::any_of(
+                               schema.columns.begin(), schema.columns.end(),
+                               [&](std::uint32_t column) { return row[column].IsNull(); });
+                           if (!has_null && !keys.insert(index->KeyOf(row)).second)
+                           {
+                               return Status(ErrorCode::kConstraintViolation,
+                                             "the UNIQUE index " + schema.name +
+                                                 " can't be made: two rows of " + table + " have " +
+                                                 DescribeIndexKey(columns, schema, row));
+                           }
+                       }
+                       return index->Add(row, id);
+                   });
+    if (!built.IsOk())
+    {
+        static_cast<void>(index->Drop());
+        return built;
+    }
+    return index;
+}
+
+Status Database::AddIndexToCatalog(Table &table, std::size_t index)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row,
+                            index_store_->Append(IndexRow(table.id_, *table.indexes_[index])));
+    if (index < table.index_rows_.size())
+    {
+        table.index_rows_[index] = row;
+    }
+    else
+    {
+        table.index_rows_.push_back(row);
+    }
+    return Status::Ok();
+}
+
+Status Database::IndexConstraints(Table &table)
+{
+    for (const ConstraintSchema &constraint : table.constraints_)
+    {
+        if ((constraint.kind != ConstraintKind::kPrimaryKey &&
+             constraint.kind != ConstraintKind::kUnique) ||
+            table.ConstraintIndex(constraint.name) != nullptr)
+        {
+            continue;
+        }
+        IndexSchema schema{FreeIndexName(constraint.name),
+                           IndexKind::kBTree,
+                           true,
+                           constraint.columns,
+                           std::vector<bool>(constraint.columns.size(), false),
+                           constraint.name};
+        MAPSQL_ASSIGN_OR_RETURN(
+            std::unique_ptr<TableIndex> index,
+            BuildIndex(table.name_, table.columns_, *table.store_, std::move(schema), false));
+        table.indexes_.push_back(std::move(index));
+        MAPSQL_RETURN_IF_ERROR(AddIndexToCatalog(table, table.indexes_.size() - 1));
+    }
+    return Status::Ok();
+}
+
+Status Database::DropIndexes(Table &table)
+{
+    for (std::size_t i = 0; i < table.indexes_.size(); ++i)
+    {
+        MAPSQL_RETURN_IF_ERROR(table.indexes_[i]->Drop());
+        MAPSQL_RETURN_IF_ERROR(index_store_->Delete(table.index_rows_[i]));
+    }
+    table.indexes_.clear();
+    table.index_rows_.clear();
+    return Status::Ok();
+}
+
+std::vector<IndexSchema> Database::SecondaryIndexes(const Table &table)
+{
+    std::vector<IndexSchema> secondary;
+    for (const std::unique_ptr<TableIndex> &index : table.indexes_)
+    {
+        if (index->Schema().constraint.empty())
+        {
+            secondary.push_back(index->Schema());
+        }
+    }
+    return secondary;
+}
+
+Result<std::vector<std::unique_ptr<TableIndex>>>
+Database::PrepareIndexes(const Table &table, const std::vector<ColumnSchema> &columns,
+                         const std::vector<ConstraintSchema> &constraints,
+                         std::vector<IndexSchema> secondary, TableStore &store)
+{
+    // Names the new indexes may not take: other tables' indexes', and each other's.
+    std::set<std::string> taken;
+    for (const IndexSchema &schema : secondary)
+    {
+        taken.insert(schema.name);
+    }
+    const auto free = [&](const std::string &base)
+    {
+        const auto usable = [&](const std::string &name)
+        {
+            const auto [owner, index] = FindIndex(name);
+            return !taken.contains(name) && (index == nullptr || owner == &table);
+        };
+        std::string name = base;
+        for (int n = 1; !usable(name); ++n)
+        {
+            name = base + std::to_string(n);
+        }
+        taken.insert(name);
+        return name;
+    };
+    std::vector<IndexSchema> schemas;
+    for (const ConstraintSchema &constraint : constraints)
+    {
+        if (constraint.kind != ConstraintKind::kPrimaryKey &&
+            constraint.kind != ConstraintKind::kUnique)
+        {
+            continue;
+        }
+        const TableIndex *existing = table.ConstraintIndex(constraint.name);
+        schemas.push_back(
+            IndexSchema{existing != nullptr && !taken.contains(existing->Schema().name)
+                            ? *taken.insert(existing->Schema().name).first
+                            : free(constraint.name),
+                        IndexKind::kBTree, true, constraint.columns,
+                        std::vector<bool>(constraint.columns.size(), false), constraint.name});
+    }
+    const std::size_t constraint_indexes = schemas.size();
+    for (IndexSchema &schema : secondary)
+    {
+        schemas.push_back(std::move(schema));
+    }
+    std::vector<std::unique_ptr<TableIndex>> built;
+    for (std::size_t i = 0; i < schemas.size(); ++i)
+    {
+        Result<std::unique_ptr<TableIndex>> index =
+            BuildIndex(table.name_, columns, store, std::move(schemas[i]), i >= constraint_indexes);
+        if (!index.IsOk())
+        {
+            for (const std::unique_ptr<TableIndex> &done : built)
+            {
+                static_cast<void>(done->Drop());
+            }
+            return index.GetStatus();
+        }
+        built.push_back(std::move(*index));
+    }
+    return built;
+}
+
+Status Database::InstallIndexes(Table &table, std::vector<std::unique_ptr<TableIndex>> indexes)
+{
+    MAPSQL_RETURN_IF_ERROR(DropIndexes(table));
+    table.indexes_ = std::move(indexes);
+    for (std::size_t i = 0; i < table.indexes_.size(); ++i)
+    {
+        MAPSQL_RETURN_IF_ERROR(AddIndexToCatalog(table, i));
+    }
+    return Status::Ok();
+}
+
+Status Database::CreateIndex(std::string_view table_name, IndexSchema index)
+{
+    Table *table = FindTable(table_name);
+    if (table == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no table " + std::string(table_name));
+    }
+    const auto invalid = [](std::string message)
+    { return Status(ErrorCode::kInvalidArgument, std::move(message)); };
+    if (index.name.empty())
+    {
+        return invalid("an index needs a name");
+    }
+    if (FindIndex(index.name).second != nullptr)
+    {
+        return Status(ErrorCode::kAlreadyExists, "the index " + index.name + " already exists");
+    }
+    if (index.columns.empty())
+    {
+        return invalid("an index needs at least one column");
+    }
+    std::set<std::uint32_t> seen;
+    for (const std::uint32_t column : index.columns)
+    {
+        if (column >= table->columns_.size())
+        {
+            return invalid("the table " + table->name_ + " has no column " +
+                           std::to_string(column));
+        }
+        if (!seen.insert(column).second)
+        {
+            return invalid("the column " + table->columns_[column].name +
+                           " appears twice in the index " + index.name);
+        }
+    }
+    if (index.descending.empty())
+    {
+        index.descending.assign(index.columns.size(), false);
+    }
+    if (index.descending.size() != index.columns.size())
+    {
+        return invalid("the index " + index.name + " needs an order for each column");
+    }
+    if (index.kind == IndexKind::kZoneMap && index.unique)
+    {
+        return invalid("a zone map can't be UNIQUE");
+    }
+    if (index.kind != IndexKind::kBTree &&
+        std::find(index.descending.begin(), index.descending.end(), true) != index.descending.end())
+    {
+        return invalid("only a B+tree index has an order (ASC or DESC)");
+    }
+    index.constraint.clear();
+    MAPSQL_ASSIGN_OR_RETURN(
+        std::unique_ptr<TableIndex> built,
+        BuildIndex(table->name_, table->columns_, *table->store_, std::move(index), true));
+    table->indexes_.push_back(std::move(built));
+    return AddIndexToCatalog(*table, table->indexes_.size() - 1);
+}
+
+Status Database::DropIndex(std::string_view name)
+{
+    const auto [table, index] = FindIndex(name);
+    if (index == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no index " + std::string(name));
+    }
+    if (!index->Schema().constraint.empty())
+    {
+        return Status(ErrorCode::kConstraintViolation,
+                      "the index " + std::string(name) + " belongs to the constraint " +
+                          index->Schema().constraint + " of " + table->name_ +
+                          "; it goes when the constraint does");
+    }
+    for (std::size_t i = 0; i < table->indexes_.size(); ++i)
+    {
+        if (table->indexes_[i].get() == index)
+        {
+            MAPSQL_RETURN_IF_ERROR(index->Drop());
+            MAPSQL_RETURN_IF_ERROR(index_store_->Delete(table->index_rows_[i]));
+            table->indexes_.erase(table->indexes_.begin() + static_cast<std::ptrdiff_t>(i));
+            table->index_rows_.erase(table->index_rows_.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    return Status::Ok();
+}
+
+std::pair<Table *, TableIndex *> Database::FindIndex(std::string_view name) const
+{
+    for (const auto &[table_name, table] : by_name_)
+    {
+        if (TableIndex *index = table->FindIndex(name))
+        {
+            return {table.get(), index};
+        }
+    }
+    return {nullptr, nullptr};
+}
+
+std::string Database::FreeIndexName(const std::string &base) const
+{
+    if (FindIndex(base).second == nullptr)
+    {
+        return base;
+    }
+    for (int n = 1;; ++n)
+    {
+        std::string name = base + std::to_string(n);
+        if (FindIndex(name).second == nullptr)
+        {
+            return name;
+        }
+    }
 }
 
 Status Database::Flush()

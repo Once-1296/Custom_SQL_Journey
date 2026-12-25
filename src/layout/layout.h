@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -58,6 +59,18 @@ struct ColumnGroup
     bool operator==(const ColumnGroup &) const = default;
 };
 
+// An index a layout map declares (its "indexes" key), with columns by position.
+struct LayoutIndex
+{
+    std::string name;           // empty: the default, table_column_..._idx
+    std::string kind = "btree"; // "btree", "hash" or "zonemap"
+    bool unique = false;
+    std::vector<std::uint32_t> columns;
+    std::vector<std::uint32_t> descending; // which of `columns` sort descending
+
+    bool operator==(const LayoutIndex &) const = default;
+};
+
 struct Layout
 {
     LayoutKind kind = LayoutKind::kRow;
@@ -66,6 +79,10 @@ struct Layout
     std::vector<ColumnGroup> groups;
     // One per column of the table.
     std::vector<Encoding> encodings;
+    // The indexes the map lists, if it has the "indexes" key: the table's indexes are made to
+    // be exactly these (besides its constraints'). Never stored with the layout itself: the
+    // catalog keeps indexes apart and fills this in for SHOW LAYOUT.
+    std::optional<std::vector<LayoutIndex>> indexes;
 
     bool operator==(const Layout &) const = default;
 };

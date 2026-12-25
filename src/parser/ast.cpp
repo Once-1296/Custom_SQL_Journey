@@ -887,6 +887,10 @@ std::optional<ShowStmt::What> ShowStmt::GetWhat() const
         {
             return What::kLayout;
         }
+        if (word == "INDEXES")
+        {
+            return What::kIndexes;
+        }
         return std::nullopt;
     }
     return std::nullopt;

@@ -184,6 +184,8 @@ TEST(DatabaseUpgradeTest, APartSevenFileGetsTheSuperuserFlag)
         EXPECT_EQ(database->FindUser("ada")->credentials->iterations, 1000u);
         EXPECT_FALSE(database->FindUser("bob")->credentials.has_value());
         EXPECT_EQ(database->FindTable("kept")->RowCount(), 2u);
+        // The file had no index catalog; opening it made one (it has no keys to index).
+        EXPECT_TRUE(database->FindTable("kept")->Indexes().empty());
         ASSERT_TRUE(
             database->ReplaceUser({"ada", database->FindUser("ada")->credentials, true}).IsOk());
         ASSERT_TRUE(database->Flush().IsOk());
@@ -193,6 +195,129 @@ TEST(DatabaseUpgradeTest, APartSevenFileGetsTheSuperuserFlag)
     EXPECT_EQ(reopened->Users().size(), 2u);
     reopened.reset();
     std::filesystem::remove(path);
+}
+
+// ----- Indexes ------------------------------------------------------------------------------
+
+// The rows an index finds for a key in its first column.
+std::vector<std::uint64_t> Found(Table &table, std::string_view index, const Value &key)
+{
+    std::vector<std::uint64_t> ids;
+    TableIndex *found = table.FindIndex(index);
+    EXPECT_NE(found, nullptr) << index;
+    const std::vector<Value> keys = {key};
+    std::vector<RowId> rows;
+    if (BTreeIndex *tree = dyn_cast<BTreeIndex>(found))
+    {
+        rows = tree->Find(keys).Value();
+    }
+    else if (HashTableIndex *hash = dyn_cast<HashTableIndex>(found))
+    {
+        rows = hash->Find(keys).Value();
+    }
+    for (const RowId id : rows)
+    {
+        ids.push_back(id.Value());
+    }
+    return ids;
+}
+
+TEST_F(DatabaseTest, IndexesSurviveReopeningAndFollowEveryChange)
+{
+    Table *orders = &MustCreate(Orders(), RowLayout(3));
+    ASSERT_TRUE(
+        database_->CreateIndex("orders", {"by_status", IndexKind::kBTree, false, {1}}).IsOk());
+    ASSERT_TRUE(database_->CreateIndex("orders", {"by_id", IndexKind::kHash, false, {0}}).IsOk());
+    const RowId first = orders->Insert(Order(1, "new", 100)).Value();
+    ASSERT_TRUE(orders->Insert(Order(2, "paid", 200)).IsOk());
+    const RowId third = orders->Insert(Order(3, "new", 300)).Value();
+    EXPECT_EQ(Found(*orders, "by_status", Value::Text("new", LogicalType::Varchar(8))),
+              (std::vector<std::uint64_t>{first.Value(), third.Value()}));
+    Reopen();
+    orders = database_->FindTable("orders");
+    ASSERT_EQ(orders->Indexes().size(), 2u);
+    const RowId moved = orders->Update(first, Order(1, "paid", 100)).Value();
+    ASSERT_TRUE(orders->Delete(third).IsOk());
+    EXPECT_TRUE(Found(*orders, "by_status", Value::Text("new", LogicalType::Varchar(8))).empty());
+    EXPECT_EQ(Found(*orders, "by_id", Value::BigInt(1)),
+              (std::vector<std::uint64_t>{moved.Value()}));
+    ASSERT_TRUE(database_->DropIndex("by_status").IsOk());
+    Reopen();
+    EXPECT_EQ(database_->FindIndex("by_status").second, nullptr);
+    EXPECT_NE(database_->FindIndex("by_id").second, nullptr);
+}
+
+TEST_F(DatabaseTest, KeysGetTheirIndexesAndDroppingATableDropsThem)
+{
+    TableSchema schema = Orders();
+    schema.constraints = {{ConstraintKind::kPrimaryKey, "orders_pkey", {0}}};
+    Table &orders = MustCreate(schema, RowLayout(3));
+    for (int i = 0; i < 2000; ++i)
+    {
+        ASSERT_TRUE(orders.Insert(Order(i, "x", i)).IsOk());
+    }
+    ASSERT_NE(database_->FindIndex("orders_pkey").second, nullptr);
+    EXPECT_EQ(database_->FindIndex("orders_pkey").second->Schema().constraint, "orders_pkey");
+    ASSERT_TRUE(
+        database_->CreateIndex("orders", {"by_amount", IndexKind::kZoneMap, false, {2}}).IsOk());
+    const std::uint32_t free_before = database_->GetPager().FreePageCount();
+    ASSERT_TRUE(database_->DropTable("orders").IsOk());
+    EXPECT_EQ(database_->FindIndex("orders_pkey").second, nullptr);
+    EXPECT_EQ(database_->FindIndex("by_amount").second, nullptr);
+    // The table's pages and its indexes' are free again (less a few the catalog's own deletes
+    // take for their bitmaps).
+    EXPECT_GT(database_->GetPager().FreePageCount(), free_before + 20);
+}
+
+// SHOW LAYOUT lists the indexes, and SET LAYOUT with that JSON gives the same table back; a map
+// without "indexes" leaves them alone, and one with an empty list drops them.
+TEST_F(DatabaseTest, LayoutMapsCarryIndexes)
+{
+    const std::vector<std::string> names = {"id", "status", "amount"};
+    const Layout with = ParseLayout(R"({"layout": "column", "indexes": [{"columns": ["status"]},
+        {"name": "big", "columns": ["amount", "id"], "descending": ["id"]}]})",
+                                    names)
+                            .Value();
+    MustCreate(Orders(), with);
+    ASSERT_NE(database_->FindIndex("orders_status_idx").second, nullptr);
+    const std::string shown = database_->LayoutJson("orders", false).Value();
+    EXPECT_EQ(shown,
+              R"({"layout":"column","row_group_size":2048,"indexes":[{"name":"orders_status_idx",)"
+              R"("columns":["status"],"using":"btree","unique":false,"descending":[]},)"
+              R"({"name":"big","columns":["amount","id"],"using":"btree","unique":false,)"
+              R"("descending":["id"]}]})");
+    ASSERT_TRUE(database_->ChangeLayout("orders", ParseLayout(shown, names).Value()).IsOk());
+    EXPECT_EQ(database_->LayoutJson("orders", false).Value(), shown);
+    ASSERT_TRUE(
+        database_->ChangeLayout("orders", ParseLayout(R"({"layout": "row"})", names).Value())
+            .IsOk());
+    EXPECT_NE(database_->FindIndex("big").second, nullptr);
+    ASSERT_TRUE(database_
+                    ->ChangeLayout(
+                        "orders", ParseLayout(R"({"layout": "row", "indexes": []})", names).Value())
+                    .IsOk());
+    EXPECT_EQ(database_->FindIndex("big").second, nullptr);
+    EXPECT_EQ(database_->LayoutJson("orders", false).Value(),
+              R"({"layout":"row","row_group_size":2048})");
+}
+
+// A rewrite whose new rows break a UNIQUE index (two doubles that become one integer) changes
+// nothing: the indexes are built before anything is replaced.
+TEST_F(DatabaseTest, ARewriteThatBreaksAUniqueIndexLeavesTheTableAsItWas)
+{
+    MustCreate({"m", {{"x", LogicalType::Double(), false, std::nullopt}}}, RowLayout(1));
+    Table &table = *database_->FindTable("m");
+    ASSERT_TRUE(table.Insert(std::vector<Value>{Value::Double(1.2)}).IsOk());
+    ASSERT_TRUE(table.Insert(std::vector<Value>{Value::Double(1.4)}).IsOk());
+    ASSERT_TRUE(database_->CreateIndex("m", {"m_x", IndexKind::kBTree, true, {0}}).IsOk());
+    const auto round = [](const Value &value, const LogicalType &) -> Result<Value>
+    { return Value::Integer(static_cast<std::int32_t>(value.GetDouble())); };
+    const Status status = database_->RewriteTable(
+        "m", {{"x", LogicalType::Integer(), false, std::nullopt}}, {}, {ColumnSource{0}}, round);
+    EXPECT_EQ(status.Message(), "the UNIQUE index m_x can't be made: two rows of m have (x) = (1)");
+    EXPECT_EQ(table.Columns()[0].type, LogicalType::Double());
+    EXPECT_EQ(Rows(table).size(), 2u);
+    EXPECT_NE(database_->FindIndex("m_x").second, nullptr);
 }
 
 TEST_F(DatabaseTest, RowsAreCheckedAgainstTheColumns)

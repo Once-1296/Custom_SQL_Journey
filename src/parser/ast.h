@@ -526,10 +526,11 @@ public:
         kTables,
         kColumns,
         kLayout,
+        kIndexes,
     };
     // What is shown, from the word after SHOW; nullopt after a syntax error.
     std::optional<What> GetWhat() const;
-    // The table of SHOW COLUMNS FROM t and SHOW LAYOUT t.
+    // The table of SHOW COLUMNS FROM t, SHOW LAYOUT t and SHOW INDEXES FROM t.
     std::optional<NameChain> Table() const;
 };
 

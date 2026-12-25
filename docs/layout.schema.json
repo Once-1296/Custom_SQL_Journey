@@ -44,6 +44,45 @@
       "description": "Encodings of columns in column-format groups.",
       "type": "object",
       "additionalProperties": {"enum": ["plain", "dict"]}
+    },
+    "indexes": {
+      "description": "The table's indexes, besides its constraints' own. See layouts.md#indexes.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "The index's name; by default the table, the columns and idx.",
+            "type": "string",
+            "minLength": 1
+          },
+          "columns": {
+            "description": "The indexed columns, in key order.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          },
+          "using": {
+            "description": "btree: equality and ranges; hash: equality; zonemap: lets scans skip row groups.",
+            "enum": ["btree", "hash", "zonemap"],
+            "default": "btree"
+          },
+          "unique": {
+            "description": "Whether two rows may not share a key (btree and hash only).",
+            "type": "boolean",
+            "default": false
+          },
+          "descending": {
+            "description": "Columns of a B+tree whose order is descending.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          }
+        },
+        "required": ["columns"],
+        "additionalProperties": false
+      }
     }
   },
   "required": ["layout"],

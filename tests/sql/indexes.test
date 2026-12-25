@@ -1,0 +1,164 @@
+# Indexes: B+trees, hash indexes and zone maps. They make finding rows faster and never change
+# what a statement does, so every query here gives the same rows with or without them.
+
+statement ok
+CREATE TABLE people (id BIGINT PRIMARY KEY, email TEXT UNIQUE, city TEXT, age INTEGER)
+
+statement ok
+INSERT INTO people VALUES (1, 'ada@example.com', 'London', 36), (2, 'bob@example.com', 'Paris', 25), (3, NULL, 'London', NULL), (4, 'cy@example.com', NULL, 52)
+
+# The keys have indexes of their own, named after their constraints.
+query TTTBTT rowsort
+SHOW INDEXES
+----
+people_email_key	people	btree	TRUE	email	people_email_key
+people_pkey	people	btree	TRUE	id	people_pkey
+
+statement ok
+CREATE INDEX people_by_city ON people (city, age DESC)
+
+statement ok
+CREATE INDEX people_by_age ON people USING zonemap (age)
+
+statement ok
+CREATE UNIQUE INDEX people_by_email ON people USING hash (email)
+
+query TTTBTT rowsort
+SHOW INDEXES FROM people
+----
+people_by_age	people	zonemap	FALSE	age	NULL
+people_by_city	people	btree	FALSE	city, age DESC	NULL
+people_by_email	people	hash	TRUE	email	NULL
+people_email_key	people	btree	TRUE	email	people_email_key
+people_pkey	people	btree	TRUE	id	people_pkey
+
+# Rows come out the same, whatever indexes there are.
+query IT rowsort
+SELECT id, email FROM people WHERE city = 'London'
+----
+1	ada@example.com
+3	NULL
+
+# Every change keeps the indexes up to date.
+statement ok
+UPDATE people SET city = 'Rome' WHERE id = 2
+
+statement ok
+DELETE FROM people WHERE id = 4
+
+statement ok
+INSERT INTO people VALUES (5, 'dee@example.com', 'Rome', 41)
+
+query IT rowsort
+SELECT id, city FROM people WHERE city = 'Rome'
+----
+2	Rome
+5	Rome
+
+statement ok
+TRUNCATE people
+
+statement ok
+INSERT INTO people VALUES (6, 'eve@example.com', 'Oslo', 30)
+
+query I
+SELECT count(*) FROM people
+----
+1
+
+# Definitions an index can't have.
+statement error the index people_by_city already exists
+CREATE INDEX people_by_city ON people (email)
+
+statement ok
+CREATE INDEX IF NOT EXISTS people_by_city ON people (email)
+
+statement error there is no table nobody
+CREATE INDEX i ON nobody (a)
+
+statement error the table people has no column town
+CREATE INDEX i ON people (town)
+
+statement error the column city appears twice in the index i
+CREATE INDEX i ON people (city, city)
+
+statement error bitmap is not an index kind; use btree, hash or zonemap
+CREATE INDEX i ON people USING bitmap (city)
+
+statement error a zone map can't be UNIQUE
+CREATE UNIQUE INDEX i ON people USING zonemap (age)
+
+statement error only a B+tree index has an order (ASC or DESC)
+CREATE INDEX i ON people USING hash (city DESC)
+
+# A UNIQUE index refuses rows that share a key; NULLs never do.
+statement ok
+CREATE TABLE tags (name TEXT, owner INTEGER)
+
+statement ok
+INSERT INTO tags VALUES ('red', 1), ('blue', NULL), ('red', 2), ('green', NULL)
+
+statement error the UNIQUE index tags_name can't be made: two rows of tags have (name) = ('red')
+CREATE UNIQUE INDEX tags_name ON tags (name)
+
+statement ok
+CREATE UNIQUE INDEX tags_owner ON tags (owner)
+
+# Dropping.
+statement error the index people_pkey belongs to the constraint people_pkey of people; it goes when the constraint does
+DROP INDEX people_pkey
+
+statement ok
+DROP INDEX people_by_email
+
+statement error there is no index people_by_email
+DROP INDEX people_by_email
+
+statement ok
+DROP INDEX IF EXISTS people_by_email
+
+# ALTER TABLE keeps indexes with their columns.
+statement ok
+ALTER TABLE people RENAME COLUMN city TO town
+
+statement error the index people_by_city uses the column town; drop the index first
+ALTER TABLE people DROP COLUMN town
+
+statement ok
+ALTER TABLE people ALTER COLUMN age TYPE BIGINT
+
+query IT
+SELECT id, town FROM people WHERE town = 'Oslo'
+----
+6	Oslo
+
+# Dropping a table drops its indexes.
+statement ok
+DROP TABLE tags
+
+query TTTBTT rowsort
+SHOW INDEXES FROM people
+----
+people_by_age	people	zonemap	FALSE	age	NULL
+people_by_city	people	btree	FALSE	town, age DESC	NULL
+people_email_key	people	btree	TRUE	email	people_email_key
+people_pkey	people	btree	TRUE	id	people_pkey
+
+# A key longer than an index can hold: 491 bytes with 4 KiB pages. A text key takes its bytes
+# plus 3 (a tag and an end marker), so 488 characters fit and 489 don't.
+statement ok
+CREATE TABLE notes (body TEXT)
+
+statement ok
+CREATE INDEX notes_by_body ON notes (body)
+
+statement ok
+INSERT INTO notes VALUES (replace('                                                                                                                          ', ' ', 'abcd'))
+
+statement error the key of the index notes_by_body would be 492 bytes; with this database's page size a key can be at most 491 bytes
+INSERT INTO notes VALUES (replace('                                                                                                                          ', ' ', 'abcd') || 'x')
+
+query I
+SELECT count(*) FROM notes
+----
+1

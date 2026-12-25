@@ -100,9 +100,9 @@ TEST(ShellTest, AStatementAfterAnErrorStillRuns)
 
 TEST(ShellTest, StatementsThatArriveLaterSaySo)
 {
-    const Session session = RunSession("CREATE INDEX i ON t (a);\nBEGIN;\n");
+    const Session session = RunSession("CREATE ROLE analyst;\nBEGIN;\n");
     EXPECT_EQ(session.exit_code, 1);
-    EXPECT_EQ(session.err, "error: indexes arrive in Part 8 of the roadmap\n"
+    EXPECT_EQ(session.err, "error: roles and privileges arrive in Part 10 of the roadmap\n"
                            "error: transactions arrive in Part 9 of the roadmap\n");
 }
 

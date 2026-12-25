@@ -93,7 +93,7 @@ TEST(LayoutTest, MistakesAreReportedWithTheirPath)
               "invalid layout: layout: expected a string, found a number");
     EXPECT_EQ(ErrorOf(R"({"layout": "row", "page_size": 8192})"),
               "invalid layout: unknown key \"page_size\" (the keys are \"layout\", "
-              "\"row_group_size\", \"groups\", \"encodings\")");
+              "\"row_group_size\", \"groups\", \"encodings\", \"indexes\")");
     EXPECT_EQ(ErrorOf(R"({"layout": "row", "row_group_size": 0})"),
               "invalid layout: row_group_size: expected a whole number from 1 to 1048576");
     EXPECT_EQ(ErrorOf(R"({"layout": "row", "row_group_size": 1.5})"),
@@ -146,8 +146,53 @@ TEST(LayoutTest, ErrorCodesSayWhatKindOfMistake)
         "the text");
     EXPECT_EQ(ParseLayout(R"({"layout": "rows"})", kColumns).GetStatus().Code(),
               ErrorCode::kInvalidArgument);
-    EXPECT_EQ(ParseLayout(R"({"layout": "row", "indexes": []})", kColumns).GetStatus().Code(),
-              ErrorCode::kNotSupported);
+}
+
+TEST(LayoutTest, IndexesAreReadWithTheirDefaults)
+{
+    const Layout layout = MustParse(
+        R"({"layout": "row", "indexes": [{"columns": ["kind"]},
+            {"name": "by_amount", "columns": ["amount", "id"], "using": "btree", "unique": true,
+             "descending": ["id"]}]})");
+    ASSERT_TRUE(layout.indexes.has_value());
+    EXPECT_EQ(*layout.indexes,
+              (std::vector<LayoutIndex>{{"", "btree", false, {1}, {}},
+                                        {"by_amount", "btree", true, {2, 0}, {0}}}));
+    EXPECT_FALSE(MustParse(R"({"layout": "row"})").indexes.has_value()); // no key: leave them be
+    EXPECT_TRUE(MustParse(R"({"layout": "row", "indexes": []})").indexes->empty());
+}
+
+TEST(LayoutTest, IndexMistakesAreReportedWithTheirPath)
+{
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": {}})"),
+              "invalid layout: indexes: expected an array, found an object");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{}]})"),
+              "invalid layout: indexes[0]: the key \"columns\" is missing");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"columns": []}]})"),
+              "invalid layout: indexes[0].columns: an index needs at least one column");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"columns": ["amont"]}]})"),
+              "invalid layout: indexes[0].columns[0]: there is no column \"amont\"");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"columns": ["id", "id"]}]})"),
+              "invalid layout: indexes[0].columns[1]: \"id\" is in the index twice");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"columns": ["id"], "using": "bitmap"}]})"),
+              "invalid layout: indexes[0].using: \"bitmap\" is not an index kind; use "
+              "\"btree\", \"hash\" or \"zonemap\"");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"columns": ["id"], "using": "zonemap",
+                                                         "unique": true}]})"),
+              "invalid layout: indexes[0].unique: a zone map can't be unique");
+    EXPECT_EQ(
+        ErrorOf(R"({"layout": "row", "indexes": [{"columns": ["id"], "descending": ["note"]}]})"),
+        "invalid layout: indexes[0].descending[0]: \"note\" is not one of the index's "
+        "columns");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"columns": ["id"], "using": "hash",
+                                                         "descending": ["id"]}]})"),
+              "invalid layout: indexes[0].descending[0]: only a B+tree index has an order");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"name": "a", "columns": ["id"]},
+                                                        {"name": "a", "columns": ["note"]}]})"),
+              "invalid layout: indexes[1].name: two indexes are named \"a\"");
+    EXPECT_EQ(ErrorOf(R"({"layout": "row", "indexes": [{"columns": ["id"], "size": 3}]})"),
+              "invalid layout: indexes[0]: unknown key \"size\" (the keys are \"name\", "
+              "\"columns\", \"using\", \"unique\", \"descending\")");
 }
 
 TEST(LayoutTest, TheNormalizedJsonSpellsOutEveryDefault)

@@ -43,12 +43,6 @@ Status CheckKeys(const JsonValue &object, std::span<const std::string_view> allo
 {
     for (const auto &[key, value] : object.AsObject())
     {
-        if (key == "indexes" && path.empty())
-        {
-            return Status(ErrorCode::kNotSupported,
-                          "invalid layout: indexes in layout maps arrive in Part 8 of the "
-                          "roadmap");
-        }
         if (std::ranges::find(allowed, key) == allowed.end())
         {
             std::string known;
@@ -173,13 +167,129 @@ Result<Layout> ParseLayout(std::string_view json, std::span<const std::string> c
     return LayoutFromJson(*parsed, columns);
 }
 
+namespace
+{
+
+// The "indexes" key: a list of {name?, columns, using?, unique?, descending?}.
+Result<std::vector<LayoutIndex>> IndexesFromJson(const JsonValue &json,
+                                                 std::span<const std::string> columns)
+{
+    MAPSQL_RETURN_IF_ERROR(Expect(json, JsonValue::Kind::kArray, "indexes"));
+    std::vector<LayoutIndex> indexes;
+    for (std::size_t i = 0; i < json.AsArray().size(); ++i)
+    {
+        const JsonValue &item = json.AsArray()[i];
+        const std::string path = "indexes[" + std::to_string(i) + "]";
+        if (!item.IsObject())
+        {
+            return Invalid(path, "an index is a JSON object, such as {\"columns\": [\"id\"]}");
+        }
+        static constexpr std::string_view kIndexKeys[] = {"name", "columns", "using", "unique",
+                                                          "descending"};
+        MAPSQL_RETURN_IF_ERROR(CheckKeys(item, kIndexKeys, path));
+        LayoutIndex index;
+        if (const JsonValue *name = item.Find("name"))
+        {
+            MAPSQL_RETURN_IF_ERROR(Expect(*name, JsonValue::Kind::kString, path + ".name"));
+            if (name->AsString().empty())
+            {
+                return Invalid(path + ".name", "an index's name can't be empty");
+            }
+            for (const LayoutIndex &other : indexes)
+            {
+                if (other.name == name->AsString())
+                {
+                    return Invalid(path + ".name",
+                                   "two indexes are named " + Quoted(name->AsString()));
+                }
+            }
+            index.name = name->AsString();
+        }
+        const JsonValue *names = item.Find("columns");
+        if (names == nullptr)
+        {
+            return Invalid(path, "the key \"columns\" is missing");
+        }
+        MAPSQL_RETURN_IF_ERROR(Expect(*names, JsonValue::Kind::kArray, path + ".columns"));
+        if (names->AsArray().empty())
+        {
+            return Invalid(path + ".columns", "an index needs at least one column");
+        }
+        for (std::size_t c = 0; c < names->AsArray().size(); ++c)
+        {
+            const std::string column_path = path + ".columns[" + std::to_string(c) + "]";
+            const JsonValue &name = names->AsArray()[c];
+            MAPSQL_RETURN_IF_ERROR(Expect(name, JsonValue::Kind::kString, column_path));
+            MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t column,
+                                    FindColumn(name.AsString(), columns, column_path));
+            if (std::ranges::find(index.columns, column) != index.columns.end())
+            {
+                return Invalid(column_path, Quoted(name.AsString()) + " is in the index twice");
+            }
+            index.columns.push_back(column);
+        }
+        if (const JsonValue *kind = item.Find("using"))
+        {
+            MAPSQL_RETURN_IF_ERROR(Expect(*kind, JsonValue::Kind::kString, path + ".using"));
+            if (kind->AsString() != "btree" && kind->AsString() != "hash" &&
+                kind->AsString() != "zonemap")
+            {
+                return Invalid(path + ".using",
+                               Quoted(kind->AsString()) +
+                                   " is not an index kind; use \"btree\", \"hash\" or \"zonemap\"");
+            }
+            index.kind = kind->AsString();
+        }
+        if (const JsonValue *unique = item.Find("unique"))
+        {
+            MAPSQL_RETURN_IF_ERROR(Expect(*unique, JsonValue::Kind::kBoolean, path + ".unique"));
+            index.unique = unique->AsBoolean();
+            if (index.unique && index.kind == "zonemap")
+            {
+                return Invalid(path + ".unique", "a zone map can't be unique");
+            }
+        }
+        if (const JsonValue *descending = item.Find("descending"))
+        {
+            MAPSQL_RETURN_IF_ERROR(
+                Expect(*descending, JsonValue::Kind::kArray, path + ".descending"));
+            for (std::size_t d = 0; d < descending->AsArray().size(); ++d)
+            {
+                const std::string column_path = path + ".descending[" + std::to_string(d) + "]";
+                const JsonValue &name = descending->AsArray()[d];
+                MAPSQL_RETURN_IF_ERROR(Expect(name, JsonValue::Kind::kString, column_path));
+                MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t column,
+                                        FindColumn(name.AsString(), columns, column_path));
+                if (std::ranges::find(index.columns, column) == index.columns.end())
+                {
+                    return Invalid(column_path,
+                                   Quoted(name.AsString()) + " is not one of the index's columns");
+                }
+                if (index.kind != "btree")
+                {
+                    return Invalid(column_path, "only a B+tree index has an order");
+                }
+                if (std::ranges::find(index.descending, column) == index.descending.end())
+                {
+                    index.descending.push_back(column);
+                }
+            }
+        }
+        indexes.push_back(std::move(index));
+    }
+    return indexes;
+}
+
+} // namespace
+
 Result<Layout> LayoutFromJson(const JsonValue &json, std::span<const std::string> columns)
 {
     if (!json.IsObject())
     {
         return Invalid("", "a layout map is a JSON object, such as {\"layout\": \"column\"}");
     }
-    static constexpr std::string_view kKeys[] = {"layout", "row_group_size", "groups", "encodings"};
+    static constexpr std::string_view kKeys[] = {"layout", "row_group_size", "groups", "encodings",
+                                                 "indexes"};
     MAPSQL_RETURN_IF_ERROR(CheckKeys(json, kKeys, ""));
 
     const JsonValue *kind_json = json.Find("layout");
@@ -320,6 +430,10 @@ Result<Layout> LayoutFromJson(const JsonValue &json, std::span<const std::string
             layout.encodings[column] = Encoding::kDict;
         }
     }
+    if (const JsonValue *indexes = json.Find("indexes"))
+    {
+        MAPSQL_ASSIGN_OR_RETURN(layout.indexes, IndexesFromJson(*indexes, columns));
+    }
     return layout;
 }
 
@@ -356,6 +470,30 @@ JsonValue LayoutToJson(const Layout &layout, std::span<const std::string> column
     if (!encodings.empty())
     {
         members.emplace_back("encodings", JsonValue::MakeObject(std::move(encodings)));
+    }
+    if (layout.indexes && !layout.indexes->empty())
+    {
+        JsonValue::Array indexes;
+        for (const LayoutIndex &index : *layout.indexes)
+        {
+            JsonValue::Array names;
+            for (const std::uint32_t column : index.columns)
+            {
+                names.push_back(JsonValue::String(columns[column]));
+            }
+            JsonValue::Array descending;
+            for (const std::uint32_t column : index.descending)
+            {
+                descending.push_back(JsonValue::String(columns[column]));
+            }
+            indexes.push_back(JsonValue::MakeObject(
+                {{"name", JsonValue::String(index.name)},
+                 {"columns", JsonValue::MakeArray(std::move(names))},
+                 {"using", JsonValue::String(index.kind)},
+                 {"unique", JsonValue::Boolean(index.unique)},
+                 {"descending", JsonValue::MakeArray(std::move(descending))}}));
+        }
+        members.emplace_back("indexes", JsonValue::MakeArray(std::move(indexes)));
     }
     return JsonValue::MakeObject(std::move(members));
 }

@@ -148,15 +148,46 @@ A layout map is checked when it is given, with the path of any problem:
 invalid layout: groups[1].columns[0]: there is no column "amont"
 invalid layout: groups: the column "note" is in no group; every column needs one
 invalid layout: encodings.status: "dict" needs a column-format group, but "status" is stored in row format
-invalid layout: unknown key "page_size" (the keys are "layout", "row_group_size", "groups", "encodings")
+invalid layout: unknown key "page_size" (the keys are "layout", "row_group_size", "groups", "encodings", "indexes")
 ```
 
 JSON that doesn't parse is a `SyntaxError`; a map that doesn't fit the table is `InvalidArgument`.
 The page size is the database's, so a layout must also fit it: with 4 KiB pages a table can have
 at most 508 column groups, and a row-format group's smallest record must fit in a page.
 
-Indexes in layout maps (`"indexes"`) arrive in Part 8 of the roadmap; until then the key is
-rejected with `NotSupported`.
+## Indexes
+
+A layout map can declare the table's [indexes](statements.md#defining-tables-indexes-and-views),
+which are part of how its rows are stored:
+
+```json
+{
+  "layout": "column",
+  "indexes": [
+    {"columns": ["customer_id"]},
+    {"name": "orders_by_status", "columns": ["status"], "using": "hash"},
+    {"columns": ["id", "amount"], "using": "zonemap"},
+    {"columns": ["customer_id", "id"], "unique": true, "descending": ["id"]}
+  ]
+}
+```
+
+| Key | Means | Default |
+|---|---|---|
+| `columns` | the indexed columns, in key order | (required) |
+| `name` | the index's name | the table, the columns and `idx`: `orders_customer_id_idx` |
+| `using` | `btree`, `hash` or `zonemap` | `btree` |
+| `unique` | whether two rows may share a key | `false` |
+| `descending` | columns (of `columns`) whose B+tree order is descending | none |
+
+- `CREATE TABLE … WITH LAYOUT` makes the listed indexes with the table.
+- `ALTER TABLE … SET LAYOUT` with an `"indexes"` key makes the table's indexes exactly those
+  listed: an index whose definition is unchanged stays, a changed one is rebuilt, and one the
+  map leaves out is dropped. Without the key, the indexes stay as they are. The indexes of
+  `PRIMARY KEY` and `UNIQUE` constraints belong to the constraints, not the layout: a map never
+  lists them.
+- `SHOW LAYOUT` lists the table's other indexes, every default spelled out, when it has any; so its
+  output fed to `SET LAYOUT` gives the same table.
 
 ## Editor support
 
@@ -183,3 +214,14 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | Deletes are bits in a delete bitmap; an update deletes and appends | Rewriting pages in place | Append-only blocks stay simple in every layout |
 | Unknown keys are errors | Ignore them | A typo such as `row_groupsize` is caught instead of silently ignored |
 | The page size belongs to the database, not the layout | A page size per table | One buffer pool and one free list for the whole file |
+
+## Decisions pending review
+
+Made while building Part 8.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| Indexes are a layout map's `"indexes"` list, and `SET LAYOUT` with the key makes them exactly what it lists | Layout maps only add indexes; a separate index file | A map describes the table's whole physical side, so `SHOW LAYOUT` → `SET LAYOUT` round-trips; leaving the key out leaves indexes alone, so older maps keep working |
+| Constraint indexes never appear in a map | List them too | They come and go with their constraints, which SQL defines; a map that dropped one would break the constraint |
+| A default name of `table_column_..._idx` | Require a name | PostgreSQL's convention; most indexes don't need a chosen name |
+| Zone maps are an index kind (`"using": "zonemap"`), not on by themselves | Keep them for every column of every column-format group | They cost a little on every insert; where data isn't in order they skip nothing |

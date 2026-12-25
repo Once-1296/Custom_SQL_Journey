@@ -37,6 +37,7 @@ add_library(mapsql_objects OBJECT
     index/btree.cpp
     index/hash_index.cpp
     index/key.cpp
+    index/table_index.cpp
     layout/layout.cpp
     net/noise.cpp
     net/protocol.cpp

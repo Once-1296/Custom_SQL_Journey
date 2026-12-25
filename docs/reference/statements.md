@@ -117,7 +117,7 @@ alter_action  = "ADD" [ "COLUMN" ] column_def
               | "SET" "LAYOUT" ( string | "USING" name ) ;
 
 create_index  = "CREATE" [ "UNIQUE" ] "INDEX" [ "IF" "NOT" "EXISTS" ] name "ON" name_chain
-                [ "USING" name ] "(" index_column { "," index_column } ")" ;
+                [ "USING" name ] "(" index_column { "," index_column } ")" ;  (* btree, hash, zonemap *)
 index_column  = name [ "ASC" | "DESC" ] ;
 drop_index    = "DROP" "INDEX" [ "IF" "EXISTS" ] name ;
 
@@ -125,6 +125,38 @@ create_view   = "CREATE" [ "OR" "REPLACE" ] "VIEW" [ "IF" "NOT" "EXISTS" ] name_
                 "AS" query ;
 drop_view     = "DROP" "VIEW" [ "IF" "EXISTS" ] name_chain { "," name_chain } ;
 ```
+
+**Indexes** make finding rows faster; they never change what a statement does, only how fast it
+runs, and the optimizer picks them by itself (`EXPLAIN` shows when it does). There are three
+kinds, picked with `USING`:
+
+| Kind | Finds rows by | Notes |
+|---|---|---|
+| `btree` (the default) | equality, ranges (`<`, `<=`, `>`, `>=`, `BETWEEN`), `IN`, and a leading part of a key of several columns | Keys sort as `ORDER BY` sorts: NULL first. `ASC`/`DESC` set each column's order |
+| `hash` | equality and `IN` on all of its columns | No `ASC`/`DESC` |
+| `zonemap` | letting a scan skip whole row groups: it keeps each group's smallest and largest value of each column | Never `UNIQUE`; no `ASC`/`DESC`. Deleting rows doesn't narrow a group's range, so a zone map stays correct but may skip less |
+
+```sql
+CREATE INDEX orders_by_customer ON orders (customer_id);
+CREATE UNIQUE INDEX users_email ON users USING hash (email);
+CREATE INDEX events_by_day ON events USING zonemap (day);
+DROP INDEX orders_by_customer;
+```
+
+- A `UNIQUE` index refuses two rows with the same key, as a `UNIQUE` constraint does: NULLs never
+  collide, and the rows already there must be unique for it to be created. It is checked on the
+  state a whole statement leaves, as constraints are.
+- Every `PRIMARY KEY` and `UNIQUE` constraint has a unique B+tree index of the same name, made and
+  dropped with it (`orders_pkey`); `DROP INDEX` refuses it. Foreign keys look up the key they
+  reference through it.
+- Index names are unique among the database's indexes (tables and views have names of their own).
+  `DROP TABLE` drops the table's indexes.
+- A key is the index's columns, encoded so that bytes sort as values do. An encoded key can be at
+  most an eighth of a page (511 bytes with the default 4 KiB pages): a row whose key is longer
+  can't be stored, and the statement fails with a `DataError` that names the index.
+- `ALTER TABLE` keeps indexes up to date: a renamed column stays indexed, a changed type rebuilds
+  the index, and a column an index uses can't be dropped until the index is.
+- `SHOW INDEXES` (below) lists them; [layout maps](layouts.md) can declare them too.
 
 **Layouts.** `USING ROW`, `USING COLUMN` and `USING PAX` pick a built-in layout. `WITH LAYOUT`
 takes a string: if it starts with `{` it is the layout JSON itself, otherwise it is the path of a
@@ -258,7 +290,8 @@ their kind.
 ## Utility statements
 
 ```ebnf
-show          = "SHOW" "TABLES" | "SHOW" "COLUMNS" "FROM" name_chain | "SHOW" "LAYOUT" name_chain ;
+show          = "SHOW" "TABLES" | "SHOW" "COLUMNS" "FROM" name_chain | "SHOW" "LAYOUT" name_chain
+              | "SHOW" "INDEXES" [ "FROM" name_chain ] ;
 explain       = "EXPLAIN" statement ;
 ```
 
@@ -319,6 +352,17 @@ Made while building Part 4.
 | A function sees NULL arguments (it isn't strict) | Make functions strict, as the built-ins are | A function can decide what NULL means for it (`coalesce`-like functions need that) |
 | Functions and procedures can be nested 64 calls deep | Unlimited, or a setting | Recursion that runs away fails fast with a clear message instead of exhausting the stack |
 | User functions can't be called in CHECK constraints or DEFAULTs | Allow them | Those are bound outside any script, and a constraint that depends on a function's body would change meaning when the function is replaced |
+
+Made while building Part 8 (indexes).
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| Three kinds: `btree`, `hash`, `zonemap`, picked with `USING` | Only B+trees | The roadmap's three; a zone map is cheap where data arrives in order (dates, IDs) |
+| `PRIMARY KEY` and `UNIQUE` always get a unique B+tree, named after the constraint | Make them only when asked | Checking a key then takes a lookup, not a read of the whole table |
+| A key can be at most an eighth of a page; a longer one fails the statement | Keep a prefix in the tree and the rest in overflow pages (SQLite) | Every node then holds at least eight keys, so splits and merges stay simple; 511 bytes is plenty for the keys people index |
+| Index names have a namespace of their own | One namespace with tables and views (PostgreSQL, SQLite) | A constraint's index is named after the constraint, and constraint names are already unique per table only |
+| `SHOW INDEXES [FROM t]` lists name, table, kind, unique, columns and the constraint it belongs to | Only `.schema` in the shell | SQL can see what exists, as `SHOW COLUMNS` does |
+| A scan uses an index when a condition on its leading column is `=`, `IN`, a range or `BETWEEN` against something that doesn't depend on the scanned row (a constant, a parameter, a variable, an outer query's row); equality on more columns narrows further. The condition is still checked on each row found | Cost-based choice with statistics | Simple rules that always help on large tables and cost little on small ones; checking again keeps results exactly the same |
 
 Made while fixing the security list (2026-12-25). The user chose a superuser flag now, with
 table privileges left for Part 10.

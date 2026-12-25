@@ -2,6 +2,7 @@
 
 #include "common/scram.h"
 #include "common/status.h"
+#include "index/table_index.h"
 #include "layout/layout.h"
 #include "storage/file.h"
 #include "storage/pager.h"
@@ -165,9 +166,17 @@ public:
 
     TableStore &Store() noexcept { return *store_; }
 
+    // The table's indexes (index/table_index.h), which every change above keeps up to date: its
+    // constraints' own first, then the others, by name.
+    const std::vector<std::unique_ptr<TableIndex>> &Indexes() const noexcept { return indexes_; }
+    TableIndex *FindIndex(std::string_view name) const;
+    // The index that belongs to a constraint, or nullptr.
+    TableIndex *ConstraintIndex(std::string_view constraint) const;
+
 private:
     friend class Database;
     Table() = default;
+    Status CheckKeys(std::span<const Value> row) const;
 
     std::uint64_t id_ = 0;
     std::string name_;
@@ -177,6 +186,8 @@ private:
     RowId catalog_row_;                  // its row in mapsql_tables
     std::vector<RowId> column_rows_;     // its rows in mapsql_columns
     std::vector<RowId> constraint_rows_; // its rows in mapsql_constraints
+    std::vector<std::unique_ptr<TableIndex>> indexes_;
+    std::vector<RowId> index_rows_; // their rows in mapsql_indexes
 };
 
 struct DatabaseOptions
@@ -206,6 +217,8 @@ struct DatabaseOptions
 //                 superuser BOOLEAN)
 //   mapsql_settings (name TEXT, value TEXT): password_iterations, catalog_version, and the
 //                   server's secrets in hexadecimal (server_key, login_secret)
+//   mapsql_indexes (name TEXT, table_id BIGINT, kind TEXT, unique BOOLEAN, columns TEXT,
+//                   descending TEXT, constraint TEXT, root BIGINT)
 // (column lists as positions: "0,2"; a view's column names separated by U+001F). A file from
 // before constraints, views or routines gets those tables when it is opened. catalog_version
 // counts changes to the system tables' columns: a file without it (version 1, Part 7 and
@@ -286,6 +299,20 @@ public:
     // the first time it is asked for: the server's long-term key and its login secret. Like the
     // users' keys, they are only as safe as the file (docs/reference/server.md).
     Result<std::string> Secret(std::string_view name, std::size_t size);
+    // CREATE INDEX: builds the index from the table's rows. kNotFound without the table;
+    // kAlreadyExists if an index has the name; kInvalidArgument for a definition its kind can't
+    // have; kConstraintViolation if a UNIQUE index meets two rows with one key; kDataError for a
+    // row whose key is too long.
+    Status CreateIndex(std::string_view table, IndexSchema index);
+    // DROP INDEX: kNotFound; kConstraintViolation for an index that belongs to a constraint.
+    Status DropIndex(std::string_view name);
+    // The index of that name and its table, or {nullptr, nullptr}.
+    std::pair<Table *, TableIndex *> FindIndex(std::string_view name) const;
+    // A name no index has, from `base`: base, base1, base2, ...
+    std::string FreeIndexName(const std::string &base) const;
+    // The table's indexes as a layout map lists them (its constraints' left out).
+    static std::vector<LayoutIndex> LayoutIndexes(const Table &table);
+
     // The table, or nullptr.
     Table *FindTable(std::string_view name) const;
     // Every user table, by name.
@@ -311,6 +338,35 @@ private:
                                              std::vector<ColumnSchema> columns, RowId catalog_row,
                                              std::vector<RowId> column_rows);
     Status CheckConstraints(const TableSchema &schema) const;
+    Status LoadIndexes();
+    // Makes an index over rows of `columns` and fills it from `store` (checking every key's
+    // length, and with `check_unique` that a UNIQUE index's keys are). Nothing is left behind
+    // on failure.
+    Result<std::unique_ptr<TableIndex>> BuildIndex(const std::string &table,
+                                                   const std::vector<ColumnSchema> &columns,
+                                                   TableStore &store, IndexSchema schema,
+                                                   bool check_unique);
+    Status AddIndexToCatalog(Table &table, std::size_t index);
+    // Indexes for the PRIMARY KEY and UNIQUE constraints that don't have one yet.
+    Status IndexConstraints(Table &table);
+    // The indexes `table` is to have once its rows are `store`'s, with `columns` and
+    // `constraints`: its constraints' (keeping their names) and `secondary`, built without
+    // touching the table, so a failure leaves it as it was. The session checks the constraints
+    // themselves against the rows, so their indexes don't check uniqueness here.
+    Result<std::vector<std::unique_ptr<TableIndex>>>
+    PrepareIndexes(const Table &table, const std::vector<ColumnSchema> &columns,
+                   const std::vector<ConstraintSchema> &constraints,
+                   std::vector<IndexSchema> secondary, TableStore &store);
+    // A layout map's indexes as index schemas for `table`, named (by default as
+    // table_column_..._idx) so that no other table's index has the name.
+    Result<std::vector<IndexSchema>> SchemasOf(const Table &table, const std::string &name,
+                                               const std::vector<ColumnSchema> &columns,
+                                               const std::vector<LayoutIndex> &indexes) const;
+    // Replaces `table`'s indexes with prepared ones.
+    Status InstallIndexes(Table &table, std::vector<std::unique_ptr<TableIndex>> indexes);
+    // The indexes that don't belong to a constraint.
+    static std::vector<IndexSchema> SecondaryIndexes(const Table &table);
+    Status DropIndexes(Table &table);
 
     std::unique_ptr<Pager> pager_;
     std::unique_ptr<TableStore> tables_;      // mapsql_tables
@@ -337,7 +393,8 @@ private:
         RowId row;
     };
     std::map<std::string, StoredUser, std::less<>> users_by_name_;
-    std::unique_ptr<TableStore> settings_; // mapsql_settings
+    std::unique_ptr<TableStore> index_store_; // mapsql_indexes
+    std::unique_ptr<TableStore> settings_;    // mapsql_settings
     std::map<std::string, std::pair<std::string, RowId>, std::less<>> settings_by_name_;
     std::uint32_t password_iterations_ = kDefaultPasswordIterations;
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;

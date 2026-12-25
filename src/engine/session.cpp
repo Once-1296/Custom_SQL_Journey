@@ -35,9 +35,6 @@ Status NotSupported(const SyntaxNode *statement)
 {
     switch (statement->Kind())
     {
-    case NodeKind::kCreateIndexStmt:
-    case NodeKind::kDropIndexStmt:
-        return NotYet("indexes", 8);
     case NodeKind::kBeginStmt:
     case NodeKind::kCommitStmt:
     case NodeKind::kRollbackStmt:
@@ -1136,6 +1133,121 @@ Result<StatementResult> DropView(Database &database, const SyntaxNode *statement
     return StatementResult{{}, {}, {}, std::nullopt, "DROP VIEW"};
 }
 
+// ----- Indexes
+// ------------------------------------------------------------------------------------
+
+Result<StatementResult> CreateIndex(Database &database, const SyntaxNode *statement)
+{
+    const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
+    MAPSQL_ASSIGN_OR_RETURN(
+        const std::string table_name,
+        TableName(ast::NameChain::Cast(statement->ChildOfKind(NodeKind::kNameChain))));
+    if (!name)
+    {
+        return Status(ErrorCode::kSyntaxError, "an index name is missing");
+    }
+    const Table *table = database.FindTable(table_name);
+    if (table == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no table " + table_name);
+    }
+    IndexSchema index{name->Value()};
+    if (database.FindIndex(index.name).second != nullptr &&
+        statement->ChildOfKind(NodeKind::kIfNotExists) != nullptr)
+    {
+        return StatementResult{
+            {}, {}, {}, std::nullopt, "the index " + index.name + " already exists; nothing to do"};
+    }
+    index.unique = statement->TokenOfKind(TokenKind::kKwUnique) != nullptr;
+    // USING kind: the name after USING, which is the second name child (the first is the
+    // index's own).
+    const std::vector<const SyntaxNode *> names = statement->ChildrenOfKind(NodeKind::kName);
+    if (names.size() > 1)
+    {
+        const std::string kind = ast::Name(names[1]).Value();
+        const std::optional<IndexKind> found = IndexKindFromName(kind);
+        if (!found)
+        {
+            return Status(ErrorCode::kInvalidArgument,
+                          kind + " is not an index kind; use btree, hash or zonemap")
+                .WithSpan(names[1]->Span());
+        }
+        index.kind = *found;
+    }
+    for (const SyntaxNode *column : statement->ChildrenOfKind(NodeKind::kIndexColumn))
+    {
+        const std::optional<ast::Name> column_name =
+            ast::Name::Cast(column->ChildOfKind(NodeKind::kName));
+        if (!column_name)
+        {
+            return Status(ErrorCode::kSyntaxError, "a column name is missing");
+        }
+        const std::optional<std::uint32_t> position = table->FindColumn(column_name->Value());
+        if (!position)
+        {
+            return Status(ErrorCode::kNotFound,
+                          "the table " + table_name + " has no column " + column_name->Value())
+                .WithSpan(column->Span());
+        }
+        index.columns.push_back(*position);
+        index.descending.push_back(column->TokenOfKind(TokenKind::kKwDesc) != nullptr);
+    }
+    MAPSQL_RETURN_IF_ERROR(database.CreateIndex(table_name, std::move(index)));
+    return StatementResult{{}, {}, {}, std::nullopt, "CREATE INDEX"};
+}
+
+Result<StatementResult> DropIndex(Database &database, const SyntaxNode *statement)
+{
+    const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
+    if (!name)
+    {
+        return Status(ErrorCode::kSyntaxError, "an index name is missing");
+    }
+    if (database.FindIndex(name->Value()).second == nullptr &&
+        statement->ChildOfKind(NodeKind::kIfExists) != nullptr)
+    {
+        return StatementResult{{},
+                               {},
+                               {},
+                               std::nullopt,
+                               "the index " + name->Value() + " doesn't exist; nothing to do"};
+    }
+    MAPSQL_RETURN_IF_ERROR(database.DropIndex(name->Value()));
+    return StatementResult{{}, {}, {}, std::nullopt, "DROP INDEX"};
+}
+
+// SHOW INDEXES [FROM t]: one row per index, by table and then as the table keeps them.
+StatementResult ShowIndexes(const Database &database, const Table *only)
+{
+    StatementResult result;
+    result.columns = {"name", "table", "kind", "unique", "columns", "constraint"};
+    result.types = {LogicalType::Text(),    LogicalType::Text(), LogicalType::Text(),
+                    LogicalType::Boolean(), LogicalType::Text(), LogicalType::Text()};
+    for (const Table *table : database.Tables())
+    {
+        if (only != nullptr && table != only)
+        {
+            continue;
+        }
+        for (const std::unique_ptr<TableIndex> &index : table->Indexes())
+        {
+            const IndexSchema &schema = index->Schema();
+            std::string columns;
+            for (std::size_t i = 0; i < schema.columns.size(); ++i)
+            {
+                columns += (i > 0 ? ", " : "") + table->Columns()[schema.columns[i]].name +
+                           (i < schema.descending.size() && schema.descending[i] ? " DESC" : "");
+            }
+            result.rows.push_back({Value::Text(schema.name), Value::Text(table->Name()),
+                                   Value::Text(std::string(IndexKindName(schema.kind))),
+                                   Value::Boolean(schema.unique), Value::Text(columns),
+                                   schema.constraint.empty() ? Value::Null(LogicalType::Text())
+                                                             : Value::Text(schema.constraint)});
+        }
+    }
+    return result;
+}
+
 Result<StatementResult> Show(Database &database, const ast::ShowStmt &statement)
 {
     const std::optional<ast::ShowStmt::What> what = statement.GetWhat();
@@ -1157,11 +1269,19 @@ Result<StatementResult> Show(Database &database, const ast::ShowStmt &statement)
         }
         return result;
     }
+    if (*what == ast::ShowStmt::What::kIndexes && !statement.Table())
+    {
+        return ShowIndexes(database, nullptr);
+    }
     MAPSQL_ASSIGN_OR_RETURN(const std::string name, TableName(statement.Table()));
     const Table *table = database.FindTable(name);
     if (table == nullptr)
     {
         return Status(ErrorCode::kNotFound, "there is no table " + name);
+    }
+    if (*what == ast::ShowStmt::What::kIndexes)
+    {
+        return ShowIndexes(database, table);
     }
     if (*what == ast::ShowStmt::What::kLayout)
     {
@@ -1343,6 +1463,10 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
             return CreateView(database_, statement);
         case NodeKind::kDropViewStmt:
             return DropView(database_, statement);
+        case NodeKind::kCreateIndexStmt:
+            return CreateIndex(database_, statement);
+        case NodeKind::kDropIndexStmt:
+            return DropIndex(database_, statement);
         case NodeKind::kCreateUserStmt:
             return ChangeUser(database_, user_, statement, true);
         case NodeKind::kAlterUserStmt:

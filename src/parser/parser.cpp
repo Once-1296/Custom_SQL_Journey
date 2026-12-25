@@ -1983,9 +1983,16 @@ private:
         {
             ParseNameChain();
         }
+        else if (EatWord("indexes"))
+        {
+            if (Eat(TokenKind::kKwFrom))
+            {
+                ParseNameChain();
+            }
+        }
         else
         {
-            ErrorExpected("`TABLES`, `COLUMNS` or `LAYOUT`");
+            ErrorExpected("`TABLES`, `COLUMNS`, `LAYOUT` or `INDEXES`");
         }
         ParseStatementEnd(top_level);
         FinishNode();

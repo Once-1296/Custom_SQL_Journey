@@ -1,0 +1,199 @@
+#pragma once
+
+// A table's index, as the table keeps it up to date and the executor reads it: a B+tree
+// (index/btree.h), a hash index (index/hash_index.h) or a zone map, over some of the table's
+// columns. Table (catalog/database.h) calls Add and Remove for every row it writes, so an index
+// always matches its table.
+//
+// B+tree and hash entries are the key columns' encoding (index/key.h); a B+tree's also end with
+// the row ID, so entries are distinct even when keys aren't, and a key's rows come out in ID
+// order. A zone map keeps, for each row group, the smallest and largest value of each of its
+// columns (as encoded keys), stored in a small table of its own: (group BIGINT, bounds BLOB).
+
+#include "common/casting.h"
+#include "common/status.h"
+#include "index/btree.h"
+#include "index/hash_index.h"
+#include "storage/pager.h"
+#include "table/table_store.h"
+#include "types/type.h"
+#include "types/value.h"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace mapsql
+{
+
+enum class IndexKind : std::uint8_t
+{
+    kBTree,
+    kHash,
+    kZoneMap,
+};
+
+// "btree", "hash", "zonemap", and back.
+std::string_view IndexKindName(IndexKind kind) noexcept;
+std::optional<IndexKind> IndexKindFromName(std::string_view name) noexcept;
+
+struct IndexSchema
+{
+    std::string name;
+    IndexKind kind = IndexKind::kBTree;
+    bool unique = false;
+    std::vector<std::uint32_t> columns = {}; // the table's columns, in key order
+    std::vector<bool> descending = {};       // one per column; B+trees only
+    std::string constraint = {};             // the PRIMARY KEY or UNIQUE it belongs to, if any
+
+    bool operator==(const IndexSchema &) const = default;
+};
+
+// One end of a range of keys.
+struct KeyBound
+{
+    Value value;
+    bool inclusive = true;
+};
+
+class TableIndex
+{
+public:
+    virtual ~TableIndex() = default;
+    TableIndex(const TableIndex &) = delete;
+    TableIndex &operator=(const TableIndex &) = delete;
+
+    // A new, empty index over columns of `types` (the whole table's column types).
+    static Result<std::unique_ptr<TableIndex>> Create(Pager &pager, IndexSchema schema,
+                                                      std::vector<LogicalType> types,
+                                                      std::uint32_t row_group_size);
+    static Result<std::unique_ptr<TableIndex>> Open(Pager &pager, IndexSchema schema,
+                                                    std::vector<LogicalType> types,
+                                                    std::uint32_t row_group_size, PageId root);
+
+    IndexKind Kind() const noexcept { return schema_.kind; }
+    const IndexSchema &Schema() const noexcept { return schema_; }
+    void SetColumns(std::vector<std::uint32_t> columns) { schema_.columns = std::move(columns); }
+    virtual PageId Root() const noexcept = 0;
+
+    // The longest key a row may have, and a DataError naming the index if `row`'s is longer.
+    std::size_t MaxKeySize() const noexcept { return max_key_; }
+    Status CheckKey(std::span<const Value> row) const;
+    // The key columns' encoding for a whole row of the table.
+    std::string KeyOf(std::span<const Value> row) const;
+
+    // Keeps the index up to date: the row was stored as `id`, or is going.
+    virtual Status Add(std::span<const Value> row, RowId id) = 0;
+    virtual Status Remove(std::span<const Value> row, RowId id) = 0;
+    virtual Status Clear() = 0;
+    virtual Status Drop() = 0;
+
+protected:
+    TableIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types,
+               std::size_t max_key)
+        : pager_(pager), schema_(std::move(schema)), types_(std::move(types)), max_key_(max_key)
+    {
+    }
+
+    Pager &pager_;
+    IndexSchema schema_;
+    std::vector<LogicalType> types_;
+    std::size_t max_key_;
+};
+
+class BTreeIndex final : public TableIndex
+{
+public:
+    static bool classof(const TableIndex *index) noexcept
+    {
+        return index->Kind() == IndexKind::kBTree;
+    }
+
+    PageId Root() const noexcept override { return tree_.Root(); }
+    Status Add(std::span<const Value> row, RowId id) override;
+    Status Remove(std::span<const Value> row, RowId id) override;
+    Status Clear() override { return tree_.Clear(); }
+    Status Drop() override { return tree_.Drop(); }
+
+    // The rows whose first `equal.size()` key columns equal `equal` and whose next column (if a
+    // bound is given) is within the bounds, in key order. Values must have the columns' types.
+    Result<std::vector<RowId>> Find(std::span<const Value> equal,
+                                    const std::optional<KeyBound> &low = std::nullopt,
+                                    const std::optional<KeyBound> &high = std::nullopt);
+
+private:
+    friend class TableIndex;
+    BTreeIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types, BTree tree);
+
+    BTree tree_;
+};
+
+class HashTableIndex final : public TableIndex
+{
+public:
+    static bool classof(const TableIndex *index) noexcept
+    {
+        return index->Kind() == IndexKind::kHash;
+    }
+
+    PageId Root() const noexcept override { return hash_.Root(); }
+    Status Add(std::span<const Value> row, RowId id) override;
+    Status Remove(std::span<const Value> row, RowId id) override;
+    Status Clear() override { return hash_.Clear(); }
+    Status Drop() override { return hash_.Drop(); }
+
+    // The rows whose key columns (all of them) equal `values`, in ID order.
+    Result<std::vector<RowId>> Find(std::span<const Value> values);
+
+private:
+    friend class TableIndex;
+    HashTableIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types,
+                   HashIndex hash);
+
+    HashIndex hash_;
+};
+
+class ZoneMapIndex final : public TableIndex
+{
+public:
+    static bool classof(const TableIndex *index) noexcept
+    {
+        return index->Kind() == IndexKind::kZoneMap;
+    }
+
+    PageId Root() const noexcept override { return store_->Root(); }
+    Status Add(std::span<const Value> row, RowId id) override;
+    // Deleting rows never narrows a group's bounds: they stay correct, if looser.
+    Status Remove(std::span<const Value>, RowId) override { return Status::Ok(); }
+    Status Clear() override;
+    Status Drop() override { return store_->Drop(); }
+
+    // Whether row group `group` may hold a row whose index column `column` (from 0) is within
+    // the bounds. False for a group whose column is NULL in every row (NULL meets no bound).
+    bool MayContain(std::uint32_t group, std::size_t column, const std::optional<KeyBound> &low,
+                    const std::optional<KeyBound> &high) const;
+
+private:
+    friend class TableIndex;
+    // A row group's bounds: per index column, the smallest and largest encoded value, if any.
+    struct Zone
+    {
+        RowId row; // in store_
+        std::vector<std::optional<std::pair<std::string, std::string>>> bounds;
+    };
+
+    ZoneMapIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types,
+                 std::uint32_t row_group_size, std::unique_ptr<TableStore> store);
+    Status Load();
+    Status Save(std::uint32_t group, Zone &zone);
+
+    std::uint32_t row_group_size_;
+    std::unique_ptr<TableStore> store_;
+    std::map<std::uint32_t, Zone> zones_;
+};
+
+} // namespace mapsql
