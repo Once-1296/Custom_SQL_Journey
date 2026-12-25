@@ -20,6 +20,27 @@ constexpr std::size_t kConstraintFields = 9;
 constexpr std::size_t kViewsSlot = 3;
 constexpr char kNameSeparator = '\x1F';
 constexpr std::size_t kRoutinesSlot = 4;
+constexpr std::size_t kUsersSlot = 5;
+
+std::vector<LogicalType> UsersTypes()
+{
+    return {LogicalType::Text(), LogicalType::Blob(), LogicalType::BigInt(), LogicalType::Blob(),
+            LogicalType::Blob()};
+}
+
+std::vector<Value> UserRow(const UserSchema &user)
+{
+    if (!user.credentials)
+    {
+        return {Value::Text(user.name), Value::Null(LogicalType::Blob()),
+                Value::Null(LogicalType::BigInt()), Value::Null(LogicalType::Blob()),
+                Value::Null(LogicalType::Blob())};
+    }
+    const ScramCredentials &c = *user.credentials;
+    return {Value::Text(user.name), Value::Blob(c.salt),
+            Value::BigInt(static_cast<std::int64_t>(c.iterations)), Value::Blob(c.stored_key),
+            Value::Blob(c.server_key)};
+}
 
 std::vector<LogicalType> RoutinesTypes()
 {
@@ -425,6 +446,7 @@ Result<std::unique_ptr<Database>> Database::Create(std::unique_ptr<File> file,
     std::unique_ptr<Database> database(new Database());
     MAPSQL_ASSIGN_OR_RETURN(
         database->pager_, Pager::Create(std::move(file), {options.page_size, options.cache_pages}));
+    database->password_iterations_ = options.password_iterations;
     MAPSQL_RETURN_IF_ERROR(database->Bootstrap());
     return database;
 }
@@ -435,6 +457,7 @@ Result<std::unique_ptr<Database>> Database::Open(std::unique_ptr<File> file,
     std::unique_ptr<Database> database(new Database());
     MAPSQL_ASSIGN_OR_RETURN(database->pager_,
                             Pager::Open(std::move(file), {options.page_size, options.cache_pages}));
+    database->password_iterations_ = options.password_iterations;
     MAPSQL_RETURN_IF_ERROR(database->Load());
     return database;
 }
@@ -473,6 +496,8 @@ Status Database::Bootstrap()
     pager_->SetRoot(kViewsSlot, views_->Root());
     MAPSQL_ASSIGN_OR_RETURN(routines_, TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
     pager_->SetRoot(kRoutinesSlot, routines_->Root());
+    MAPSQL_ASSIGN_OR_RETURN(users_, TableStore::Create(*pager_, UsersTypes(), RowLayout(5)));
+    pager_->SetRoot(kUsersSlot, users_->Root());
     return pager_->Flush();
 }
 
@@ -626,6 +651,41 @@ Status Database::Load()
         MAPSQL_ASSIGN_OR_RETURN(routines_,
                                 TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
         pager_->SetRoot(kRoutinesSlot, routines_->Root());
+    }
+    if (const PageId users_root = pager_->Root(kUsersSlot); users_root.IsValid())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(users_,
+                                TableStore::Open(*pager_, users_root, UsersTypes(), RowLayout(5)));
+        MAPSQL_RETURN_IF_ERROR(users_->Scan(
+            AllColumns(5),
+            [&](RowId row, std::span<const Value> values) -> Status
+            {
+                if (values[0].IsNull())
+                {
+                    return Damaged("the catalog has a user without a name");
+                }
+                UserSchema user{std::string(values[0].GetBytes())};
+                if (!values[1].IsNull())
+                {
+                    if (values[2].IsNull() || values[3].IsNull() || values[4].IsNull() ||
+                        values[2].GetInteger() <= 0)
+                    {
+                        return Damaged("the catalog has a user with incomplete credentials");
+                    }
+                    user.credentials = ScramCredentials{
+                        std::string(values[1].GetBytes()),
+                        static_cast<std::uint32_t>(values[2].GetInteger()),
+                        std::string(values[3].GetBytes()), std::string(values[4].GetBytes())};
+                }
+                std::string name = user.name;
+                users_by_name_.emplace(std::move(name), StoredUser{std::move(user), row});
+                return Status::Ok();
+            }));
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(users_, TableStore::Create(*pager_, UsersTypes(), RowLayout(5)));
+        pager_->SetRoot(kUsersSlot, users_->Root());
     }
     std::map<std::uint64_t, Columns> columns_of;
     MAPSQL_RETURN_IF_ERROR(columns_->Scan(
@@ -1314,6 +1374,63 @@ std::vector<const RoutineSchema *> Database::Routines() const
         routines.push_back(&routine.schema);
     }
     return routines;
+}
+
+Status Database::CreateUser(UserSchema user)
+{
+    if (user.name.empty())
+    {
+        return Status(ErrorCode::kInvalidArgument, "a user needs a name");
+    }
+    if (users_by_name_.contains(user.name))
+    {
+        return Status(ErrorCode::kAlreadyExists, "the user " + user.name + " already exists");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row, users_->Append(UserRow(user)));
+    std::string name = user.name;
+    users_by_name_.emplace(std::move(name), StoredUser{std::move(user), row});
+    return Status::Ok();
+}
+
+Status Database::ReplaceUser(UserSchema user)
+{
+    const auto it = users_by_name_.find(user.name);
+    if (it == users_by_name_.end())
+    {
+        return Status(ErrorCode::kNotFound, "there is no user " + user.name);
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row, users_->Append(UserRow(user)));
+    MAPSQL_RETURN_IF_ERROR(users_->Delete(it->second.row));
+    it->second = StoredUser{std::move(user), row};
+    return Status::Ok();
+}
+
+Status Database::DropUser(std::string_view name)
+{
+    const auto it = users_by_name_.find(name);
+    if (it == users_by_name_.end())
+    {
+        return Status(ErrorCode::kNotFound, "there is no user " + std::string(name));
+    }
+    MAPSQL_RETURN_IF_ERROR(users_->Delete(it->second.row));
+    users_by_name_.erase(it);
+    return Status::Ok();
+}
+
+const UserSchema *Database::FindUser(std::string_view name) const
+{
+    const auto it = users_by_name_.find(name);
+    return it == users_by_name_.end() ? nullptr : &it->second.schema;
+}
+
+std::vector<const UserSchema *> Database::Users() const
+{
+    std::vector<const UserSchema *> users;
+    for (const auto &[name, user] : users_by_name_)
+    {
+        users.push_back(&user.schema);
+    }
+    return users;
 }
 
 Status Database::Flush()

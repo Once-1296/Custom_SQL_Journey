@@ -297,7 +297,9 @@ TEST_P(SqlLogicTest, File)
     }
     const TestFile file = LoadFile(test_case.path);
     ASSERT_EQ(file.problem, "") << test_case.path;
-    std::unique_ptr<Database> database = Database::InMemory().Value();
+    DatabaseOptions options;
+    options.password_iterations = 1000; // CREATE USER is slow on purpose; tests needn't be
+    std::unique_ptr<Database> database = Database::InMemory(options).Value();
     Session session(*database);
     session.SetDefaultLayout(test_case.layout);
     std::vector<std::string> rewritten;

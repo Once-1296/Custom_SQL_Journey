@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/scram.h"
 #include "common/status.h"
 #include "layout/layout.h"
 #include "storage/file.h"
@@ -109,6 +110,16 @@ struct RoutineSchema
     bool operator==(const RoutineSchema &) const = default;
 };
 
+// A user the server lets in: their SCRAM credentials (none if they have no password, which
+// means they can't log in).
+struct UserSchema
+{
+    std::string name;
+    std::optional<ScramCredentials> credentials = {};
+
+    bool operator==(const UserSchema &) const = default;
+};
+
 // Where a column of a rewritten table (ALTER TABLE) gets its values: an old column (converted to
 // the new type if it changed), or `fill` for every row.
 struct ColumnSource
@@ -172,6 +183,9 @@ struct DatabaseOptions
     // The page size of a new database; an existing one keeps its own.
     std::uint32_t page_size = kDefaultPageSize;
     std::size_t cache_pages = 2048;
+    // PBKDF2 rounds for new passwords: more is slower to crack and slower to log in. Tests
+    // lower it.
+    std::uint32_t password_iterations = kDefaultPasswordIterations;
 };
 
 // A database: one file holding a catalog of tables, each stored as its layout map says.
@@ -185,6 +199,7 @@ struct DatabaseOptions
 //                       references TEXT, referenced_columns TEXT, on_delete TEXT, on_update TEXT)
 //   mapsql_views (name TEXT, columns TEXT, sql TEXT)
 //   mapsql_routines (name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT)
+//   mapsql_users (name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB)
 // (column lists as positions: "0,2"; a view's column names separated by U+001F). A file from
 // before constraints, views or routines gets those tables when it is opened. A routine's
 // parameters are "name TYPE" pairs separated by U+001F.
@@ -246,6 +261,14 @@ public:
     Status DropRoutine(std::string_view name);
     const RoutineSchema *FindRoutine(std::string_view name) const;
     std::vector<const RoutineSchema *> Routines() const;
+
+    // Users (and in Part 10 their roles and privileges). Names are kept as written.
+    Status CreateUser(UserSchema user);
+    Status ReplaceUser(UserSchema user); // ALTER USER: same name, new credentials
+    Status DropUser(std::string_view name);
+    const UserSchema *FindUser(std::string_view name) const;
+    std::vector<const UserSchema *> Users() const;
+    std::uint32_t PasswordIterations() const noexcept { return password_iterations_; }
     // The table, or nullptr.
     Table *FindTable(std::string_view name) const;
     // Every user table, by name.
@@ -288,6 +311,14 @@ private:
         RowId row;
     };
     std::map<std::string, StoredRoutine, std::less<>> routines_by_name_;
+    std::unique_ptr<TableStore> users_; // mapsql_users
+    struct StoredUser
+    {
+        UserSchema schema;
+        RowId row;
+    };
+    std::map<std::string, StoredUser, std::less<>> users_by_name_;
+    std::uint32_t password_iterations_ = kDefaultPasswordIterations;
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;
     std::uint64_t next_id_ = 1;
 };

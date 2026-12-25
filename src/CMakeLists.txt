@@ -7,6 +7,7 @@ add_library(mapsql_core
     common/arena.cpp
     common/crc32c.cpp
     common/crypto.cpp
+    common/scram.cpp
     common/diagnostic.cpp
     common/float_text.cpp
     common/interner.cpp

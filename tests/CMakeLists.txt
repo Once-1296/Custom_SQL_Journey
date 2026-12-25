@@ -57,6 +57,7 @@ add_executable(mapsql_unit_tests
     unit/common/checked_math_test.cpp
     unit/common/crc32c_test.cpp
     unit/common/crypto_test.cpp
+    unit/common/scram_test.cpp
     unit/common/diagnostic_test.cpp
     unit/common/float_text_test.cpp
     unit/common/endian_test.cpp

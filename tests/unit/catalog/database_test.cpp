@@ -139,6 +139,25 @@ TEST_F(DatabaseTest, RoutinesSurviveReopening)
     EXPECT_EQ(database_->Routines().size(), 1u);
 }
 
+TEST_F(DatabaseTest, UsersSurviveReopening)
+{
+    const UserSchema ada{"ada", MakeScramCredentials("secret", 1000).Value()};
+    const UserSchema bob{"bob"};
+    ASSERT_TRUE(database_->CreateUser(ada).IsOk());
+    ASSERT_TRUE(database_->CreateUser(bob).IsOk());
+    EXPECT_EQ(database_->CreateUser(bob).Message(), "the user bob already exists");
+    Reopen();
+    ASSERT_NE(database_->FindUser("ada"), nullptr);
+    EXPECT_EQ(*database_->FindUser("ada"), ada);
+    EXPECT_EQ(*database_->FindUser("bob"), bob);
+    const UserSchema changed{"bob", MakeScramCredentials("new", 1000).Value()};
+    ASSERT_TRUE(database_->ReplaceUser(changed).IsOk());
+    ASSERT_TRUE(database_->DropUser("ada").IsOk());
+    Reopen();
+    EXPECT_EQ(database_->FindUser("ada"), nullptr);
+    EXPECT_EQ(*database_->FindUser("bob"), changed);
+}
+
 TEST_F(DatabaseTest, RowsAreCheckedAgainstTheColumns)
 {
     Table &orders = MustCreate(Orders(), RowLayout(3));

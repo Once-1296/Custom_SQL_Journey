@@ -43,14 +43,11 @@ Status NotSupported(const SyntaxNode *statement)
     case NodeKind::kSavepointStmt:
     case NodeKind::kReleaseStmt:
         return NotYet("transactions", 9);
-    case NodeKind::kCreateUserStmt:
-    case NodeKind::kAlterUserStmt:
-    case NodeKind::kDropUserStmt:
     case NodeKind::kCreateRoleStmt:
     case NodeKind::kDropRoleStmt:
     case NodeKind::kGrantStmt:
     case NodeKind::kRevokeStmt:
-        return NotYet("users, roles and privileges", 10);
+        return NotYet("roles and privileges", 10);
     default:
         return NotYet("scripting statements (variables, control flow, functions and procedures)",
                       5);
@@ -503,6 +500,72 @@ Result<StatementResult> DropTable(Database &database, const ast::DropTableStmt &
         MAPSQL_RETURN_IF_ERROR(database.DropTable(name));
     }
     return StatementResult{{}, {}, {}, std::nullopt, "DROP TABLE"};
+}
+
+// ----- Users ------------------------------------------------------------------------------------
+
+std::optional<std::string> PasswordOf(const SyntaxNode *statement)
+{
+    const SyntaxNode *clause = statement->ChildOfKind(NodeKind::kPasswordClause);
+    const SyntaxToken *text = clause != nullptr ? clause->TokenOfKind(TokenKind::kString) : nullptr;
+    return text != nullptr ? std::optional<std::string>(UnquoteString(text->Text())) : std::nullopt;
+}
+
+// CREATE USER and ALTER USER: a user with SCRAM credentials for the password (or none, so they
+// can't log in yet).
+Result<StatementResult> ChangeUser(Database &database, const SyntaxNode *statement, bool create)
+{
+    const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
+    if (!name)
+    {
+        return Status(ErrorCode::kSyntaxError, "a user name is missing");
+    }
+    UserSchema user{name->Value()};
+    if (const std::optional<std::string> password = PasswordOf(statement))
+    {
+        if (password->empty())
+        {
+            return Status(ErrorCode::kInvalidArgument, "a password can't be empty");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(user.credentials,
+                                MakeScramCredentials(*password, database.PasswordIterations()));
+    }
+    if (create)
+    {
+        if (database.FindUser(user.name) != nullptr &&
+            statement->ChildOfKind(NodeKind::kIfNotExists) != nullptr)
+        {
+            return StatementResult{{},
+                                   {},
+                                   {},
+                                   std::nullopt,
+                                   "the user " + user.name + " already exists; nothing to do"};
+        }
+        MAPSQL_RETURN_IF_ERROR(database.CreateUser(std::move(user)));
+        return StatementResult{{}, {}, {}, std::nullopt, "CREATE USER"};
+    }
+    MAPSQL_RETURN_IF_ERROR(database.ReplaceUser(std::move(user)));
+    return StatementResult{{}, {}, {}, std::nullopt, "ALTER USER"};
+}
+
+Result<StatementResult> DropUser(Database &database, const SyntaxNode *statement)
+{
+    const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
+    if (!name)
+    {
+        return Status(ErrorCode::kSyntaxError, "a user name is missing");
+    }
+    if (database.FindUser(name->Value()) == nullptr &&
+        statement->ChildOfKind(NodeKind::kIfExists) != nullptr)
+    {
+        return StatementResult{{},
+                               {},
+                               {},
+                               std::nullopt,
+                               "the user " + name->Value() + " doesn't exist; nothing to do"};
+    }
+    MAPSQL_RETURN_IF_ERROR(database.DropUser(name->Value()));
+    return StatementResult{{}, {}, {}, std::nullopt, "DROP USER"};
 }
 
 // The value of a column's DEFAULT (or NULL), for filling a column ALTER TABLE adds.
@@ -1195,6 +1258,12 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
             return CreateView(database_, statement);
         case NodeKind::kDropViewStmt:
             return DropView(database_, statement);
+        case NodeKind::kCreateUserStmt:
+            return ChangeUser(database_, statement, true);
+        case NodeKind::kAlterUserStmt:
+            return ChangeUser(database_, statement, false);
+        case NodeKind::kDropUserStmt:
+            return DropUser(database_, statement);
         default:
             return NotSupported(statement);
         }

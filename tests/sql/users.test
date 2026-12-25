@@ -1,0 +1,35 @@
+# Users, who log in to the server (mapsqld). Their passwords are kept only as SCRAM-SHA-256 keys.
+# Embedded, anyone who can read the file is in; roles and privileges arrive in Part 10.
+
+statement ok
+CREATE USER ada WITH PASSWORD 'secret'
+
+statement ok
+CREATE USER bob
+
+statement error the user ada already exists
+CREATE USER ada WITH PASSWORD 'other'
+
+statement ok
+CREATE USER IF NOT EXISTS ada WITH PASSWORD 'other'
+
+statement ok
+ALTER USER bob WITH PASSWORD 'hunter2'
+
+statement error there is no user carol
+ALTER USER carol WITH PASSWORD 'x'
+
+statement error a password can't be empty
+CREATE USER dee WITH PASSWORD ''
+
+statement ok
+DROP USER bob
+
+statement error there is no user bob
+DROP USER bob
+
+statement ok
+DROP USER IF EXISTS bob
+
+statement error roles and privileges arrive in Part 10 of the roadmap
+CREATE ROLE readers
