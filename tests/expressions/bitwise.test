@@ -1,0 +1,76 @@
+# Bitwise operators on integers: & | ^ ~ << >>.
+
+=== and, or, xor and not
+12 & 10
+12 | 10
+12 ^ 10
+~0
+~5
+-1 & 255
+---
+BIGINT 8
+BIGINT 14
+BIGINT 6
+BIGINT -1
+BIGINT -6
+BIGINT 255
+
+=== the result has the wider operand type
+typeof(CAST(1 AS SMALLINT) & CAST(3 AS INTEGER))
+typeof(CAST(1 AS SMALLINT) & 3)
+~CAST(0 AS SMALLINT)
+---
+TEXT 'INTEGER'
+TEXT 'BIGINT'
+SMALLINT -1
+
+=== shifts move bits, and a negative count shifts the other way
+1 << 4
+256 >> 4
+-16 >> 2
+1 << -1
+16 >> -2
+1 << 63
+1 << 64
+-1 >> 64
+1 >> 100
+1 << -9223372036854775808
+---
+BIGINT 16
+BIGINT 16
+BIGINT -4
+BIGINT 0
+BIGINT 64
+BIGINT -9223372036854775808
+BIGINT 0
+BIGINT -1
+BIGINT 0
+BIGINT 0
+
+=== a left shift wraps around to the operand's width
+CAST(1 AS SMALLINT) << 15
+CAST(1 AS SMALLINT) << 16
+CAST(3 AS INTEGER) << 31
+typeof(CAST(1 AS SMALLINT) << 1)
+(CAST(1 AS SMALLINT) << 15) < 0
+(CAST(3 AS INTEGER) << 31) = -2147483648
+---
+SMALLINT -32768
+SMALLINT 0
+INTEGER -2147483648
+TEXT 'SMALLINT'
+BOOLEAN TRUE
+BOOLEAN TRUE
+
+=== bitwise operators need integers [spans]
+1.5 & 1
+1 | 'a'
+~1.5
+1 << 1.5
+TRUE & TRUE
+---
+error at `1.5 & 1`: `&` can't combine DECIMAL(2, 1) and BIGINT; it needs integers
+error at `1 | 'a'`: `|` can't combine BIGINT and TEXT; it needs numbers
+error at `~1.5`: `~` needs an integer, not DECIMAL(2, 1)
+error at `1 << 1.5`: `<<` can't combine BIGINT and DECIMAL(2, 1); it needs integers
+error at `TRUE & TRUE`: `&` can't combine BOOLEAN and BOOLEAN; it needs numbers

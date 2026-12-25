@@ -133,12 +133,13 @@ std::optional<LogicalType> CommonType(const LogicalType &a, const LogicalType &b
 Result<OperatorTypes> ArithmeticTypes(BinaryOp op, const LogicalType &left_type,
                                       const LogicalType &right_type)
 {
-    // An untyped NULL takes the other operand's type; two of them act as BIGINTs.
+    // An untyped NULL takes the other operand's type; two of them act as BIGINTs (as TEXTs for
+    // `||`).
     LogicalType left = IsNull(left_type) ? right_type : left_type;
     LogicalType right = IsNull(right_type) ? left : right_type;
     if (IsNull(left))
     {
-        left = right = LogicalType::BigInt();
+        left = right = op == BinaryOp::kConcat ? LogicalType::Text() : LogicalType::BigInt();
     }
     if (op == BinaryOp::kConcat)
     {

@@ -1,5 +1,6 @@
 add_library(mapsql_core
     binder/bound_expr.cpp
+    binder/expression_binder.cpp
     binder/type_rules.cpp
     catalog/database.cpp
     common/arena.cpp

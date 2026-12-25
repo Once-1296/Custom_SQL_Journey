@@ -1,0 +1,185 @@
+# Arithmetic on integers and floats: docs/reference/types.md, "Operators". DECIMAL arithmetic is in
+# decimals.test.
+
+=== integers add, subtract, multiply and divide toward zero
+1 + 2
+10 - 15
+6 * 7
+7 / 2
+-7 / 2
+7 / -2
+1 + 2 * 3
+(1 + 2) * 3
+2 ** 3 ** 2
+---
+BIGINT 3
+BIGINT -5
+BIGINT 42
+BIGINT 3
+BIGINT -3
+BIGINT -3
+BIGINT 7
+BIGINT 9
+DOUBLE 512.0
+
+=== the remainder has the sign of the left operand
+7 % 3
+-7 % 3
+7 % -3
+-9223372036854775808 % -1
+---
+BIGINT 1
+BIGINT -1
+BIGINT 1
+BIGINT 0
+
+=== dividing by zero is an error
+1 / 0
+1 % 0
+1.5 / 0
+1e0 / 0
+1e0 / 0e0
+---
+error: division by zero
+error: division by zero
+error: division by zero
+error: division by zero
+error: division by zero
+
+=== integer overflow is an error [spans]
+9223372036854775807 + 1
+-9223372036854775808 - 1
+4611686018427387904 * 2
+-9223372036854775808 / -1
+-(-9223372036854775807 - 1)
+---
+error at `9223372036854775807 + 1`: 9223372036854775807 + 1 is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+error at `-9223372036854775808 - 1`: -9223372036854775808 - 1 is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+error at `4611686018427387904 * 2`: 4611686018427387904 * 2 is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+error at `-9223372036854775808 / -1`: -9223372036854775808 / -1 is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+error at `-(-9223372036854775807 - 1)`: -(-9223372036854775808) is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+
+=== smaller integer types overflow at their own range
+CAST(32767 AS SMALLINT) + CAST(1 AS SMALLINT)
+CAST(200 AS SMALLINT) * CAST(200 AS SMALLINT)
+CAST(-32768 AS SMALLINT) / CAST(-1 AS SMALLINT)
+-CAST(-32768 AS SMALLINT)
+CAST(2147483647 AS INTEGER) + CAST(1 AS INTEGER)
+CAST(32767 AS SMALLINT) + 1
+---
+error: 32767 + 1 is out of range for SMALLINT (-32768 to 32767)
+error: 200 * 200 is out of range for SMALLINT (-32768 to 32767)
+error: -32768 / -1 is out of range for SMALLINT (-32768 to 32767)
+error: -(-32768) is out of range for SMALLINT (-32768 to 32767)
+error: 2147483647 + 1 is out of range for INTEGER (-2147483648 to 2147483647)
+BIGINT 32768
+
+=== mixed integer types widen to the wider one
+typeof(CAST(1 AS SMALLINT) + CAST(1 AS INTEGER))
+typeof(CAST(1 AS INTEGER) * 2)
+CAST(30000 AS SMALLINT) + CAST(30000 AS INTEGER)
+---
+TEXT 'INTEGER'
+TEXT 'BIGINT'
+INTEGER 60000
+
+=== unary plus and minus
++5
+-CAST(5 AS INTEGER)
++'a'
+-'a'
+-TRUE
+---
+BIGINT 5
+INTEGER -5
+error: `+` needs a number, not TEXT
+error: `-` needs a number, not TEXT
+error: `-` needs a number, not BOOLEAN
+
+=== floating point arithmetic is DOUBLE
+1e0 + 1
+0.1e0 + 0.2e0
+1e0 / 3
+typeof(1e0 + 1)
+typeof(1.5 + 1e0)
+-1e0 * 0
+---
+DOUBLE 2.0
+DOUBLE 0.30000000000000004
+DOUBLE 0.3333333333333333
+TEXT 'DOUBLE'
+TEXT 'DOUBLE'
+DOUBLE 0.0
+
+=== a float result must be finite
+1e308 * 10
+-1e308 * 10
+1e308 + 1e308
+---
+error: 1e+308 * 10.0 is out of range for DOUBLE (about -1.8e308 to 1.8e308)
+error: -1e+308 * 10.0 is out of range for DOUBLE (about -1.8e308 to 1.8e308)
+error: 1e+308 + 1e+308 is out of range for DOUBLE (about -1.8e308 to 1.8e308)
+
+=== REAL with REAL stays REAL; with any other number it becomes DOUBLE
+CAST(1.5 AS REAL) + CAST(2 AS REAL)
+typeof(CAST(1 AS REAL) + 1)
+typeof(CAST(1 AS REAL) + 1e0)
+CAST(1 AS REAL) / CAST(3 AS REAL)
+CAST(3e38 AS REAL) * CAST(10 AS REAL)
+---
+REAL 3.5
+TEXT 'DOUBLE'
+TEXT 'DOUBLE'
+REAL 0.33333334
+error: 3e+38 * 10.0 is out of range for REAL (about -3.4e38 to 3.4e38)
+
+=== power is always DOUBLE
+2 ** 10
+2 ** -1
+-2 ** 2
+(-2) ** 2
+2 ** 0.5
+0 ** 0
+0 ** -1
+(-8) ** (1e0 / 3)
+10 ** 400
+---
+DOUBLE 1024.0
+DOUBLE 0.5
+DOUBLE -4.0
+DOUBLE 4.0
+DOUBLE 1.4142135623730951
+DOUBLE 1.0
+error: 0 ** -1.0 divides by zero
+error: -8.0 ** 0.3333333333333333 has no real value
+error: 10.0 ** 400.0 is out of range for DOUBLE (about -1.8e308 to 1.8e308)
+
+=== arithmetic needs numbers [spans]
+1 + 'a'
+'a' * 2
+TRUE + 1
+X'00' - 1
+1 % 1.5
+1.5 % 2
+---
+error at `1 + 'a'`: `+` can't combine BIGINT and TEXT; it needs numbers
+error at `'a' * 2`: `*` can't combine TEXT and BIGINT; it needs numbers
+error at `TRUE + 1`: `+` can't combine BOOLEAN and BIGINT; it needs numbers
+error at `X'00' - 1`: `-` can't combine BLOB and BIGINT; it needs numbers
+error at `1 % 1.5`: `%` can't combine BIGINT and DECIMAL(2, 1); it needs integers
+error at `1.5 % 2`: `%` can't combine DECIMAL(2, 1) and BIGINT; it needs integers
+
+=== NULL makes the result NULL and takes the other operand's type
+1 + NULL
+typeof(1 + NULL)
+typeof(1.5 * NULL)
+NULL + NULL
+typeof(NULL + NULL)
+NULL / 0
+---
+BIGINT NULL
+TEXT 'BIGINT'
+TEXT 'DECIMAL(4, 2)'
+BIGINT NULL
+TEXT 'BIGINT'
+BIGINT NULL

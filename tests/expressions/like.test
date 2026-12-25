@@ -1,0 +1,94 @@
+# LIKE: docs/reference/types.md, "LIKE". It matches the whole text, case-sensitively, by
+# character.
+
+=== % matches any run of characters and _ exactly one
+'hello' LIKE 'h%'
+'hello' LIKE '%llo'
+'hello' LIKE '%ell%'
+'hello' LIKE 'h_llo'
+'hello' LIKE 'h_lo'
+'hello' LIKE '%'
+'' LIKE '%'
+'' LIKE '_'
+'hello' LIKE 'hello'
+'hello' LIKE 'hell'
+'abcabc' LIKE '%abc'
+'aaa' LIKE 'a%a%a'
+'aa' LIKE 'a%a%a'
+---
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+
+=== matching is case-sensitive and works on characters, not bytes
+'Hello' LIKE 'h%'
+'héllo' LIKE 'h_llo'
+'日本語' LIKE '__語'
+'日本語' LIKE '_語'
+---
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+
+=== NOT LIKE and NULL
+'hello' NOT LIKE 'h%'
+'hello' NOT LIKE 'x%'
+NULL LIKE 'a'
+'a' LIKE NULL
+'a' NOT LIKE NULL
+---
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN NULL
+BOOLEAN NULL
+BOOLEAN NULL
+
+=== ESCAPE makes % and _ ordinary characters
+'50%' LIKE '50\%' ESCAPE '\'
+'500' LIKE '50\%' ESCAPE '\'
+'a_b' LIKE 'a!_b' ESCAPE '!'
+'axb' LIKE 'a!_b' ESCAPE '!'
+'a!b' LIKE 'a!!b' ESCAPE '!'
+'50%' LIKE '50\%'
+'a' LIKE 'a' ESCAPE NULL
+---
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN NULL
+
+=== a bad escape is an error [spans]
+'a' LIKE 'a' ESCAPE ''
+'a' LIKE 'a' ESCAPE 'ab'
+'a\' LIKE 'a\' ESCAPE '\'
+'ab' LIKE '\ab' ESCAPE '\'
+---
+error at `'a' LIKE 'a' ESCAPE ''`: the ESCAPE of LIKE must be one character, not `''`
+error at `'a' LIKE 'a' ESCAPE 'ab'`: the ESCAPE of LIKE must be one character, not `'ab'`
+error at `'a\' LIKE 'a\' ESCAPE '\'`: the LIKE pattern `'a\'` ends with its escape character
+error at `'ab' LIKE '\ab' ESCAPE '\'`: in the LIKE pattern `'\ab'`, the escape character must come before `%`, `_` or itself
+
+=== LIKE needs text [spans]
+1 LIKE '1'
+'1' LIKE 1
+'a' LIKE 'a' ESCAPE 1
+X'61' LIKE 'a'
+---
+error at `1`: `LIKE` needs TEXT, not BIGINT
+error at `1`: `LIKE` needs TEXT, not BIGINT
+error at `1`: `LIKE` needs TEXT, not BIGINT
+error at `X'61'`: `LIKE` needs TEXT, not BLOB

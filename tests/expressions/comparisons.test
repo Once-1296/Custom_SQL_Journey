@@ -1,0 +1,168 @@
+# Comparisons: docs/reference/types.md, "Comparable types".
+
+=== numbers compare by value whatever their types
+1 = 1
+1 <> 2
+1 != 1
+1 < 2
+2 <= 2
+3 > 2
+2 >= 3
+CAST(5 AS SMALLINT) = CAST(5 AS BIGINT)
+1 = 1e0
+0.1 = 1e-1
+0.1e0 + 0.2e0 = 0.3e0
+---
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+
+=== integers and decimals compare exactly, without converting to DOUBLE
+999999999999999999 = 999999999999999999.0
+123456789012345678 < 12345678901234567.9
+0.000000000000000001 > 0
+-0.000000000000000001 < 0
+99999999999999999 < 99999999999999999.1
+---
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+
+=== a REAL or DOUBLE on either side makes both DOUBLE, which can round the other side
+9007199254740993 = 9007199254740992e0
+CAST(0.1 AS REAL) = 0.1e0
+CAST(0.5 AS REAL) = 0.5e0
+---
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+
+=== text compares by code point, case-sensitively
+'a' < 'b'
+'B' < 'a'
+'abc' = 'abc'
+'abc' < 'abd'
+'ab' < 'abc'
+'' < 'a'
+'é' > 'z'
+CAST('abc' AS VARCHAR(5)) = 'abc'
+---
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+
+=== blobs, booleans, dates and times
+X'00' < X'01'
+X'0001' > X'00'
+FALSE < TRUE
+TRUE = TRUE
+CAST('2026-01-01' AS DATE) < CAST('2026-12-24' AS DATE)
+CAST('10:00:00' AS TIME) > CAST('09:59:59.999999' AS TIME)
+CAST('2026-12-24' AS DATE) = CAST('2026-12-24 00:00:00' AS TIMESTAMP)
+CAST('2026-12-24' AS DATE) < CAST('2026-12-24 00:00:01' AS TIMESTAMP)
+---
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+
+=== comparing values of types that don't mix is an error [spans]
+1 = 'a'
+'1' < 2
+TRUE = 1
+X'00' = ''
+CAST('2026-12-24' AS DATE) = CAST('10:00:00' AS TIME)
+CAST('2026-12-24' AS DATE) = '2026-12-24'
+---
+error at `1 = 'a'`: can't compare BIGINT with TEXT
+error at `'1' < 2`: can't compare TEXT with BIGINT
+error at `TRUE = 1`: can't compare BOOLEAN with BIGINT
+error at `X'00' = ''`: can't compare BLOB with TEXT
+error at `CAST('2026-12-24' AS DATE) = CAST('10:00:00' AS TIME)`: can't compare DATE with TIME
+error at `CAST('2026-12-24' AS DATE) = '2026-12-24'`: can't compare DATE with TEXT
+
+=== a comparison with NULL is NULL
+1 = NULL
+NULL = NULL
+NULL <> NULL
+'a' < NULL
+---
+BOOLEAN NULL
+BOOLEAN NULL
+BOOLEAN NULL
+BOOLEAN NULL
+
+=== IS DISTINCT FROM treats NULLs as equal and never gives NULL
+1 IS DISTINCT FROM 2
+1 IS DISTINCT FROM 1
+1 IS DISTINCT FROM NULL
+NULL IS DISTINCT FROM NULL
+NULL IS NOT DISTINCT FROM NULL
+1 IS NOT DISTINCT FROM 1.0
+'a' IS DISTINCT FROM 1
+---
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+error: can't compare TEXT with BIGINT
+
+=== BETWEEN includes both ends
+2 BETWEEN 1 AND 3
+1 BETWEEN 1 AND 3
+3 BETWEEN 1 AND 3
+4 BETWEEN 1 AND 3
+4 NOT BETWEEN 1 AND 3
+2 NOT BETWEEN 1 AND 3
+2 BETWEEN 3 AND 1
+'b' BETWEEN 'a' AND 'c'
+---
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN FALSE
+BOOLEAN TRUE
+
+=== BETWEEN with NULL bounds
+2 BETWEEN NULL AND 3
+5 BETWEEN NULL AND 3
+NULL BETWEEN 1 AND 3
+5 NOT BETWEEN NULL AND 3
+2 NOT BETWEEN NULL AND 3
+---
+BOOLEAN NULL
+BOOLEAN FALSE
+BOOLEAN NULL
+BOOLEAN TRUE
+BOOLEAN NULL
+
+=== comparisons can't be chained
+1 < 2 < 3
+1 = 1 = TRUE
+---
+syntax error: comparisons can't be chained; combine them with AND, as in `a < b AND b < c`
+syntax error: comparisons can't be chained; combine them with AND, as in `a < b AND b < c`

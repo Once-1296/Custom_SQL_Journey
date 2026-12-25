@@ -1,0 +1,123 @@
+# Text and blob operators and functions: `||`, length, lower, upper, substr, trim, replace, instr.
+
+=== || joins two texts or two blobs
+'abc' || 'def'
+'' || 'x'
+'a' || NULL
+X'CA' || X'FE'
+typeof(CAST('a' AS VARCHAR(1)) || 'b')
+---
+TEXT 'abcdef'
+TEXT 'x'
+TEXT NULL
+BLOB X'CAFE'
+TEXT 'TEXT'
+
+=== || doesn't convert other types [spans]
+'a' || 1
+1 || 2
+'a' || X'00'
+---
+error at `'a' || 1`: `||` can't combine TEXT and BIGINT; it joins two TEXTs or two BLOBs
+error at `1 || 2`: `||` can't combine BIGINT and BIGINT; it joins two TEXTs or two BLOBs
+error at `'a' || X'00'`: `||` can't combine TEXT and BLOB; it joins two TEXTs or two BLOBs
+
+=== length counts characters, octet_length bytes
+length('héllo')
+octet_length('héllo')
+length('')
+length(X'CAFE')
+char_length('abc')
+length(1)
+---
+BIGINT 5
+BIGINT 6
+BIGINT 0
+BIGINT 2
+BIGINT 3
+error: `length` needs TEXT or a BLOB, not BIGINT
+
+=== lower and upper change ASCII letters only
+lower('HeLLo')
+upper('straße')
+upper('é')
+lower(NULL)
+---
+TEXT 'hello'
+TEXT 'STRAßE'
+TEXT 'é'
+TEXT NULL
+
+=== substr counts characters from 1
+substr('hello', 2)
+substr('hello', 2, 3)
+substr('héllo', 2, 2)
+substr('hello', 0, 2)
+substr('hello', -1, 3)
+substr('hello', 10)
+substr('hello', 3, 0)
+substr(X'010203', 2, 1)
+substr('hello', 1, -1)
+substr('hello', 2, 9223372036854775807)
+substring('hello', 4)
+---
+TEXT 'ello'
+TEXT 'ell'
+TEXT 'él'
+TEXT 'h'
+TEXT 'h'
+TEXT ''
+TEXT ''
+BLOB X'02'
+error: `substr` can't take a negative length (-1)
+TEXT 'ello'
+TEXT 'lo'
+
+=== trim removes spaces, or the characters of its second argument
+trim('  hi  ')
+ltrim('  hi  ')
+rtrim('  hi  ')
+trim('xxhixx', 'x')
+trim('abhiba', 'ab')
+ltrim('ééa', 'é')
+---
+TEXT 'hi'
+TEXT 'hi  '
+TEXT '  hi'
+TEXT 'hi'
+TEXT 'hi'
+TEXT 'a'
+
+=== replace and instr
+replace('banana', 'an', 'AN')
+replace('banana', '', 'x')
+replace('aaa', 'aa', 'b')
+instr('héllo', 'l')
+instr('hello', 'z')
+instr('hello', '')
+---
+TEXT 'bANANa'
+TEXT 'banana'
+TEXT 'ba'
+BIGINT 3
+BIGINT 0
+BIGINT 1
+
+=== text functions check their arguments [spans]
+lower(1)
+substr('a', 'b')
+substr(1, 1)
+trim('a', 1)
+replace('a', 'b')
+upper()
+nosuch('a')
+a.lower('A')
+---
+error at `lower(1)`: `lower` needs TEXT, not BIGINT
+error at `substr('a', 'b')`: `substr` needs an integer, not TEXT
+error at `substr(1, 1)`: `substr` needs TEXT or a BLOB, not BIGINT
+error at `trim('a', 1)`: `trim` needs TEXT, not BIGINT
+error at `replace('a', 'b')`: `replace` takes 3 arguments, not 2
+error at `upper()`: `upper` takes 1 argument, not 0
+error at `nosuch('a')`: there is no function nosuch
+error at `a.lower('A')`: there is no function a.lower

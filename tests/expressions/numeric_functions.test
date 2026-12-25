@@ -1,0 +1,121 @@
+# Numeric functions: abs, ceil, floor, round, sqrt, power, mod.
+
+=== abs keeps the type
+abs(-5)
+abs(-1.50)
+abs(-2.5e0)
+abs(CAST(-3 AS SMALLINT))
+abs(-9223372036854775808)
+---
+BIGINT 5
+DECIMAL(3, 2) 1.50
+DOUBLE 2.5
+SMALLINT 3
+error: abs(-9223372036854775808) is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+
+=== ceil and floor round to whole numbers
+ceil(1.2)
+ceil(-1.2)
+floor(1.8)
+floor(-1.8)
+typeof(ceil(12.34))
+ceil(2.5e0)
+floor(-0.5e0)
+ceiling(7)
+---
+DECIMAL(2, 0) 2
+DECIMAL(2, 0) -1
+DECIMAL(2, 0) 1
+DECIMAL(2, 0) -2
+TEXT 'DECIMAL(3, 0)'
+DOUBLE 3.0
+DOUBLE -1.0
+BIGINT 7
+
+=== round rounds half away from zero
+round(2.5)
+round(-2.5)
+round(1.2345, 2)
+typeof(round(1.2345, 2))
+round(1.2345, 10)
+round(1234.5, -2)
+round(2.675e0, 2)
+round(-2.5e0)
+round(15, -1)
+round(99.5)
+typeof(round(99.5))
+round(999999999999999999, -18)
+---
+DECIMAL(2, 0) 3
+DECIMAL(2, 0) -3
+DECIMAL(4, 2) 1.23
+TEXT 'DECIMAL(4, 2)'
+DECIMAL(5, 4) 1.2345
+DECIMAL(5, 0) 1200
+DOUBLE 2.68
+DOUBLE -3.0
+BIGINT 20
+DECIMAL(3, 0) 100
+TEXT 'DECIMAL(3, 0)'
+BIGINT 1000000000000000000
+
+=== round's digits must be a constant integer [spans]
+round(1.5, 1.5)
+round('a')
+round(1, 2, 3)
+---
+error at `round(1.5, 1.5)`: `round` needs an integer, not DECIMAL(2, 1)
+error at `round('a')`: `round` needs a number, not TEXT
+error at `round(1, 2, 3)`: `round` takes 1 or 2 arguments, not 3
+
+=== sqrt and power are DOUBLE
+sqrt(16)
+sqrt(2)
+sqrt(-1)
+power(2, 10)
+power(2.5, 2)
+power(0, -1)
+---
+DOUBLE 4.0
+DOUBLE 1.4142135623730951
+error: sqrt(-1.0) has no real value
+DOUBLE 1024.0
+DOUBLE 6.25
+error: 0 ** -1.0 divides by zero
+
+=== mod is the remainder of integers
+mod(7, 3)
+mod(-7, 3)
+mod(7, 0)
+mod(-9223372036854775808, -1)
+mod(7, 1.5)
+---
+BIGINT 1
+BIGINT -1
+error: division by zero
+BIGINT 0
+error: `mod` needs an integer, not DECIMAL(2, 1)
+
+=== numeric functions need numbers [spans]
+abs('a')
+ceil(TRUE)
+sqrt('4')
+abs(1, 2)
+---
+error at `abs('a')`: `abs` needs a number, not TEXT
+error at `ceil(TRUE)`: `ceil` needs a number, not BOOLEAN
+error at `sqrt('4')`: `sqrt` needs a number, not TEXT
+error at `abs(1, 2)`: `abs` takes 1 argument, not 2
+
+=== a NULL argument makes the result NULL
+abs(NULL)
+round(NULL, 2)
+round(2.5, NULL)
+power(NULL, 2)
+substr('abc', NULL)
+---
+BIGINT NULL
+BIGINT NULL
+DECIMAL(2, 0) NULL
+DOUBLE NULL
+TEXT NULL

@@ -1,0 +1,118 @@
+# Literals and their types: docs/reference/types.md, "Literal types".
+
+=== integers are BIGINT
+42
+0
+1_000_000
+0xFF
+0o17
+0b1010
+9223372036854775807
+-9223372036854775808
+---
+BIGINT 42
+BIGINT 0
+BIGINT 1000000
+BIGINT 255
+BIGINT 15
+BIGINT 10
+BIGINT 9223372036854775807
+BIGINT -9223372036854775808
+
+=== an integer that doesn't fit BIGINT is an error
+9223372036854775808
+-9223372036854775809
+---
+error: `9223372036854775808` is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+error: `-9223372036854775809` is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+
+=== a minus sign before a literal is folded into it, but not before an expression
+-5
+- 5
+-(5)
+- -5
+-(-9223372036854775808)
+---
+BIGINT -5
+BIGINT -5
+BIGINT -5
+BIGINT 5
+error: -(-9223372036854775808) is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+
+=== decimals are DECIMAL with their digit count and scale
+3.14
+0.05
+100.
+.5
+-0.50
+12345678901234567.8
+---
+DECIMAL(3, 2) 3.14
+DECIMAL(2, 2) 0.05
+DECIMAL(3, 0) 100
+DECIMAL(1, 1) 0.5
+DECIMAL(2, 2) -0.50
+DECIMAL(18, 1) 12345678901234567.8
+
+=== decimals with more than 18 digits become DOUBLE
+123456789012345678.9
+1.000000000000000001
+0.1234567890123456789
+---
+DOUBLE 1.2345678901234568e+17
+DOUBLE 1.0
+DOUBLE 0.12345678901234568
+
+=== numbers with an exponent are DOUBLE
+1e6
+2.5E-3
+1e-400
+1e400
+---
+DOUBLE 1000000.0
+DOUBLE 0.0025
+DOUBLE 0.0
+error: `1e400` is out of range for DOUBLE (about -1.8e308 to 1.8e308)
+
+=== strings, blobs, booleans and NULL
+'hello'
+'it''s'
+''
+'héllo wörld'
+X'CAFE'
+X''
+TRUE
+FALSE
+NULL
+---
+TEXT 'hello'
+TEXT 'it''s'
+TEXT ''
+TEXT 'héllo wörld'
+BLOB X'CAFE'
+BLOB X''
+BOOLEAN TRUE
+BOOLEAN FALSE
+NULL NULL
+
+=== typeof shows the type without computing the value
+typeof(1)
+typeof(1.50)
+typeof('a')
+typeof(NULL)
+typeof(1 / 0)
+typeof(CAST(NULL AS VARCHAR(5)))
+---
+TEXT 'BIGINT'
+TEXT 'DECIMAL(3, 2)'
+TEXT 'TEXT'
+TEXT 'NULL'
+TEXT 'BIGINT'
+TEXT 'VARCHAR(5)'
+
+=== parameters need prepared statements [spans]
+?
+:name
+---
+error at `?`: parameters such as `?` need prepared statements, which arrive in Part 6 of the roadmap
+error at `:name`: parameters such as `:name` need prepared statements, which arrive in Part 6 of the roadmap

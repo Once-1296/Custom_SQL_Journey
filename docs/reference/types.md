@@ -72,7 +72,7 @@ form one group.
 | A string (`'abc'`) | `TEXT` |
 | A blob (`X'CAFE'`) | `BLOB` |
 | `TRUE`, `FALSE` | `BOOLEAN` |
-| `NULL` | the type its context needs, e.g. the column it's inserted into |
+| `NULL` | the type its context needs, e.g. the column it's inserted into. Where nothing says, it keeps a type of its own, shown as `NULL`: `typeof(NULL)` is `'NULL'`. An operator treats it as the other operand's type, and two of them as `BIGINT` (`TEXT` for `\|\|`). |
 
 ## Conversions between numeric types
 
@@ -102,7 +102,27 @@ between booleans and numbers, or between text and dates.
 
 `DECIMAL` arithmetic is exact. `+` and `-` keep the larger scale, `*` adds the scales, and `/`
 produces a scale of at least 6, rounding half away from zero. A result that needs more than 18
-digits is an error.
+digits is an error. In detail, with integers counting as `DECIMAL(5, 0)` (`SMALLINT`),
+`DECIMAL(10, 0)` (`INTEGER`) or `DECIMAL(18, 0)` (`BIGINT`):
+
+| Operation | Result type |
+|---|---|
+| `DECIMAL(p1, s1) + DECIMAL(p2, s2)`, and `-` | scale max(s1, s2); precision: the most whole digits of either, plus that scale, plus 1 for a carry |
+| `DECIMAL(p1, s1) * DECIMAL(p2, s2)` | `DECIMAL(p1 + p2, s1 + s2)`; with more than 18 digits after the point, the product is rounded to 18 |
+| `DECIMAL(p1, s1) / DECIMAL(p2, s2)` | `DECIMAL(18, max(6, s1, s2))` |
+
+Every precision and scale is capped at 18. A `BIGINT` too large for `DECIMAL(18, 0)` can't mix with
+a `DECIMAL`: `9223372036854775807 + 0.5` is an error.
+
+**Shifts.** `x << n` and `x >> n` have the type of `x`. A negative `n` shifts the other way; shifting
+by 64 or more gives 0, or -1 when a negative `x` is shifted right. A left shift wraps around to the
+type's width, as the other bitwise operators do: `CAST(1 AS SMALLINT) << 15` is -32768.
+
+**What gets evaluated.** `AND` evaluates its right side only where the left isn't `FALSE`, and `OR`
+only where it isn't `TRUE`. `CASE` evaluates a condition only where no earlier one was `TRUE`, and a
+result only where it is the result. `IN (a, b, ...)` evaluates its elements in order, each only
+where no earlier one matched. So `CASE WHEN x = 0 THEN 0 ELSE 1 / x END` never divides by zero,
+while in `NULL AND 1 / 0 = 1` the division does run.
 
 **Comparable types:**
 - Any two numbers compare.
@@ -114,9 +134,15 @@ digits is an error.
 
 Comparing anything else, such as text with a number, is a type error.
 
+Integers and `DECIMAL`s of any scale compare exactly, without converting:
+`99999999999999999 < 99999999999999999.1` is `TRUE`. A `REAL` or `DOUBLE` on either side makes both
+`DOUBLE` (two `REAL`s stay `REAL`), which can round the other side: `9007199254740993 =
+9007199254740992e0` is `TRUE`.
+
 **LIKE** matches a whole string against a pattern: `%` matches any run of characters (even an empty
 one) and `_` matches exactly one character. Matching is case-sensitive. `ESCAPE 'c'` makes `c` a
-character that turns a following `%`, `_` or `c` into an ordinary character.
+character that turns a following `%`, `_` or `c` into an ordinary character. The escape must be one
+character, it must be followed by one of those three, and a pattern can't end with it.
 
 ## Explicit conversions: CAST
 
@@ -125,7 +151,7 @@ character that turns a following `%`, `_` or `c` into an ordinary character.
 | number → number | Allowed. A value out of the target's range is an error. Converting to an integer or to a `DECIMAL` with fewer digits rounds half away from zero. |
 | number → `TEXT` | Integers in plain decimal; `DECIMAL` with exactly `s` digits after the point; `REAL`/`DOUBLE` as the shortest text that reads back exactly, in plain notation from 0.0001 to below 10¹⁶ with `.0` on whole numbers (`1000000.0`, `0.0025`) and with an exponent beyond (`1e+16`, `1e-05`). |
 | `TEXT` → number | The text must be a number in literal syntax (no underscores) with an optional sign, optionally surrounded by whitespace: `' -12.5 '`, `'0xFF'`, `'1e3'`. It then converts as a number would, so `CAST('2.5' AS INTEGER)` is 3. Anything else is an error. |
-| `BOOLEAN` ↔ `TEXT` | `'true'` and `'false'`, in any letter case |
+| `BOOLEAN` ↔ `TEXT` | `'true'` and `'false'`, in any letter case, optionally surrounded by whitespace; a boolean becomes `'TRUE'` or `'FALSE'` |
 | `BOOLEAN` ↔ integer | `TRUE` is 1 and `FALSE` is 0; any non-zero integer is `TRUE` |
 | `TEXT` ↔ `DATE`/`TIME`/`TIMESTAMP` | ISO 8601: `'2026-12-24'`, `'13:45:00'` or `'13:45:00.25'`, `'2026-12-24 13:45:00'` (a `T` may replace the space), optionally surrounded by whitespace. Every part has its full number of digits (`'2026-1-5'` is an error), a time has at most 6 digits after the point, and a timestamp needs its time. |
 | `DATE` ↔ `TIMESTAMP` | a date becomes midnight; a timestamp keeps its date |
@@ -162,3 +188,13 @@ Made while building Part 4.
 | A `DOUBLE` literal too small to represent, such as `1e-400`, is 0 | An error, as in PostgreSQL | Arithmetic rounds tiny results to 0 too, so a literal behaves like the same number computed |
 | `CAST(text AS number)` accepts a sign, hexadecimal, octal and binary, and rounds like a number conversion (`'2.5'` → 3) | Only plain decimal digits; an error for `'2.5'` as an integer | One rule: the text means the number it spells, and then converts like any number |
 | Date and time text must use every digit (`2026-01-05`), at most 6 digits after the point, and a timestamp needs a time | Accept `2026-1-5`, round extra digits, or read a date alone as midnight | One exact form per value, so a typo is an error rather than a guess. `CAST(CAST(d AS DATE) AS TIMESTAMP)` turns a date into midnight |
+| An untyped `NULL` has a type of its own, shown as `NULL`, until its context gives it one; operators treat it as the other operand's type, and two of them as `BIGINT` (`TEXT` for `\|\|`) | Make it `TEXT` (SQLite reports `null`, PostgreSQL `text` or `unknown`) | `SELECT NULL` stays honest about having no type, and `NULL + 1` is simply a `BIGINT` |
+| `DECIMAL` result types as in the table under "Operators", capped at 18 digits, with integers counting as `DECIMAL(5, 0)`, `(10, 0)` or `(18, 0)` | PostgreSQL's unbounded `numeric`; SQL Server's rules, which reduce the scale to make room | The rules are short and predictable, and an overflow is an error rather than lost digits |
+| Integers and `DECIMAL`s compare exactly; a `REAL` or `DOUBLE` makes the comparison `DOUBLE` | Compare everything as `DOUBLE` | Exact numbers should compare exactly; floats are approximate anyway |
+| `CAST(TRUE AS TEXT)` is `'TRUE'` | `'true'` (PostgreSQL) | It matches how the shell shows booleans |
+| Shifts follow SQLite (a negative count shifts the other way, 64 or more gives 0 or -1) and wrap to the type's width | An error for counts outside 0 to 63, or for bits shifted out | Shifts are bit manipulation, where wrapping is what people expect; SQLite users get the same answers |
+| `**` and `power()` are always `DOUBLE`; `0 ** -1` and results that aren't real numbers (`(-8) ** 0.5`) are errors | An exact integer power for integers | One result type, and the errors match the rule that floats are finite |
+| Dividing by zero is an error for `REAL` and `DOUBLE` too | IEEE infinity, or `NULL` as in SQLite | Floats hold finite numbers only |
+| A LIKE escape must be followed by `%`, `_` or itself | Let it make any character ordinary (PostgreSQL) | An escape before an ordinary character is almost certainly a mistake in the pattern |
+| `AND`, `OR`, `CASE` and `IN` evaluate their parts only where needed, as described under "What gets evaluated" | Evaluate everything, leaving the order unspecified | Guarding a division with `CASE` or `AND` then works reliably |
+| `nullif(a, b)` has the type of `a` | The type `a` and `b` share (PostgreSQL promotes `a` in some cases) | It returns `a` or `NULL`, so it has `a`'s type |

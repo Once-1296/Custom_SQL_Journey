@@ -1,0 +1,83 @@
+# NULL: docs/reference/types.md, "NULL". Comparisons and logic with NULL are in comparisons.test
+# and logic.test.
+
+=== IS NULL and IS NOT NULL
+NULL IS NULL
+1 IS NULL
+NULL IS NOT NULL
+'' IS NULL
+1 + NULL IS NULL
+---
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN FALSE
+BOOLEAN FALSE
+BOOLEAN TRUE
+
+=== an untyped NULL takes the type its context needs
+typeof(NULL)
+typeof(NULL + 1)
+typeof(NULL || 'a')
+typeof(NULL || NULL)
+typeof(NULL = NULL)
+typeof(NOT NULL)
+typeof(-NULL)
+typeof(CAST(NULL AS DATE))
+CAST(NULL AS DATE)
+---
+TEXT 'NULL'
+TEXT 'BIGINT'
+TEXT 'TEXT'
+TEXT 'TEXT'
+TEXT 'BOOLEAN'
+TEXT 'BOOLEAN'
+TEXT 'BIGINT'
+TEXT 'DATE'
+DATE NULL
+
+=== coalesce gives its first argument that isn't NULL
+coalesce(NULL, 2, 3)
+coalesce(1, NULL)
+coalesce(NULL, NULL)
+coalesce(NULL)
+coalesce(NULL, 'a')
+coalesce(1, 2.5)
+typeof(coalesce(1, 2.5))
+coalesce(1, 1 / 0)
+---
+BIGINT 2
+BIGINT 1
+NULL NULL
+NULL NULL
+TEXT 'a'
+DECIMAL(18, 1) 1.0
+TEXT 'DECIMAL(18, 1)'
+BIGINT 1
+
+=== coalesce needs arguments of one type [spans]
+coalesce(1, 'a')
+coalesce()
+---
+error at `coalesce(1, 'a')`: `coalesce` can't mix BIGINT and TEXT
+error at `coalesce()`: `coalesce` takes at least 1 argument, not 0
+
+=== nullif gives NULL when its arguments are equal
+nullif(1, 1)
+nullif(1, 2)
+nullif(NULL, 1)
+nullif(1, NULL)
+nullif('a', 'a')
+nullif(2, 2.0)
+typeof(nullif(1, 2.5))
+nullif(1, 'a')
+nullif(1)
+---
+BIGINT NULL
+BIGINT 1
+NULL NULL
+BIGINT 1
+TEXT NULL
+BIGINT NULL
+TEXT 'BIGINT'
+error: can't compare BIGINT with TEXT
+error: `nullif` takes 2 arguments, not 1

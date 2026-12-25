@@ -1,0 +1,120 @@
+# DECIMAL arithmetic is exact: docs/reference/types.md, "Operators". The result types follow the
+# rules in the chapter's pending-review table.
+
+=== addition keeps the larger scale and room for a carry
+0.1 + 0.2
+1.5 + 2.25
+typeof(1.5 + 2.25)
+99.9 + 0.1
+typeof(99.9 + 0.1)
+1.5 - 2.75
+---
+DECIMAL(2, 1) 0.3
+DECIMAL(4, 2) 3.75
+TEXT 'DECIMAL(4, 2)'
+DECIMAL(4, 1) 100.0
+TEXT 'DECIMAL(4, 1)'
+DECIMAL(4, 2) -1.25
+
+=== integers mix with decimals as DECIMAL(18, 0)
+1 + 0.5
+typeof(1 + 0.5)
+10 - 0.01
+typeof(CAST(1 AS SMALLINT) + 1.5)
+typeof(CAST(1 AS INTEGER) + 1.5)
+---
+DECIMAL(18, 1) 1.5
+TEXT 'DECIMAL(18, 1)'
+DECIMAL(18, 2) 9.99
+TEXT 'DECIMAL(7, 1)'
+TEXT 'DECIMAL(12, 1)'
+
+=== multiplication adds the scales
+1.5 * 1.5
+typeof(1.5 * 1.5)
+-0.25 * 4
+2 * 0.001
+---
+DECIMAL(4, 2) 2.25
+TEXT 'DECIMAL(4, 2)'
+DECIMAL(18, 2) -1.00
+DECIMAL(18, 3) 0.002
+
+=== a product with more than 18 digits after the point is rounded to 18
+0.000000001 * 0.0000000015
+0.000000001 * 0.0000000014
+0.123456789 * 0.987654321
+typeof(0.000000001 * 0.0000000015)
+---
+DECIMAL(18, 18) 0.000000000000000002
+DECIMAL(18, 18) 0.000000000000000001
+DECIMAL(18, 18) 0.121932631112635269
+TEXT 'DECIMAL(18, 18)'
+
+=== division gives at least 6 digits after the point, rounded half away from zero
+1.0 / 3
+typeof(1.0 / 3)
+2.0 / 3
+-2.0 / 3
+10 / 4.0
+1.00000000 / 3
+1 / 0.5
+0.000001 / 3
+0.000002 / 3
+1.0 / 2000000
+-1.0 / 2000000
+---
+DECIMAL(18, 6) 0.333333
+TEXT 'DECIMAL(18, 6)'
+DECIMAL(18, 6) 0.666667
+DECIMAL(18, 6) -0.666667
+DECIMAL(18, 6) 2.500000
+DECIMAL(18, 8) 0.33333333
+DECIMAL(18, 6) 2.000000
+DECIMAL(18, 6) 0.000000
+DECIMAL(18, 6) 0.000001
+DECIMAL(18, 6) 0.000001
+DECIMAL(18, 6) -0.000001
+
+=== a DECIMAL result needs at most 18 digits
+99999999999999999.9 + 1
+999999999999999999 * 10.0
+99999999999999999.9 * 99999999999999999.9
+999999999999.0 / 0.000001
+---
+error: 99999999999999999.9 + 1.0 is out of range for DECIMAL(18, 1) (-99999999999999999.9 to 99999999999999999.9)
+error: 999999999999999999 * 10.0 is out of range for DECIMAL(18, 1) (-99999999999999999.9 to 99999999999999999.9)
+error: 99999999999999999.9 * 99999999999999999.9 is out of range for DECIMAL(18, 2) (-9999999999999999.99 to 9999999999999999.99)
+error: 999999999999.0 / 0.000001 is out of range for DECIMAL(18, 6) (-999999999999.999999 to 999999999999.999999)
+
+=== an integer that doesn't fit the operation's DECIMAL type is an error
+9223372036854775807 + 0.5
+999999999999999999 + 1.0
+---
+error: 9223372036854775807 is out of range for DECIMAL(18, 1) (-99999999999999999.9 to 99999999999999999.9)
+error: 999999999999999999 is out of range for DECIMAL(18, 1) (-99999999999999999.9 to 99999999999999999.9)
+
+=== negation and comparisons of decimals
+-1.50
+-(1.50)
+1.5 = 1.50
+0.1 + 0.2 = 0.3
+1.5 > 1.49
+2 = 2.0
+2 < 2.01
+-0.5 < 0
+-1.5 < -1
+-2 < -1.5
+-1 = -1.0
+---
+DECIMAL(3, 2) -1.50
+DECIMAL(3, 2) -1.50
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE

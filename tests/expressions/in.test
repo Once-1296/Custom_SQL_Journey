@@ -1,0 +1,56 @@
+# IN with a list: TRUE on a match; otherwise NULL if the operand or an element is NULL, else FALSE.
+
+=== IN finds the operand among the elements
+2 IN (1, 2, 3)
+4 IN (1, 2, 3)
+4 NOT IN (1, 2, 3)
+2 NOT IN (1, 2, 3)
+'b' IN ('a', 'b')
+2 IN (2)
+---
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN FALSE
+BOOLEAN TRUE
+BOOLEAN TRUE
+
+=== elements of other numeric types compare by value
+2 IN (1.5, 2.0)
+2 IN (2e0)
+CAST(2 AS SMALLINT) IN (2, 3)
+0.1 IN (0.10, 0.2)
+---
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+BOOLEAN TRUE
+
+=== NULL in IN
+NULL IN (1, 2)
+1 IN (1, NULL)
+2 IN (1, NULL)
+2 NOT IN (1, NULL)
+1 NOT IN (1, NULL)
+NULL IN (NULL)
+---
+BOOLEAN NULL
+BOOLEAN TRUE
+BOOLEAN NULL
+BOOLEAN NULL
+BOOLEAN FALSE
+BOOLEAN NULL
+
+=== elements after a match aren't evaluated
+1 IN (1, 1 / 0)
+2 IN (1, 1 / 0)
+---
+BOOLEAN TRUE
+error: division by zero
+
+=== every element must compare with the operand [spans]
+1 IN (1, 'a')
+'a' IN (1, 2)
+---
+error at `'a'`: can't compare BIGINT with TEXT
+error at `1`: can't compare TEXT with BIGINT

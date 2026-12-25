@@ -1,0 +1,58 @@
+# CASE: docs/reference/expressions.md, "CASE".
+
+=== the first WHEN that is TRUE gives the result
+CASE WHEN 1 > 2 THEN 'a' WHEN 2 > 1 THEN 'b' ELSE 'c' END
+CASE WHEN FALSE THEN 1 ELSE 2 END
+CASE WHEN NULL THEN 1 ELSE 2 END
+CASE WHEN TRUE THEN 1 WHEN TRUE THEN 2 END
+CASE WHEN FALSE THEN 1 END
+---
+TEXT 'b'
+BIGINT 2
+BIGINT 2
+BIGINT 1
+BIGINT NULL
+
+=== the simple form compares its operand with each WHEN value
+CASE 2 WHEN 1 THEN 'one' WHEN 2 THEN 'two' END
+CASE 3 WHEN 1 THEN 'one' ELSE 'other' END
+CASE NULL WHEN NULL THEN 'null' ELSE 'not equal' END
+CASE 1.0 WHEN 1 THEN 'equal' END
+CASE 'a' WHEN 1 THEN 'x' END
+---
+TEXT 'two'
+TEXT 'other'
+TEXT 'not equal'
+TEXT 'equal'
+error: can't compare TEXT with BIGINT
+
+=== only the chosen result is evaluated
+CASE WHEN TRUE THEN 1 ELSE 1 / 0 END
+CASE WHEN FALSE THEN 1 / 0 ELSE 2 END
+CASE WHEN 1 / 0 = 1 THEN 1 ELSE 2 END
+---
+BIGINT 1
+BIGINT 2
+error: division by zero
+
+=== the results share one type
+CASE WHEN TRUE THEN 1 ELSE 2.5 END
+typeof(CASE WHEN TRUE THEN 1 ELSE 2.5 END)
+typeof(CASE WHEN TRUE THEN NULL ELSE 'a' END)
+typeof(CASE WHEN TRUE THEN NULL END)
+typeof(CASE WHEN TRUE THEN CAST('a' AS VARCHAR(2)) ELSE CAST('b' AS VARCHAR(5)) END)
+CASE WHEN TRUE THEN 1 ELSE 'a' END
+---
+DECIMAL(18, 1) 1.0
+TEXT 'DECIMAL(18, 1)'
+TEXT 'TEXT'
+TEXT 'NULL'
+TEXT 'VARCHAR(5)'
+error: the results of CASE can't mix BIGINT and TEXT
+
+=== conditions must be BOOLEAN [spans]
+CASE WHEN 1 THEN 'a' END
+CASE 1 WHEN 'a' THEN 1 END
+---
+error at `1`: a WHEN condition needs a BOOLEAN, not BIGINT
+error at `'a'`: can't compare BIGINT with TEXT

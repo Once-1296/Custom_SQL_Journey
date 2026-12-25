@@ -1,0 +1,177 @@
+# CAST: docs/reference/types.md, "Explicit conversions: CAST".
+
+=== numbers convert to other numeric types, rounding half away from zero
+CAST(2.5 AS INTEGER)
+CAST(-2.5 AS INTEGER)
+CAST(2.4 AS BIGINT)
+CAST(1.005e0 AS DECIMAL(5, 2))
+CAST(1 AS DECIMAL(5, 2))
+CAST(12.345 AS DECIMAL(4, 2))
+CAST(7 AS DOUBLE)
+CAST(1.25 AS REAL)
+CAST(3.7e0 AS SMALLINT)
+2.5::INT
+---
+INTEGER 3
+INTEGER -3
+BIGINT 2
+DECIMAL(5, 2) 1.01
+DECIMAL(5, 2) 1.00
+DECIMAL(4, 2) 12.35
+DOUBLE 7.0
+REAL 1.25
+SMALLINT 4
+INTEGER 3
+
+=== a number out of the target's range is an error
+CAST(40000 AS SMALLINT)
+CAST(123.45 AS DECIMAL(4, 2))
+CAST(1e300 AS REAL)
+CAST(1e19 AS BIGINT)
+---
+error: 40000 is out of range for SMALLINT (-32768 to 32767)
+error: 123.45 is out of range for DECIMAL(4, 2) (-99.99 to 99.99)
+error: 1e+300 is out of range for REAL (about -3.4e38 to 3.4e38)
+error: 1e+19 is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+
+=== numbers become text in their usual form
+CAST(42 AS TEXT)
+CAST(-0.50 AS TEXT)
+CAST(1e6 AS TEXT)
+CAST(1e16 AS TEXT)
+CAST(0.0001e0 AS TEXT)
+CAST(0.00001e0 AS TEXT)
+CAST(1.5 AS VARCHAR(3))
+CAST(12.5 AS VARCHAR(3))
+---
+TEXT '42'
+TEXT '-0.50'
+TEXT '1000000.0'
+TEXT '1e+16'
+TEXT '0.0001'
+TEXT '1e-05'
+VARCHAR(3) '1.5'
+error: `'12.5'` has 4 characters, more than VARCHAR(3) holds
+
+=== text becomes a number when it spells one
+CAST('42' AS BIGINT)
+CAST(' -12.5 ' AS DECIMAL(5, 2))
+CAST('0xFF' AS INTEGER)
+CAST('1e3' AS DOUBLE)
+CAST('2.5' AS INTEGER)
+'7'::SMALLINT
+---
+BIGINT 42
+DECIMAL(5, 2) -12.50
+INTEGER 255
+DOUBLE 1000.0
+INTEGER 3
+SMALLINT 7
+
+=== text that isn't a number can't become one
+CAST('abc' AS INTEGER)
+CAST('' AS BIGINT)
+CAST('1_000' AS BIGINT)
+CAST('12abc' AS DOUBLE)
+CAST('99999' AS SMALLINT)
+---
+error: `'abc'` isn't a number
+error: `''` isn't a number
+error: `'1_000'` isn't a number
+error: `'12abc'` isn't a number
+error: `'99999'` is out of range for SMALLINT (-32768 to 32767)
+
+=== booleans convert to and from text and integers
+CAST(TRUE AS TEXT)
+CAST(FALSE AS TEXT)
+CAST('true' AS BOOLEAN)
+CAST(' FALSE ' AS BOOLEAN)
+CAST('yes' AS BOOLEAN)
+CAST(TRUE AS INTEGER)
+CAST(0 AS BOOLEAN)
+CAST(-7 AS BOOLEAN)
+---
+TEXT 'TRUE'
+TEXT 'FALSE'
+BOOLEAN TRUE
+BOOLEAN FALSE
+error: `'yes'` isn't a boolean; write 'true' or 'false'
+INTEGER 1
+BOOLEAN FALSE
+BOOLEAN TRUE
+
+=== dates and times convert to and from text
+CAST('2026-12-24' AS DATE)
+CAST(' 2026-12-24 ' AS DATE)
+CAST('13:45:00.25' AS TIME)
+CAST('2026-12-24 13:45:00' AS TIMESTAMP)
+CAST('2026-12-24T13:45:00' AS TIMESTAMP)
+CAST(CAST('2026-12-24' AS DATE) AS TEXT)
+CAST('2026-1-5' AS DATE)
+CAST('2026-02-30' AS DATE)
+CAST('2026-12-24' AS TIMESTAMP)
+---
+DATE 2026-12-24
+DATE 2026-12-24
+TIME 13:45:00.25
+TIMESTAMP 2026-12-24 13:45:00
+TIMESTAMP 2026-12-24 13:45:00
+TEXT '2026-12-24'
+error: `'2026-1-5'` isn't a date; write dates as YYYY-MM-DD, such as `'2026-12-24'`
+error: `'2026-02-30'` isn't a date: 2026-02 has 28 days
+error: `'2026-12-24'` isn't a timestamp; write timestamps as YYYY-MM-DD HH:MM:SS, such as `'2026-12-24 13:45:00'`
+
+=== dates and timestamps convert into each other
+CAST(CAST('2026-12-24' AS DATE) AS TIMESTAMP)
+CAST(CAST('2026-12-24 13:45:00' AS TIMESTAMP) AS DATE)
+CAST(CAST('2026-12-24 13:45:00' AS TIMESTAMP) AS TIME)
+CAST(CAST('13:45:00' AS TIME) AS TIMESTAMP)
+---
+TIMESTAMP 2026-12-24 00:00:00
+DATE 2026-12-24
+TIME 13:45:00
+error: can't cast TIME to TIMESTAMP
+
+=== text and blobs convert as UTF-8 bytes
+CAST('hé' AS BLOB)
+CAST(X'68C3A9' AS TEXT)
+CAST(X'FF' AS TEXT)
+---
+BLOB X'68C3A9'
+TEXT 'hé'
+error: the BLOB isn't valid UTF-8, so it can't be TEXT
+
+=== VARCHAR checks the length and never truncates
+CAST('abc' AS VARCHAR(3))
+CAST('abcd' AS VARCHAR(3))
+CAST('héé' AS VARCHAR(3))
+typeof(CAST('abc' AS VARCHAR(3)))
+---
+VARCHAR(3) 'abc'
+error: `'abcd'` has 4 characters, more than VARCHAR(3) holds
+VARCHAR(3) 'héé'
+TEXT 'VARCHAR(3)'
+
+=== NULL casts to any type
+CAST(NULL AS INTEGER)
+CAST(NULL AS DATE)
+CAST(NULL AS BLOB)
+---
+INTEGER NULL
+DATE NULL
+BLOB NULL
+
+=== conversions not in the table are type errors [spans]
+CAST(TRUE AS DOUBLE)
+CAST(1 AS DATE)
+CAST(X'00' AS INTEGER)
+CAST(CAST('2026-12-24' AS DATE) AS TIME)
+CAST(1 AS FOO)
+CAST(1 AS DECIMAL(20, 2))
+---
+error at `CAST(TRUE AS DOUBLE)`: can't cast BOOLEAN to DOUBLE
+error at `CAST(1 AS DATE)`: can't cast BIGINT to DATE
+error at `CAST(X'00' AS INTEGER)`: can't cast BLOB to INTEGER
+error at `CAST(CAST('2026-12-24' AS DATE) AS TIME)`: can't cast DATE to TIME
+error at `FOO`: unknown type foo
+error at `DECIMAL(20, 2)`: DECIMAL precision must be from 1 to 18, not 20

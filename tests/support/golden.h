@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -30,6 +31,7 @@ struct GoldenCase
     int line = 0;     // the line of the case's "===" header
     std::string name; // a GoogleTest name: <file stem>__<title in snake case>
     std::string title;
+    std::string header; // the "===" line as written
     std::string input;
     std::set<std::string> options; // from "[a, b]" at the end of the title
     std::string expected;          // the expected lines, each ending in '\n'
@@ -290,6 +292,7 @@ inline std::vector<GoldenCase> LoadFile(const std::filesystem::path &path)
             GoldenCase golden;
             golden.file = path.string();
             golden.line = number;
+            golden.header = line;
             std::string title = line.substr(4);
             const std::size_t open = title.rfind(" [");
             if (title.ends_with(']') && open != std::string::npos)
@@ -380,6 +383,90 @@ inline std::vector<GoldenCase> LoadGoldenCases(const std::filesystem::path &dire
         }
     }
     return cases;
+}
+
+// Whether MAPSQL_UPDATE_GOLDEN=1 asks golden tests to write their actual output into the files
+// instead of comparing. Review the changes with `git diff` before committing them.
+inline bool UpdatingGolden()
+{
+    const char *update = std::getenv("MAPSQL_UPDATE_GOLDEN");
+    return update != nullptr && std::string_view(update) == "1";
+}
+
+// Replaces the expected lines of `golden` in its file with `actual`. The case is found by its
+// "===" line (the one nearest its original line, as earlier updates may have moved it); comments
+// and blank lines after the expected lines stay, since they usually belong to the next case.
+inline void RewriteExpected(const GoldenCase &golden, const std::string &actual)
+{
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(golden.file, std::ios::binary);
+        for (std::string line; std::getline(in, line);)
+        {
+            lines.push_back(line);
+        }
+    }
+    std::size_t header = lines.size();
+    for (std::size_t i = 0; i < lines.size(); ++i)
+    {
+        const auto line = static_cast<std::size_t>(golden.line);
+        const auto distance = [&](std::size_t at) { return at > line ? at - line : line - at; };
+        if (lines[i] == golden.header && (header == lines.size() || distance(i) < distance(header)))
+        {
+            header = i;
+        }
+    }
+    std::size_t dashes = header;
+    while (dashes < lines.size() && lines[dashes] != "---")
+    {
+        ++dashes;
+    }
+    if (dashes == lines.size())
+    {
+        ADD_FAILURE() << "can't find the case to update: " << golden.header;
+        return;
+    }
+    std::size_t next = dashes + 1;
+    while (next < lines.size() && !lines[next].starts_with("=== "))
+    {
+        ++next;
+    }
+    std::size_t end = next; // just past the last expected line
+    while (end > dashes + 1 && (lines[end - 1].empty() || lines[end - 1].starts_with('#')))
+    {
+        --end;
+    }
+    std::vector<std::string> replacement;
+    for (std::size_t start = 0; start < actual.size();)
+    {
+        const std::size_t stop = actual.find('\n', start);
+        replacement.push_back(actual.substr(start, stop - start));
+        start = stop == std::string::npos ? actual.size() : stop + 1;
+    }
+    lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(dashes + 1),
+                lines.begin() + static_cast<std::ptrdiff_t>(end));
+    lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(dashes + 1), replacement.begin(),
+                 replacement.end());
+    std::ofstream out(golden.file, std::ios::binary | std::ios::trunc);
+    for (const std::string &line : lines)
+    {
+        out << line << '\n';
+    }
+}
+
+// Compares a golden case's actual output with the expected one, or under MAPSQL_UPDATE_GOLDEN=1
+// writes the actual output into the file.
+inline void ExpectGolden(const GoldenCase &golden, const std::string &actual)
+{
+    if (UpdatingGolden())
+    {
+        if (actual != golden.expected)
+        {
+            RewriteExpected(golden, actual);
+        }
+        return;
+    }
+    EXPECT_EQ(actual, golden.expected);
 }
 
 } // namespace mapsql::test
