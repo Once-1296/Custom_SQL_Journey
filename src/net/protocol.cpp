@@ -242,7 +242,7 @@ Result<StatementResult> MessageReader::ReadResult()
     return result;
 }
 
-Status SendMessage(Socket &socket, MessageType type, const MessageWriter &payload)
+Status WriteMessage(Socket &socket, MessageType type, const MessageWriter &payload)
 {
     const std::vector<std::uint8_t> &bytes = payload.Payload();
     std::vector<std::uint8_t> frame;
@@ -257,7 +257,7 @@ Status SendMessage(Socket &socket, MessageType type, const MessageWriter &payloa
     return socket.SendAll(frame);
 }
 
-Result<Message> ReceiveMessage(Socket &socket)
+Result<Message> ReadMessage(Socket &socket)
 {
     std::uint8_t header[5];
     MAPSQL_RETURN_IF_ERROR(socket.ReceiveAll(header));
@@ -282,7 +282,7 @@ Status SendError(Socket &socket, const Status &status)
     writer.Bytes(status.Message());
     writer.U32(status.Span() ? status.Span()->offset : 0xFFFF'FFFF);
     writer.U32(status.Span() ? status.Span()->length : 0);
-    return SendMessage(socket, MessageType::kError, writer);
+    return WriteMessage(socket, MessageType::kError, writer);
 }
 
 Status ReadError(MessageReader &reader)

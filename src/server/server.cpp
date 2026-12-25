@@ -112,7 +112,7 @@ struct Server::State
             challenge.U32(client.credentials.iterations);
             challenge.Bytes(client.server_nonce);
             client.stage = Client::Stage::kProof;
-            return SendMessage(client.socket, MessageType::kChallenge, challenge).IsOk();
+            return WriteMessage(client.socket, MessageType::kChallenge, challenge).IsOk();
         }
         case MessageType::kProof:
         {
@@ -134,7 +134,7 @@ struct Server::State
             welcome.Bytes(ScramServerSignature(client.credentials, auth));
             client.session = std::make_unique<Session>(*database);
             client.stage = Client::Stage::kReady;
-            return SendMessage(client.socket, MessageType::kWelcome, welcome).IsOk();
+            return WriteMessage(client.socket, MessageType::kWelcome, welcome).IsOk();
         }
         case MessageType::kPrepare:
         case MessageType::kExecute:
@@ -165,7 +165,7 @@ struct Server::State
             {
                 reply.Bytes(name);
             }
-            return SendMessage(client.socket, MessageType::kParameters, reply).IsOk();
+            return WriteMessage(client.socket, MessageType::kParameters, reply).IsOk();
         }
         if (message.type == MessageType::kScript)
         {
@@ -177,7 +177,7 @@ struct Server::State
             MessageWriter reply;
             reply.U8(*changed ? 1 : 0);
             reply.U64(changed->value_or(0));
-            return SendMessage(client.socket, MessageType::kChanged, reply).IsOk();
+            return WriteMessage(client.socket, MessageType::kChanged, reply).IsOk();
         }
         const Result<std::uint32_t> count = message.reader.U32();
         if (!count.IsOk())
@@ -206,7 +206,7 @@ struct Server::State
         {
             reply.Write(result);
         }
-        return SendMessage(client.socket, MessageType::kResults, reply).IsOk();
+        return WriteMessage(client.socket, MessageType::kResults, reply).IsOk();
     }
 };
 
@@ -273,7 +273,7 @@ void Server::Serve()
                 continue;
             }
             Client &client = *state.clients[i - 1];
-            Result<Message> message = ReceiveMessage(client.socket);
+            Result<Message> message = ReadMessage(client.socket);
             if (!message.IsOk() || !state.Handle(client, std::move(*message)))
             {
                 closed.push_back(i - 1);

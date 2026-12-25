@@ -19,8 +19,8 @@ Status Unexpected()
 Result<MessageReader> Ask(Socket &socket, MessageType request, const MessageWriter &payload,
                           MessageType expected)
 {
-    MAPSQL_RETURN_IF_ERROR(SendMessage(socket, request, payload));
-    MAPSQL_ASSIGN_OR_RETURN(Message reply, ReceiveMessage(socket));
+    MAPSQL_RETURN_IF_ERROR(WriteMessage(socket, request, payload));
+    MAPSQL_ASSIGN_OR_RETURN(Message reply, ReadMessage(socket));
     if (reply.type == MessageType::kError)
     {
         return ReadError(reply.reader);
@@ -37,7 +37,10 @@ class RemoteConnection final : public Connection
 public:
     explicit RemoteConnection(Socket socket) : socket_(std::move(socket)) {}
 
-    ~RemoteConnection() override { static_cast<void>(SendMessage(socket_, MessageType::kGoodbye)); }
+    ~RemoteConnection() override
+    {
+        static_cast<void>(WriteMessage(socket_, MessageType::kGoodbye));
+    }
 
     Result<std::vector<std::string>> Prepare(std::string_view sql) override
     {
