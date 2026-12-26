@@ -176,6 +176,58 @@ TEST_F(ColumnPageTest, DamagedPagesAreReported)
               ErrorCode::kCorruption); // code past the dictionary
 }
 
+TEST_F(ColumnPageTest, AppendingInPlaceWritesWhatEncodingWrites)
+{
+    // Rows of random types (NULLs, empty and long text, overflow references among them), added
+    // one by one: after each, the page appended in place must be the page encoded afresh.
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    std::mt19937_64 rng(seed);
+    for (int round = 0; round < 30 * static_cast<int>(test::TestScale()); ++round)
+    {
+        std::vector<LogicalType> types;
+        for (std::size_t c = 1 + rng() % 4; c > 0; --c)
+        {
+            types.push_back(test::RandomType(rng));
+        }
+        ColumnPage in_place(types, std::vector<Encoding>(types.size(), Encoding::kPlain));
+        ColumnPage encoded(types, std::vector<Encoding>(types.size(), Encoding::kPlain));
+        std::vector<std::byte> page(4096);
+        in_place.Encode(page);
+        std::vector<std::byte> expected(4096);
+        for (int r = 0; r < 300; ++r)
+        {
+            std::vector<StoredValue> row;
+            for (const Value &value : test::RandomRow(rng, types))
+            {
+                row.push_back(Stored(value));
+                if (!row.back().null && !row.back().bytes.empty() && rng() % 10 == 0)
+                {
+                    row.back().bytes = std::string(12, 'r'); // as an overflow reference is
+                    row.back().overflow = true;
+                }
+            }
+            if (in_place.SizeWith(row) > page.size())
+            {
+                break;
+            }
+            ASSERT_TRUE(in_place.AppendInPlace(page, row));
+            encoded.Add(row);
+            encoded.Encode(expected);
+            ASSERT_EQ(page, expected) << "round " << round << ", row " << r;
+        }
+    }
+}
+
+TEST_F(ColumnPageTest, APageWithADictionaryIsNotAppendedInPlace)
+{
+    ColumnPage page({LogicalType::Text()}, {Encoding::kDict});
+    std::vector<std::byte> bytes(4096);
+    page.Encode(bytes);
+    EXPECT_FALSE(page.AppendInPlace(bytes, std::vector<StoredValue>{Stored(Value::Text("x"))}));
+    EXPECT_EQ(page.RowCount(), 0u);
+}
+
 TEST_F(ColumnPageTest, RandomPagesRoundTrip)
 {
     const std::uint64_t seed = test::TestSeed();

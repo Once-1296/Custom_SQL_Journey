@@ -71,6 +71,11 @@ public:
     std::size_t SizeWith(std::span<const StoredValue> row) const;
     // Adds a row: one value per column.
     void Add(std::span<const StoredValue> row);
+    // Add(row), and the same change made to `page`, which holds this page as Encode wrote it:
+    // the row's values written in place and the bytes after them moved, which is much less
+    // than encoding the page again. False, changing nothing, for a page with a dictionary
+    // column; then Add and Encode.
+    bool AppendInPlace(std::span<std::byte> page, std::span<const StoredValue> row);
     // Writes the page after its page header. The page must be big enough.
     void Encode(std::span<std::byte> page) const;
 

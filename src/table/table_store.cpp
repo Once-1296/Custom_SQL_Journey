@@ -446,9 +446,12 @@ Status TableStore::AppendColumnRow(std::uint32_t group, std::span<const Value> v
     const std::size_t capacity = pager_.PageSize();
     if (tail && tail->SizeWith(stored) <= capacity)
     {
-        tail->Add(stored);
         MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(last, PageType::kColumnBlock));
-        tail->Encode(page.Data());
+        if (!tail->AppendInPlace(page.Data(), stored))
+        {
+            tail->Add(stored);
+            tail->Encode(page.Data());
+        }
         return Status::Ok();
     }
     ColumnPage fresh(types, group_encodings_[group]);

@@ -143,6 +143,99 @@ void ColumnPage::Add(std::span<const StoredValue> row)
     ++rows_;
 }
 
+bool ColumnPage::AppendInPlace(std::span<std::byte> page, std::span<const StoredValue> row)
+{
+    assert(row.size() == columns_.size() && SizeWith(row) <= page.size());
+    for (const Column &column : columns_)
+    {
+        if (column.encoding != Encoding::kPlain)
+        {
+            return false;
+        }
+    }
+    const std::size_t rows = rows_;
+    const std::size_t head = 1 + BitmapSize(rows);                     // encoding + bitmap
+    const std::size_t grown = BitmapSize(rows + 1) - BitmapSize(rows); // 1 every 8 rows
+    const std::size_t count = columns_.size();
+    std::byte *data = page.data();
+    // Each mini-page's place now, and after the row: they follow one another, so each moves
+    // by what those before it grow.
+    std::vector<std::size_t> start(count);
+    std::vector<std::size_t> size(count);
+    std::vector<std::size_t> growth(count);
+    std::size_t shift = 0;
+    std::vector<std::size_t> moved(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        start[i] = LoadLe<std::uint32_t>(data + kDirectoryOffset + kEntrySize * i);
+        size[i] = LoadLe<std::uint32_t>(data + kDirectoryOffset + kEntrySize * i + 4);
+        const LogicalType &type = columns_[i].type;
+        growth[i] =
+            grown + (type.IsVariableSize() ? kEntrySize + (row[i].null ? 0 : row[i].bytes.size())
+                                           : type.FixedSize());
+        moved[i] = start[i] + shift;
+        shift += growth[i];
+    }
+    // From the last mini-page to the first, so each moves into room already made.
+    for (std::size_t i = count; i-- > 0;)
+    {
+        const Column &column = columns_[i];
+        const StoredValue &value = row[i];
+        const std::byte *from = data + start[i];
+        std::byte *to = data + moved[i];
+        const std::size_t rest = size[i] - head; // values (or entries and their bytes)
+        if (column.type.IsVariableSize())
+        {
+            const std::size_t entries = rows * kEntrySize;
+            const std::size_t bytes = rest - entries;
+            // [encoding][bitmap][entries][bytes] -> [encoding][bitmap'][entries][new entry][bytes]
+            // [new bytes]: the later parts first, since each moves forward.
+            std::memmove(to + head + grown + entries + kEntrySize, from + head + entries, bytes);
+            std::memmove(to + head + grown, from + head, entries);
+            std::memmove(to, from, head);
+            for (std::size_t r = 0; r < rows; ++r)
+            {
+                std::byte *entry = to + head + grown + r * kEntrySize;
+                StoreLe(entry, LoadLe<std::uint32_t>(entry) +
+                                   static_cast<std::uint32_t>(grown + kEntrySize));
+            }
+            const std::size_t at = head + grown + entries + kEntrySize + bytes;
+            const auto length = static_cast<std::uint32_t>(value.null ? 0 : value.bytes.size());
+            std::byte *entry = to + head + grown + entries;
+            StoreLe(entry, static_cast<std::uint32_t>(at));
+            StoreLe(entry + 4, length | (value.overflow ? kColumnOverflowFlag : 0));
+            if (length > 0)
+            {
+                std::memcpy(to + at, value.bytes.data(), length);
+            }
+        }
+        else
+        {
+            // [encoding][bitmap][values] -> [encoding][bitmap'][values][new value]
+            std::memmove(to + head + grown, from + head, rest);
+            std::memmove(to, from, head);
+            std::memcpy(to + head + grown + rest, value.fixed.data(), column.type.FixedSize());
+        }
+        if (grown > 0)
+        {
+            to[head] = std::byte{0};
+        }
+        if (value.null)
+        {
+            to[1 + rows / 8] |= static_cast<std::byte>(1u << (rows % 8));
+        }
+    }
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        StoreLe(data + kDirectoryOffset + kEntrySize * i, static_cast<std::uint32_t>(moved[i]));
+        StoreLe(data + kDirectoryOffset + kEntrySize * i + 4,
+                static_cast<std::uint32_t>(size[i] + growth[i]));
+    }
+    StoreLe(data + kColumnPageRowsOffset, static_cast<std::uint32_t>(rows + 1));
+    Add(row);
+    return true;
+}
+
 void ColumnPage::EncodeColumn(const Column &column, std::byte *out) const
 {
     out[0] = static_cast<std::byte>(column.encoding);
