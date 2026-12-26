@@ -38,10 +38,11 @@ public:
     std::size_t MinimumSize() const noexcept { return fixed_end_ + variable_reserve_; }
 
     // Encodes `values` (one per column, each IsStorableAs() its column's type) in at most
-    // `max_size` bytes. While the record is too big, its largest variable-size value moves to an
-    // overflow chain in `pager`.
+    // `max_size` bytes. A variable-size value longer than `largest_inline` moves to an overflow
+    // chain in `pager`; then, while the record is still too big, so does its largest value.
     Result<std::vector<std::byte>> Encode(std::span<const Value> values, Pager &pager,
-                                          std::size_t max_size) const;
+                                          std::size_t max_size,
+                                          std::size_t largest_inline = SIZE_MAX) const;
 
     // Decodes the columns listed in `columns`, in that order, into `out` (replacing its contents).
     Status Decode(std::span<const std::byte> record, Pager &pager,

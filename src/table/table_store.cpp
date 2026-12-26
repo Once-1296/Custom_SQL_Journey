@@ -295,9 +295,16 @@ Status TableStore::CheckUsable() const
 
 std::size_t TableStore::MaxRecordSize(std::uint32_t group) const
 {
-    // A quarter page keeps several rows in each page; bigger values move to overflow chains.
+    // A row may fill a page, as in SQLite: moving small values out would cost a page each.
     const std::size_t max_cell = SlottedPageView::MaxCellSize(pager_.PageSize());
-    return std::clamp(max_cell / 4, record_formats_[group].MinimumSize(), max_cell);
+    return std::max(max_cell, record_formats_[group].MinimumSize());
+}
+
+std::size_t TableStore::LargestInlineValue() const
+{
+    // A value over a quarter page moves to an overflow chain, so that a page still holds
+    // several rows when one column is long (a body, a document).
+    return SlottedPageView::MaxCellSize(pager_.PageSize()) / 4;
 }
 
 Result<RowId> TableStore::Append(std::span<const Value> row)
@@ -359,8 +366,9 @@ Status TableStore::AppendToGroups(std::span<const Value> row)
 Status TableStore::AppendRecord(std::uint32_t group, std::span<const Value> values, PageId &first,
                                 PageId &last)
 {
-    MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::byte> record,
-                            record_formats_[group].Encode(values, pager_, MaxRecordSize(group)));
+    MAPSQL_ASSIGN_OR_RETURN(
+        const std::vector<std::byte> record,
+        record_formats_[group].Encode(values, pager_, MaxRecordSize(group), LargestInlineValue()));
     if (last.IsValid())
     {
         MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(last, PageType::kRowBlock));

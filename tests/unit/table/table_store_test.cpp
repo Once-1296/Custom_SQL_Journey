@@ -223,16 +223,31 @@ TEST(TableStoreTest, ValuesOverAnEighthOfAPageMoveToOverflowChainsInColumnFormat
     EXPECT_EQ(CountPages(disk.Get(), PageType::kOverflow), 1);
 }
 
-TEST(TableStoreTest, RecordsOverAQuarterOfAPageMoveValuesToOverflowChains)
+TEST(TableStoreTest, ValuesOverAQuarterOfAPageMoveToOverflowChains)
 {
     Disk disk(4096);
     const std::vector<LogicalType> types = {LogicalType::Text()};
     auto store = TableStore::Create(disk.Get(), types, RowLayout(1)).Value();
-    // A quarter of the largest cell (4060 bytes) is 1015: 1 + 8 + 1006 bytes still fit.
-    ASSERT_TRUE(store->Append(std::vector<Value>{Value::Text(std::string(1006, 'a'))}).IsOk());
+    // A quarter of the largest cell (4060 bytes) is 1015: a value that long stays in its row.
+    ASSERT_TRUE(store->Append(std::vector<Value>{Value::Text(std::string(1015, 'a'))}).IsOk());
     EXPECT_EQ(CountPages(disk.Get(), PageType::kOverflow), 0);
-    ASSERT_TRUE(store->Append(std::vector<Value>{Value::Text(std::string(1007, 'b'))}).IsOk());
+    ASSERT_TRUE(store->Append(std::vector<Value>{Value::Text(std::string(1016, 'b'))}).IsOk());
     EXPECT_EQ(CountPages(disk.Get(), PageType::kOverflow), 1);
+}
+
+TEST(TableStoreTest, ARowOfManyShortValuesStaysInItsPage)
+{
+    // Forty 30-byte texts make a row of about 1,600 bytes, over a quarter page; moving them out
+    // would cost a page each, so none moves.
+    Disk disk(4096);
+    const std::vector<LogicalType> types(40, LogicalType::Text());
+    auto store = TableStore::Create(disk.Get(), types, RowLayout(40)).Value();
+    const std::vector<Value> row(40, Value::Text(std::string(30, 'v')));
+    for (int i = 0; i < 10; ++i)
+    {
+        ASSERT_TRUE(store->Append(row).IsOk());
+    }
+    EXPECT_EQ(CountPages(disk.Get(), PageType::kOverflow), 0);
 }
 
 TEST(TableStoreTest, ALayoutThatCantFitIsRejected)

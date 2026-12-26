@@ -138,6 +138,7 @@ private:
     Status FreeDirectories(bool keep_root);
     Status CheckUsable() const;
     std::size_t MaxRecordSize(std::uint32_t group) const;
+    std::size_t LargestInlineValue() const;
 
     Pager &pager_;
     std::vector<LogicalType> types_;

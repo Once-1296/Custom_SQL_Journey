@@ -112,8 +112,10 @@ is an error.
 ### Big values
 
 A `TEXT` or `BLOB` value too big to keep in its page moves to a chain of overflow pages, and the
-page keeps a 12-byte reference. In row format this happens when a record would take more than a
-quarter of a page; in column format, for any value over an eighth of a page.
+page keeps a 12-byte reference. In row format this happens to any value over a quarter of a page,
+and then, if a row would still not fit in a page, to its longest values; a row of many short
+values stays whole in its page. In column format, it happens to any value over an eighth of a
+page.
 
 ## What `SHOW LAYOUT` prints
 

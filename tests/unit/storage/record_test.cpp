@@ -146,6 +146,30 @@ TEST_F(RecordTest, TheLargestValuesMoveToOverflowChains)
     EXPECT_EQ(pager_->FreePageCount(), used);
 }
 
+TEST_F(RecordTest, ShortValuesStayInlineAndOnlyLongOnesMoveOut)
+{
+    // Forty short texts and a long one: a record with room keeps the short ones whatever their
+    // number, and moves out only the value over the inline limit.
+    const RecordFormat format(std::vector<LogicalType>(41, LogicalType::Text()));
+    std::vector<Value> values;
+    for (int i = 0; i < 40; ++i)
+    {
+        values.push_back(Value::Text("value " + std::to_string(i)));
+    }
+    values.push_back(Value::Text(std::string(300, 'x')));
+    const std::uint32_t pages = pager_->PageCount();
+    Result<std::vector<std::byte>> record = format.Encode(values, *pager_, 100000, 100);
+    ASSERT_TRUE(record.IsOk());
+    EXPECT_EQ(pager_->PageCount() - pages, 1u); // the long text's overflow page, nothing else
+    std::vector<Value> out;
+    ASSERT_TRUE(format.DecodeAll(*record, *pager_, out).IsOk());
+    EXPECT_EQ(out, values);
+    // Without an inline limit, a record with room keeps every value.
+    Result<std::vector<std::byte>> whole = format.Encode(values, *pager_, 100000);
+    ASSERT_TRUE(whole.IsOk());
+    EXPECT_EQ(pager_->PageCount() - pages, 1u);
+}
+
 TEST_F(RecordTest, MinimumSizeIsWhatTheSmallestRecordTakes)
 {
     const RecordFormat format({LogicalType::BigInt(), LogicalType::Text(), LogicalType::Text()});

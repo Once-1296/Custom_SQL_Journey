@@ -44,7 +44,8 @@ RecordFormat::RecordFormat(std::vector<LogicalType> types) : types_(std::move(ty
 }
 
 Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> values, Pager &pager,
-                                                    std::size_t max_size) const
+                                                    std::size_t max_size,
+                                                    std::size_t largest_inline) const
 {
     assert(values.size() == types_.size());
     assert(max_size >= MinimumSize());
@@ -55,7 +56,9 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
         assert(IsStorableAs(values[i], types_[i]));
         if (types_[i].IsVariableSize() && !values[i].IsNull())
         {
-            size += values[i].GetBytes().size();
+            const std::size_t length = values[i].GetBytes().size();
+            spill[i] = length > largest_inline && length > kOverflowRefSize;
+            size += spill[i] ? kOverflowRefSize : length;
         }
     }
     while (size > max_size)
