@@ -6,6 +6,7 @@ CMakeUserPresets.json
 
 # Databases and binaries produced by local runs and tests
 *.db
+!tests/data/*.db
 *.out
 *.exe
 *.log
