@@ -67,6 +67,8 @@ and `std::optional` of those, by number or by `":name"`; `BindAll` binds in orde
 an empty `std::optional` for NULL. Transactions: `mapsql::cpp::Transaction tx(db);` runs BEGIN and
 rolls back when destroyed unless `tx.Commit()` ran; `db.Transaction([&] { ... })` commits when the
 function returns and rolls back if it throws; `db.InTransaction()` says whether one is open.
+Batches: `statement.BindAll(...).AddBatch()` for each row, then `statement.RunBatch()` (the rows
+changed; see [batches](c-api.md#batches)).
 
 ## Python
 
@@ -83,7 +85,9 @@ with mapsql.connect("file:shop.db") as db:
 
 A DB-API 2.0 (PEP 249) driver, as a C extension module: `apilevel` "2.0", `threadsafety` 1
 (threads may share the module, not a connection), `paramstyle` "qmark", with `:name` parameters
-taking a mapping. `mapsql.connect(uri, password=None)`; cursors have `execute`, `executemany`,
+taking a mapping. `mapsql.connect(uri, password=None)`; cursors have `execute`, `executemany`
+(in batches of a thousand rows, through [`mapsql_run_batch`](c-api.md#batches): a batch that
+fails changes nothing, those before it stay in the transaction),
 `fetchone`, `fetchmany`, `fetchall`, iteration, `description` (the type code is the type as SQL
 writes it, which compares equal to `STRING`, `NUMBER`, `DATETIME` and `BINARY`; a DECIMAL's
 precision and scale are filled in) and `rowcount` (-1 for a statement that changes no rows).

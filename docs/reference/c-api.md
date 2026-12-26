@@ -123,6 +123,29 @@ Text never converts to a DECIMAL, DATE, TIME or TIMESTAMP by itself (a column of
 refuses a TEXT), so exact decimals and dates go in through `mapsql_bind_typed`: it is how every
 binding passes them.
 
+### Batches
+
+For loading many rows, bind each row's values and call `mapsql_add_batch` after each; then
+`mapsql_run_batch` runs the statement once for every row added, in order, as one statement:
+every row, or if one fails none of them (it returns the error, and the batch is emptied either
+way). Then `mapsql_stmt_changes` gives the rows changed in all, and `mapsql_step` the rows the
+runs returned (from `RETURNING`, or a query), if any. An `INSERT ... VALUES (?, ...)` takes the
+whole batch in one run, which is several times faster than a step per row; other statements run
+once per row, still as one statement. Through a server, a batch runs as one statement per row for
+now, inside a savepoint of its own (or a transaction, when none is open).
+
+```c
+mapsql_stmt *insert;
+mapsql_prepare(db, "INSERT INTO readings VALUES (?, ?)", &insert);
+for (int i = 0; i < 1000; ++i)
+{
+    mapsql_bind_int64(insert, 1, i);
+    mapsql_bind_double(insert, 2, i * 0.5);
+    mapsql_add_batch(insert);
+}
+if (mapsql_run_batch(insert) != MAPSQL_DONE) { /* mapsql_errmsg(db) */ }
+```
+
 ## Reading columns
 
 Columns are counted from 0, and the functions read the current row (after `MAPSQL_ROW`).

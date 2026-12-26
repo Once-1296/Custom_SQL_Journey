@@ -170,9 +170,12 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
 - B3: retention deletes that drop whole row groups. **Done** as batched deletes (a bitmap write
   per row group): 2–8× SQLite's rate on the timeseries suite.
 - A4: an index applies the equality it finds; counts need no rows. **Done.**
-- A5: bulk loading: array binding in the C API, `executemany` natively, sorted index builds.
-  Started: one-row inserts are 2× faster than in 2.0 (VALUES reads parameters directly, leaf
-  inserts search in place); array binding is still to do.
+- A5: bulk loading. **Done**: batches (`mapsql_add_batch`/`mapsql_run_batch`, Python's
+  `executemany`, C++'s `AddBatch`/`RunBatch`), appends to the B+tree's last leaf, in-order
+  splits that keep nodes three quarters full, in-place appends to column pages, one row check
+  per row. A million customers: 10.1 s -> 2.6 s (batches; SQLite 0.9 s), 200 MB -> 181 MB.
+  Left: Go, Rust and JavaScript batches; a batch message in the protocol; smaller records (a
+  file-format change).
 - A6: a bigger default cache.
 - B5: group commit in the server.
 - The wide-table suite (`mapsql_bench --suite wide`) for the layout map's case. **Done**; its
@@ -323,8 +326,8 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   - The documentation site, built with MkDocs Material and versioned with `mike` beside v1's.
   - [Results](docs/results/index.md) has every number.
 
-- **Part 12: in progress** (branch `v2/part_12`, local until it's done). A1, A2, A4, B1, B2, B3,
-  the wide and timeseries suites are done, A5 started; decisions so far are in the table below.
+- **Part 12: in progress** (branch `v2/part_12`, local until it's done). A1, A2, A4, A5, A6, B1,
+  B2, B3, the wide and timeseries suites are done; decisions so far are in the table below.
 
 | Part 12 decision | Alternatives | Why |
 |---|---|---|
@@ -339,3 +342,7 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
 | Totals answer count, min, max, and sums and averages of integers and DECIMALs only; REAL and DOUBLE sums, and integer averages, read the rows | Summing floats per group too | A float sum depends on the order of additions; answers must not depend on how a table is stored |
 | A batched DELETE that meets a row that isn't live keeps the rows before it deleted and fails, as row by row | All or nothing within the batch | The statement's savepoint undoes it either way; the same result as before |
 | A kept plan keeps its built operators only when every one can start over; the others are built per run | Making every operator restartable now | The one-row statements that gain most use only those; sorts, joins and aggregates can follow |
+| A batch runs as one statement: every row or none; through a server, one statement per row inside a savepoint until the protocol has a batch message | A statement per row with no atomicity (JDBC) | One statement's guarantees are what callers expect of one call; the protocol change can come with Part 13 |
+| Python's `executemany` runs batches of a thousand rows; a failed batch changes nothing, earlier ones stay in the transaction, and `changes` is then the last batch's | One batch for everything; per-row statements as before | Memory stays bounded, and it behaves as sqlite3's does on errors |
+| A node split by a key past its end keeps three quarters of its bytes (two thirds of an internal node) | SQLite's one-key new node; always halving | Keeps every node at least a quarter full, which erases and `Check` rely on, while in-order loads fill nodes three quarters |
+| The B+tree remembers its last leaf to append keys in order, checking the page's entry count each time and forgetting it on any other change | A descent per insert | Most bulk loads and logs bring keys in order; the check means a stale memory is never used |

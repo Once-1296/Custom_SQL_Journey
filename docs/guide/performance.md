@@ -8,7 +8,12 @@ hundred to a couple of thousand commits a second is the ceiling on a fast SSD. L
 inside one transaction, or transactions of a thousand rows, is tens of times faster.
 
 **Prepare once, run many times.** Prepared statements (and the bindings' `executemany`, `run`,
-`Exec` with arguments) skip parsing on later runs.
+`Exec` with arguments) keep their plan between runs: later runs skip parsing, binding and
+planning.
+
+**Load in batches.** `mapsql_add_batch` and `mapsql_run_batch` (Python's `executemany`, C++'s
+`AddBatch` and `RunBatch`) run an `INSERT ... VALUES (?, ...)` for a thousand rows in one go,
+several times faster than a statement per row.
 
 **Store tables for their queries.** Analytics over a few columns of wide tables: `USING COLUMN`
 or `PAX`. Lookups and updates of whole rows: `row`. Both: `hybrid`. See
