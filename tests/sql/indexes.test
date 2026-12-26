@@ -174,17 +174,19 @@ CREATE INDEX orders_by_customer ON orders (customer, total DESC)
 statement ok
 CREATE INDEX orders_by_day ON orders USING zonemap (day)
 
+# An index that finds the rows equal to a value applies that filter itself: the scan doesn't
+# check it again, or read the column for it.
 query T
 EXPLAIN SELECT total FROM orders WHERE id = 7
 ----
 Project total
-  Scan orders [id, total] WHERE (id = 7) USING INDEX orders_pkey (id = 7)
+  Scan orders [total] USING INDEX orders_pkey (id = 7)
 
 query T
 EXPLAIN SELECT id FROM orders WHERE customer = 3 AND total >= 10
 ----
 Project id
-  Scan orders [id, customer, total] WHERE (customer = 3) AND (total >= 10) USING INDEX orders_by_customer (customer = 3, total >= 10)
+  Scan orders [id, total] WHERE (total >= 10) USING INDEX orders_by_customer (customer = 3, total >= 10)
 
 query T
 EXPLAIN SELECT id FROM orders WHERE customer IN (1, 2)

@@ -430,7 +430,19 @@ struct Sargable
     BinaryOp op = BinaryOp::kEqual;
     std::vector<const BoundExpr *> values; // one, or an IN list's
     bool in = false;
+    // The filter it is, and whether an index finding the value finds exactly the rows the filter
+    // keeps: `column = value` on the column itself, of a type whose equal values have equal keys
+    // (not REAL or DOUBLE, whose NaN and -0 compare unlike their keys).
+    const BoundExpr *filter = nullptr;
+    bool exact = false;
 };
+
+bool ExactEquality(const BoundExpr &column, BinaryOp op)
+{
+    const auto *ref = dyn_cast<BoundColumnRef>(&column);
+    return op == BinaryOp::kEqual && ref != nullptr && ref->Type().Id() != TypeId::kReal &&
+           ref->Type().Id() != TypeId::kDouble;
+}
 
 // Whether a cast keeps both the order and the equality of values: comparing the cast values
 // gives what comparing the originals would.
@@ -548,11 +560,21 @@ std::vector<Sargable> SargableFilters(const ScanPlan &scan)
                 IndexableColumn(binary->Child(1), scan.TableIndex());
             if (left && IsLookupValue(binary->Child(1)))
             {
-                found.push_back({*left, binary->Op(), {&binary->Child(1)}});
+                found.push_back({*left,
+                                 binary->Op(),
+                                 {&binary->Child(1)},
+                                 false,
+                                 filter.get(),
+                                 ExactEquality(binary->Child(0), binary->Op())});
             }
             else if (right && IsLookupValue(binary->Child(0)))
             {
-                found.push_back({*right, Flipped(binary->Op()), {&binary->Child(0)}});
+                found.push_back({*right,
+                                 Flipped(binary->Op()),
+                                 {&binary->Child(0)},
+                                 false,
+                                 filter.get(),
+                                 ExactEquality(binary->Child(1), binary->Op())});
             }
         }
         else if (const auto *in = dyn_cast<BoundInList>(filter.get());
@@ -560,7 +582,7 @@ std::vector<Sargable> SargableFilters(const ScanPlan &scan)
         {
             const std::optional<std::uint32_t> column =
                 IndexableColumn(in->Child(0), scan.TableIndex());
-            Sargable item{column.value_or(0), BinaryOp::kEqual, {}, true};
+            Sargable item{column.value_or(0), BinaryOp::kEqual, {}, true, filter.get(), false};
             bool constants = column.has_value();
             for (std::size_t i = 1; i < in->Children().size() && constants; ++i)
             {
@@ -581,9 +603,12 @@ ExprSlot ConstantSlot(const BoundExpr *value)
     return ExprSlot(value->Clone());
 }
 
-// The best way into the table for these filters, if any index helps.
-std::optional<IndexAccess> ChooseAccess(const ScanPlan &scan)
+// The best way into the table for these filters, if any index helps, with the filters that
+// index applies exactly (which the scan needn't check again) in `covered`.
+std::optional<IndexAccess> ChooseAccess(const ScanPlan &scan,
+                                        std::vector<const BoundExpr *> &covered)
 {
+    covered.clear();
     const std::vector<Sargable> filters = SargableFilters(scan);
     if (filters.empty())
     {
@@ -623,6 +648,7 @@ std::optional<IndexAccess> ChooseAccess(const ScanPlan &scan)
         }
         IndexAccess access;
         access.index = index.get();
+        std::vector<const BoundExpr *> exact;
         std::size_t pinned = 0;
         while (pinned < schema.columns.size())
         {
@@ -632,6 +658,10 @@ std::optional<IndexAccess> ChooseAccess(const ScanPlan &scan)
                 break;
             }
             access.equal.Get().push_back(equal->values[0]->Clone());
+            if (equal->exact)
+            {
+                exact.push_back(equal->filter);
+            }
             ++pinned;
         }
         bool narrowed = false;
@@ -684,6 +714,7 @@ std::optional<IndexAccess> ChooseAccess(const ScanPlan &scan)
         {
             best_score = score;
             best = std::move(access);
+            covered = std::move(exact);
         }
     }
     if (best)
@@ -737,7 +768,11 @@ void ChooseIndexes(LogicalPlan &plan)
 {
     if (auto *scan = dyn_cast<ScanPlan>(&plan))
     {
-        scan->SetAccess(ChooseAccess(*scan));
+        std::vector<const BoundExpr *> covered;
+        scan->SetAccess(ChooseAccess(*scan, covered));
+        std::erase_if(
+            scan->Filters().Get(), [&](const ExprPtr &filter)
+            { return std::find(covered.begin(), covered.end(), filter.get()) != covered.end(); });
     }
     // Subqueries' plans were optimized, indexes and all, when their expressions were folded.
     for (const PlanPtr &child : plan.Children())
@@ -752,11 +787,12 @@ PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
 {
     FoldPlan(*plan, options);
     plan = PushDown(std::move(plan), {});
-    Prune(*plan, AllOf(*plan));
+    // Before pruning, so that a column only a filter the index applies needed isn't read.
     if (options.use_indexes)
     {
         ChooseIndexes(*plan);
     }
+    Prune(*plan, AllOf(*plan));
     return plan;
 }
 

@@ -108,7 +108,9 @@ public:
             {
                 const std::size_t count = std::min(kFoundBatch, found_->size() - next_found_);
                 std::vector<std::vector<Value>> rows(count);
-                for (std::size_t i = 0; i < count; ++i)
+                // An index only holds live rows (a delete removes its entries first), so a scan
+                // that needs no column of them, such as count(*), needn't read them.
+                for (std::size_t i = 0; i < count && !stored_columns_.empty(); ++i)
                 {
                     MAPSQL_RETURN_IF_ERROR(
                         store.Get((*found_)[next_found_ + i], stored_columns_, rows[i]));
