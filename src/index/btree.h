@@ -64,8 +64,14 @@ public:
     class Cursor
     {
     public:
+        Cursor(Cursor &&) noexcept = default;
+        Cursor &operator=(Cursor &&) noexcept = default;
+        Cursor(const Cursor &) = delete; // its keys point into its own copy of the leaf
+        Cursor &operator=(const Cursor &) = delete;
+
         bool Valid() const noexcept { return at_ < entries_.size(); }
-        const std::string &Key() const noexcept { return entries_[at_].first; }
+        // Valid until Next() moves to another leaf.
+        std::string_view Key() const noexcept { return entries_[at_].first; }
         std::uint64_t Value() const noexcept { return entries_[at_].second; }
         Status Next();
 
@@ -75,7 +81,8 @@ public:
         Status Load(PageId leaf);
 
         BTree *tree_;
-        std::vector<std::pair<std::string, std::uint64_t>> entries_;
+        std::vector<std::byte> leaf_; // a copy of the leaf's page, which the keys point into
+        std::vector<std::pair<std::string_view, std::uint64_t>> entries_;
         std::size_t at_ = 0;
         PageId next_;
     };
@@ -113,6 +120,20 @@ private:
     BTree(Pager &pager, PageId root) noexcept : pager_(&pager), root_(root) {}
 
     Result<Node> ReadNode(PageId page);
+    // The leaf a lookup of `key` reaches, found by reading the nodes on the way in place (no
+    // decoding into a Node): what Find and Seek use.
+    Result<PageId> LeafFor(std::string_view key);
+    // Where `key` is or would go in its leaf, for changing the leaf's page in place.
+    struct InPlace
+    {
+        PageId leaf;
+        bool found = false;
+        std::size_t offset = 0; // the byte where its entry is or would start
+        std::size_t end = 0;    // the byte after the last entry
+        std::size_t used = 0;   // the entries' bytes (Bytes() of the node)
+        std::size_t count = 0;
+    };
+    Result<InPlace> FindInLeaf(std::string_view key);
     Status WriteNode(PageId page, const Node &node);
     std::size_t Usable() const noexcept;
     static std::size_t Bytes(const Node &node) noexcept;

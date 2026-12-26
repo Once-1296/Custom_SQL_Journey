@@ -481,7 +481,8 @@ void ServerConnection::HandleStatement(Message message)
         }
         parameters.push_back(std::move(*value));
     }
-    const Result<std::vector<StatementResult>> results = ExecuteOn(*session_, *sql, parameters);
+    const Result<std::vector<StatementResult>> results =
+        ExecuteOn(*session_, *sql, parameters, &parse_cache_);
     if (!results.IsOk())
     {
         SendError(results.GetStatus(), false);

@@ -31,7 +31,7 @@ public:
     Result<std::vector<StatementResult>> Execute(std::string_view sql,
                                                  std::span<const Value> parameters) override
     {
-        return ExecuteOn(session_, sql, parameters);
+        return ExecuteOn(session_, sql, parameters, &cache_);
     }
 
     Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) override
@@ -44,6 +44,7 @@ public:
 private:
     std::unique_ptr<Database> database_;
     Session session_;
+    ParseCache cache_;
 };
 
 } // namespace
@@ -74,10 +75,38 @@ Result<std::vector<std::string>> ParametersOf(std::string_view sql)
     return parameters.names;
 }
 
-Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
-                                               std::span<const Value> parameters)
+Result<std::shared_ptr<const SyntaxTree>> ParseCache::Get(std::string_view sql)
 {
-    MAPSQL_ASSIGN_OR_RETURN(const SyntaxTree tree, ParseScript(sql));
+    if (const auto found = index_.find(sql); found != index_.end())
+    {
+        entries_.splice(entries_.begin(), entries_, found->second);
+        return entries_.front().second;
+    }
+    MAPSQL_ASSIGN_OR_RETURN(SyntaxTree tree, ParseScript(sql));
+    entries_.emplace_front(std::string(sql), std::make_shared<const SyntaxTree>(std::move(tree)));
+    index_.emplace(entries_.front().first, entries_.begin());
+    if (entries_.size() > kCapacity)
+    {
+        index_.erase(entries_.back().first);
+        entries_.pop_back();
+    }
+    return entries_.front().second;
+}
+
+Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
+                                               std::span<const Value> parameters, ParseCache *cache)
+{
+    std::shared_ptr<const SyntaxTree> cached;
+    if (cache != nullptr)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(cached, cache->Get(sql));
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(SyntaxTree parsed, ParseScript(sql));
+        cached = std::make_shared<const SyntaxTree>(std::move(parsed));
+    }
+    const SyntaxTree &tree = *cached;
     MAPSQL_ASSIGN_OR_RETURN(const SyntaxNode *statement, OnlyStatement(tree));
     MAPSQL_ASSIGN_OR_RETURN(StatementParameters numbered, NumberParameters(statement));
     numbered.values.assign(parameters.begin(), parameters.end());

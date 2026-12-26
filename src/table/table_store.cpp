@@ -515,8 +515,13 @@ Result<bool> TableStore::IsLive(RowId id)
     {
         return false;
     }
-    MAPSQL_ASSIGN_OR_RETURN(const std::vector<bool> deleted, ReadDeleted(info));
-    return !deleted[offset];
+    if (info.deleted == 0)
+    {
+        return true; // no bitmap to read
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::byte> bits,
+                            ReadOverflow(pager_, info.bitmap, BitmapBytes(layout_.row_group_size)));
+    return !BitAt(bits, offset);
 }
 
 Status TableStore::Delete(RowId id)
@@ -582,19 +587,25 @@ Status TableStore::ReadBlock(const RowGroupInfo &info, std::uint32_t group,
             id = view.NextPage();
             continue;
         }
-        Result<ColumnPage> decoded = [&]() -> Result<ColumnPage>
+        // Only the columns asked for, read straight from the page.
+        std::vector<std::vector<Value>> columns(indexes.size());
+        std::uint32_t page_rows = 0;
+        PageId next;
         {
             MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(id, PageType::kColumnBlock));
-            return ColumnPage::Decode(page.Data(), group_types_[group]);
-        }();
-        MAPSQL_RETURN_IF_ERROR(decoded.GetStatus());
-        const ColumnPage &column_page = *decoded;
-        std::vector<std::vector<Value>> columns(indexes.size());
-        for (std::size_t k = 0; k < indexes.size(); ++k)
-        {
-            MAPSQL_RETURN_IF_ERROR(column_page.Read(indexes[k], pager_, columns[k]));
+            page_rows = LoadLe<std::uint32_t>(page.Data().data() + kColumnRowsOffset);
+            next = LoadPageId(page.Data().data() + kColumnNextOffset);
+            for (std::size_t k = 0; k < indexes.size(); ++k)
+            {
+                MAPSQL_RETURN_IF_ERROR(ColumnPage::ReadColumn(page.Data(), group_types_[group],
+                                                              indexes[k], pager_, columns[k]));
+            }
         }
-        for (std::uint32_t r = 0; r < column_page.RowCount(); ++r)
+        if (page_rows == 0)
+        {
+            return DamagedFile("a column page has no rows");
+        }
+        for (std::uint32_t r = 0; r < page_rows; ++r)
         {
             if (row >= info.rows)
             {
@@ -607,7 +618,7 @@ Status TableStore::ReadBlock(const RowGroupInfo &info, std::uint32_t group,
             }
             visit(row++, values);
         }
-        id = column_page.Next();
+        id = next;
     }
     if (row != info.rows)
     {
@@ -647,6 +658,51 @@ Status TableStore::ReadRowGroup(std::uint32_t index, std::span<const std::uint32
         }
         if (targets.empty())
         {
+            continue;
+        }
+        if (layout_.groups[g].format == GroupFormat::kColumn)
+        {
+            // Column by column, page by page, straight into the batch: no row-by-row visit.
+            std::uint32_t row = 0;
+            std::vector<Value> values;
+            PageId id = info.first[g];
+            for (std::uint32_t pages = 0; id.IsValid(); ++pages)
+            {
+                if (pages >= pager_.PageCount())
+                {
+                    return DamagedFile("a block's page chain loops");
+                }
+                MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page,
+                                        pager_.Read(id, PageType::kColumnBlock));
+                const std::uint32_t page_rows =
+                    LoadLe<std::uint32_t>(page.Data().data() + kColumnRowsOffset);
+                if (page_rows == 0 || row + std::uint64_t{page_rows} > info.rows)
+                {
+                    return DamagedFile(page_rows == 0
+                                           ? "a column page has no rows"
+                                           : "a block holds more rows than its row group");
+                }
+                for (std::size_t j = 0; j < targets.size(); ++j)
+                {
+                    values.clear();
+                    MAPSQL_RETURN_IF_ERROR(ColumnPage::ReadColumn(page.Data(), group_types_[g],
+                                                                  indexes[j], pager_, values));
+                    std::vector<Value> &column = out.columns[targets[j]];
+                    for (std::uint32_t r = 0; r < page_rows; ++r)
+                    {
+                        if (!deleted[row + r])
+                        {
+                            column.push_back(std::move(values[r]));
+                        }
+                    }
+                }
+                row += page_rows;
+                id = LoadPageId(page.Data().data() + kColumnNextOffset);
+            }
+            if (row != info.rows)
+            {
+                return DamagedFile("a block holds fewer rows than its row group");
+            }
             continue;
         }
         MAPSQL_RETURN_IF_ERROR(ReadBlock(info, g, indexes,
@@ -751,12 +807,12 @@ Status TableStore::Get(RowId id, std::span<const std::uint32_t> columns, std::ve
                 next = LoadPageId(page.Data().data() + kColumnNextOffset);
                 if (offset < rows)
                 {
-                    MAPSQL_ASSIGN_OR_RETURN(const ColumnPage decoded,
-                                            ColumnPage::Decode(page.Data(), group_types_[g]));
                     for (const std::size_t k : targets)
                     {
-                        MAPSQL_ASSIGN_OR_RETURN(
-                            out[k], decoded.ReadOne(places_[columns[k]].index, offset, pager_));
+                        MAPSQL_ASSIGN_OR_RETURN(out[k],
+                                                ColumnPage::ReadValue(page.Data(), group_types_[g],
+                                                                      places_[columns[k]].index,
+                                                                      offset, pager_));
                     }
                     found = true;
                 }

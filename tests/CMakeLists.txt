@@ -121,6 +121,11 @@ mapsql_configure_target(mapsql_unit_tests)
 gtest_discover_tests(mapsql_unit_tests DISCOVERY_MODE PRE_TEST)
 
 # The C API's tests, in C: the same suite against an embedded database and against a server.
+# The master benchmark (docs/results/benchmarks.md): MapSQL in each layout against SQLite.
+add_executable(mapsql_bench bench/bench.cpp)
+target_link_libraries(mapsql_bench PRIVATE mapsql::core mapsql_test_sqlite)
+mapsql_configure_target(mapsql_bench)
+
 add_executable(mapsql_capi_test capi/capi_test.c)
 set_target_properties(mapsql_capi_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
                                                   LINKER_LANGUAGE CXX)

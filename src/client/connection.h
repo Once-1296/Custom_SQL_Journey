@@ -10,11 +10,14 @@
 #include "types/value.h"
 
 #include <cstdint>
+#include <list>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace mapsql
@@ -47,10 +50,25 @@ Result<std::unique_ptr<Connection>> OpenEmbedded(const std::string &path,
 // (with its span) if it doesn't parse.
 Result<const SyntaxNode *> OnlyStatement(const SyntaxTree &tree);
 
+// The parse trees of the statements a connection ran last, by their text, so that running a
+// prepared statement again (the usual way to insert many rows) doesn't parse it again.
+class ParseCache
+{
+public:
+    Result<std::shared_ptr<const SyntaxTree>> Get(std::string_view sql);
+
+private:
+    static constexpr std::size_t kCapacity = 64;
+    using Entry = std::pair<std::string, std::shared_ptr<const SyntaxTree>>;
+    std::list<Entry> entries_; // the most recently used first
+    std::unordered_map<std::string_view, std::list<Entry>::iterator> index_;
+};
+
 // Runs one statement with parameter values on a session: the embedded connection's Execute, and
-// the server's.
+// the server's. With a cache, a text parsed before isn't parsed again.
 Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
-                                               std::span<const Value> parameters);
+                                               std::span<const Value> parameters,
+                                               ParseCache *cache = nullptr);
 // Runs a script on a session, stopping at the first error.
 Result<std::optional<std::uint64_t>> RunScriptOn(Session &session, std::string_view sql);
 // The parameter names of one statement, for Prepare.

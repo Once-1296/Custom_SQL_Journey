@@ -107,7 +107,9 @@ void *Arena::TryAllocateFromCurrentBlock(std::size_t size, std::size_t alignment
 
 std::byte *Arena::NewBlock(std::size_t size)
 {
-    blocks_.push_back(std::make_unique<std::byte[]>(size));
+    // Not zeroed: every byte handed out is written by its user first, and zeroing a fresh 64 KiB
+    // block for each parse showed up in profiles.
+    blocks_.push_back(std::make_unique_for_overwrite<std::byte[]>(size));
     return blocks_.back().get();
 }
 

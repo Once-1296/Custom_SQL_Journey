@@ -49,6 +49,105 @@ std::size_t BTree::Bytes(const Node &node) noexcept
     return bytes;
 }
 
+namespace
+{
+
+constexpr std::size_t kBTreeEntriesOffset = 24; // BTree::kNodeHeader
+
+// The entries of a node's page, read in place: each key (pointing into `data`) and value.
+// Checks what ReadNode checks.
+Status RawEntries(std::span<const std::byte> data, bool leaf,
+                  std::vector<std::pair<std::string_view, std::uint64_t>> &out)
+{
+    const std::size_t count = LoadLe<std::uint16_t>(data.data() + kNodeCountOffset);
+    const std::size_t value_size = leaf ? 8 : 4;
+    std::size_t at = kBTreeEntriesOffset;
+    out.clear();
+    out.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (at + 2 > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        const std::size_t length = LoadLe<std::uint16_t>(data.data() + at);
+        at += 2;
+        if (at + length + value_size > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        const std::string_view key(reinterpret_cast<const char *>(data.data() + at), length);
+        at += length;
+        out.emplace_back(key, leaf ? LoadLe<std::uint64_t>(data.data() + at)
+                                   : LoadPageId(data.data() + at).Value());
+        at += value_size;
+    }
+    return Status::Ok();
+}
+
+} // namespace
+
+Result<PageId> BTree::LeafFor(std::string_view key)
+{
+    static_assert(kNodeHeader == kBTreeEntriesOffset);
+    std::vector<std::pair<std::string_view, std::uint64_t>> entries;
+    PageId page = root_;
+    for (int depth = 0;; ++depth)
+    {
+        if (depth > kMaxBTreeDepth)
+        {
+            return TreeDamaged("is too deep (its nodes may loop)");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(page));
+        const std::span<const std::byte> data = guard.Data();
+        const PageType type = GetPageType(data);
+        if (type == PageType::kBTreeLeaf)
+        {
+            return page;
+        }
+        if (type != PageType::kBTreeInternal)
+        {
+            return TreeDamaged("page " + std::to_string(page.Value()) + " has the wrong type");
+        }
+        MAPSQL_RETURN_IF_ERROR(RawEntries(data, false, entries));
+        // Child i (from 0, the leftmost) holds keys from separator i - 1 up.
+        const auto after = std::upper_bound(
+            entries.begin(), entries.end(), key,
+            [](std::string_view k, const std::pair<std::string_view, std::uint64_t> &entry)
+            { return k < entry.first; });
+        page = after == entries.begin()
+                   ? LoadPageId(data.data() + kNodeLinkOffset)
+                   : PageId(static_cast<std::uint32_t>(std::prev(after)->second));
+    }
+}
+
+Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)
+{
+    InPlace place;
+    MAPSQL_ASSIGN_OR_RETURN(place.leaf, LeafFor(key));
+    MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(place.leaf));
+    const std::byte *base = guard.Data().data();
+    std::vector<std::pair<std::string_view, std::uint64_t>> entries;
+    MAPSQL_RETURN_IF_ERROR(RawEntries(guard.Data(), true, entries));
+    const auto start = [&](const std::pair<std::string_view, std::uint64_t> &entry)
+    {
+        return static_cast<std::size_t>(reinterpret_cast<const std::byte *>(entry.first.data()) -
+                                        base) -
+               2;
+    };
+    place.count = entries.size();
+    place.end = entries.empty()
+                    ? kNodeHeader
+                    : start(entries.back()) + kLeafEntryOverhead + entries.back().first.size();
+    place.used = place.end - kNodeHeader;
+    const auto it = std::lower_bound(entries.begin(), entries.end(), key,
+                                     [](const std::pair<std::string_view, std::uint64_t> &entry,
+                                        std::string_view k) { return entry.first < k; });
+    place.found = it != entries.end() && it->first == key;
+    place.offset = it == entries.end() ? place.end : start(*it);
+    return place;
+}
+
 Result<BTree::Node> BTree::ReadNode(PageId page)
 {
     MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(page));
@@ -156,6 +255,24 @@ Result<bool> BTree::Insert(std::string_view key, std::uint64_t value)
                       "a B+tree key can be at most " +
                           std::to_string(MaxKeySize(pager_->PageSize())) + " bytes");
     }
+    // Most inserts land in a leaf with room: change its page in place, decoding nothing.
+    MAPSQL_ASSIGN_OR_RETURN(const InPlace place, FindInLeaf(key));
+    if (place.found)
+    {
+        return false;
+    }
+    if (place.used + kLeafEntryOverhead + key.size() <= Usable())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, pager_->Write(place.leaf));
+        std::byte *data = guard.Data().data();
+        const std::size_t size = kLeafEntryOverhead + key.size();
+        std::memmove(data + place.offset + size, data + place.offset, place.end - place.offset);
+        StoreLe(data + place.offset, static_cast<std::uint16_t>(key.size()));
+        std::memcpy(data + place.offset + 2, key.data(), key.size());
+        StoreLe(data + place.offset + 2 + key.size(), value);
+        StoreLe(data + kNodeCountOffset, static_cast<std::uint16_t>(place.count + 1));
+        return true;
+    }
     MAPSQL_ASSIGN_OR_RETURN(std::vector<Step> path, Descend(key));
     Node &leaf = path.back().node;
     const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
@@ -254,6 +371,23 @@ Status BTree::SplitAndWrite(std::vector<Step> &path, std::size_t level)
 
 Result<bool> BTree::Erase(std::string_view key)
 {
+    // Most erases leave the leaf at least a quarter full: change its page in place.
+    MAPSQL_ASSIGN_OR_RETURN(const InPlace place, FindInLeaf(key));
+    if (!place.found)
+    {
+        return false;
+    }
+    const std::size_t size = kLeafEntryOverhead + key.size();
+    if (place.leaf == root_ || place.used - size >= Usable() / 4)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, pager_->Write(place.leaf));
+        std::byte *data = guard.Data().data();
+        std::memmove(data + place.offset, data + place.offset + size,
+                     place.end - place.offset - size);
+        std::memset(data + place.end - size, 0, size);
+        StoreLe(data + kNodeCountOffset, static_cast<std::uint16_t>(place.count - 1));
+        return true;
+    }
     MAPSQL_ASSIGN_OR_RETURN(std::vector<Step> path, Descend(key));
     Node &leaf = path.back().node;
     const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
@@ -392,31 +526,31 @@ Status BTree::FixUnderflow(std::vector<Step> &path, std::size_t level)
 
 Result<std::optional<std::uint64_t>> BTree::Find(std::string_view key)
 {
-    MAPSQL_ASSIGN_OR_RETURN(const std::vector<Step> path, Descend(key));
-    const Node &leaf = path.back().node;
-    const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
-    if (it == leaf.keys.end() || *it != key)
+    MAPSQL_ASSIGN_OR_RETURN(const PageId leaf, LeafFor(key));
+    MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(leaf));
+    std::vector<std::pair<std::string_view, std::uint64_t>> entries;
+    MAPSQL_RETURN_IF_ERROR(RawEntries(guard.Data(), true, entries));
+    const auto it = std::lower_bound(entries.begin(), entries.end(), key,
+                                     [](const std::pair<std::string_view, std::uint64_t> &entry,
+                                        std::string_view k) { return entry.first < k; });
+    if (it == entries.end() || it->first != key)
     {
         return std::optional<std::uint64_t>();
     }
-    return std::optional<std::uint64_t>(
-        leaf.values[static_cast<std::size_t>(it - leaf.keys.begin())]);
+    return std::optional<std::uint64_t>(it->second);
 }
 
 Status BTree::Cursor::Load(PageId leaf)
 {
-    MAPSQL_ASSIGN_OR_RETURN(Node node, tree_->ReadNode(leaf));
-    if (!node.leaf)
+    MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, tree_->pager_->Read(leaf));
+    if (GetPageType(guard.Data()) != PageType::kBTreeLeaf)
     {
         return TreeDamaged("leaf links to a node that isn't a leaf");
     }
-    entries_.clear();
-    for (std::size_t i = 0; i < node.keys.size(); ++i)
-    {
-        entries_.emplace_back(std::move(node.keys[i]), node.values[i]);
-    }
+    leaf_.assign(guard.Data().begin(), guard.Data().end());
+    MAPSQL_RETURN_IF_ERROR(RawEntries(leaf_, true, entries_));
     at_ = 0;
-    next_ = node.link;
+    next_ = LoadPageId(leaf_.data() + kNodeLinkOffset);
     return Status::Ok();
 }
 
@@ -436,16 +570,14 @@ Status BTree::Cursor::Next()
 
 Result<BTree::Cursor> BTree::Seek(std::string_view key)
 {
-    MAPSQL_ASSIGN_OR_RETURN(std::vector<Step> path, Descend(key));
-    Node &leaf = path.back().node;
+    MAPSQL_ASSIGN_OR_RETURN(const PageId leaf, LeafFor(key));
     Cursor cursor(this);
-    const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
-    cursor.at_ = static_cast<std::size_t>(it - leaf.keys.begin());
-    for (std::size_t i = 0; i < leaf.keys.size(); ++i)
-    {
-        cursor.entries_.emplace_back(std::move(leaf.keys[i]), leaf.values[i]);
-    }
-    cursor.next_ = leaf.link;
+    MAPSQL_RETURN_IF_ERROR(cursor.Load(leaf));
+    cursor.at_ = static_cast<std::size_t>(
+        std::lower_bound(cursor.entries_.begin(), cursor.entries_.end(), key,
+                         [](const std::pair<std::string_view, std::uint64_t> &entry,
+                            std::string_view k) { return entry.first < k; }) -
+        cursor.entries_.begin());
     // Past this leaf's last key: the entry is the next leaf's first.
     for (std::uint32_t hops = 0; !cursor.Valid() && cursor.next_.IsValid(); ++hops)
     {

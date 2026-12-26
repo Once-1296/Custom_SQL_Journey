@@ -1,0 +1,625 @@
+// The master benchmark: the same workloads on MapSQL (through its C API, in each built-in layout)
+// and on SQLite (through its C API), at several table sizes, on files with the same durability:
+// MapSQL syncs its write-ahead log at every commit, and SQLite runs in WAL mode with
+// synchronous=FULL, which does the same. Every engine must also compute the same answers, so the
+// benchmark doubles as one more comparison test.
+//
+//     mapsql_bench [--scales 10000,100000,1000000] [--dir DIR] [--json FILE] [--seconds S]
+//                  [--engines row,column,pax,sqlite]
+//
+// DIR (./mapsql_bench_data by default) must be on a real disk, not tmpfs.
+//
+// Prints a Markdown table per scale; --json writes every measurement for docs/results.
+
+#include "mapsql.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
+#include <sqlite3.h>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace
+{
+
+using Clock = std::chrono::steady_clock;
+
+[[noreturn]] void Fail(const std::string &what)
+{
+    std::fprintf(stderr, "mapsql_bench: %s\n", what.c_str());
+    std::exit(1);
+}
+
+// ----- Engines ------------------------------------------------------------------------------
+
+// A prepared statement: bind integers, doubles and text, run it, and read the first value of the
+// first row (as a double), which the benchmark compares across engines.
+class Statement
+{
+public:
+    virtual ~Statement() = default;
+    virtual void Int(int index, std::int64_t value) = 0;
+    virtual void Double(int index, double value) = 0;
+    virtual void Text(int index, const std::string &value) = 0;
+    // Runs it to the end; the first column of the first row, if there was one.
+    virtual std::optional<double> Run() = 0;
+};
+
+class Engine
+{
+public:
+    virtual ~Engine() = default;
+    virtual std::string Name() const = 0;
+    // The words a CREATE TABLE ends with to pick this engine's storage.
+    virtual std::string TableSuffix() const = 0;
+    virtual void Exec(const std::string &sql) = 0;
+    virtual std::unique_ptr<Statement> Prepare(const std::string &sql) = 0;
+};
+
+class MapsqlStatement final : public Statement
+{
+public:
+    MapsqlStatement(mapsql_db *db, mapsql_stmt *stmt) : db_(db), stmt_(stmt) {}
+    ~MapsqlStatement() override { mapsql_finalize(stmt_); }
+
+    void Int(int index, std::int64_t value) override { mapsql_bind_int64(stmt_, index, value); }
+    void Double(int index, double value) override { mapsql_bind_double(stmt_, index, value); }
+    void Text(int index, const std::string &value) override
+    {
+        mapsql_bind_text(stmt_, index, value.data(), static_cast<int>(value.size()));
+    }
+    std::optional<double> Run() override
+    {
+        std::optional<double> first;
+        int code = 0;
+        while ((code = mapsql_step(stmt_)) == MAPSQL_ROW)
+        {
+            if (!first && mapsql_column_count(stmt_) > 0 && !mapsql_column_is_null(stmt_, 0))
+            {
+                first = mapsql_column_double(stmt_, 0);
+            }
+        }
+        if (code != MAPSQL_DONE)
+        {
+            Fail(std::string("MapSQL: ") + mapsql_errmsg(db_));
+        }
+        mapsql_reset(stmt_);
+        return first;
+    }
+
+private:
+    mapsql_db *db_;
+    mapsql_stmt *stmt_;
+};
+
+class Mapsql final : public Engine
+{
+public:
+    Mapsql(const std::string &path, std::string layout) : layout_(std::move(layout))
+    {
+        if (mapsql_open(("file:" + path).c_str(), nullptr, &db_) != MAPSQL_OK)
+        {
+            Fail(std::string("can't open MapSQL: ") + mapsql_errmsg(db_));
+        }
+    }
+    ~Mapsql() override { mapsql_close(db_); }
+
+    std::string Name() const override { return "MapSQL " + layout_; }
+    std::string TableSuffix() const override
+    {
+        return layout_ == "row" ? ""
+                                : " USING " + std::string(layout_ == "column" ? "COLUMN" : "PAX");
+    }
+    void Exec(const std::string &sql) override
+    {
+        if (mapsql_exec(db_, sql.c_str()) != MAPSQL_OK)
+        {
+            Fail("MapSQL: " + sql + ": " + mapsql_errmsg(db_));
+        }
+    }
+    std::unique_ptr<Statement> Prepare(const std::string &sql) override
+    {
+        mapsql_stmt *stmt = nullptr;
+        if (mapsql_prepare(db_, sql.c_str(), &stmt) != MAPSQL_OK)
+        {
+            Fail("MapSQL: " + sql + ": " + mapsql_errmsg(db_));
+        }
+        return std::make_unique<MapsqlStatement>(db_, stmt);
+    }
+
+private:
+    std::string layout_;
+    mapsql_db *db_ = nullptr;
+};
+
+class SqliteStatement final : public Statement
+{
+public:
+    SqliteStatement(sqlite3 *db, sqlite3_stmt *stmt) : db_(db), stmt_(stmt) {}
+    ~SqliteStatement() override { sqlite3_finalize(stmt_); }
+
+    void Int(int index, std::int64_t value) override { sqlite3_bind_int64(stmt_, index, value); }
+    void Double(int index, double value) override { sqlite3_bind_double(stmt_, index, value); }
+    void Text(int index, const std::string &value) override
+    {
+        sqlite3_bind_text(stmt_, index, value.data(), static_cast<int>(value.size()),
+                          SQLITE_TRANSIENT);
+    }
+    std::optional<double> Run() override
+    {
+        std::optional<double> first;
+        int code = 0;
+        while ((code = sqlite3_step(stmt_)) == SQLITE_ROW)
+        {
+            if (!first && sqlite3_column_count(stmt_) > 0 &&
+                sqlite3_column_type(stmt_, 0) != SQLITE_NULL)
+            {
+                first = sqlite3_column_double(stmt_, 0);
+            }
+        }
+        if (code != SQLITE_DONE)
+        {
+            Fail(std::string("SQLite: ") + sqlite3_errmsg(db_));
+        }
+        sqlite3_reset(stmt_);
+        return first;
+    }
+
+private:
+    sqlite3 *db_;
+    sqlite3_stmt *stmt_;
+};
+
+class Sqlite final : public Engine
+{
+public:
+    explicit Sqlite(const std::string &path)
+    {
+        if (sqlite3_open(path.c_str(), &db_) != SQLITE_OK)
+        {
+            Fail("can't open SQLite");
+        }
+        Exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
+    }
+    ~Sqlite() override { sqlite3_close(db_); }
+
+    std::string Name() const override { return std::string("SQLite ") + sqlite3_libversion(); }
+    std::string TableSuffix() const override { return ""; }
+    void Exec(const std::string &sql) override
+    {
+        char *error = nullptr;
+        if (sqlite3_exec(db_, sql.c_str(), nullptr, nullptr, &error) != SQLITE_OK)
+        {
+            Fail("SQLite: " + sql + ": " + (error != nullptr ? error : "?"));
+        }
+    }
+    std::unique_ptr<Statement> Prepare(const std::string &sql) override
+    {
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
+        {
+            Fail("SQLite: " + sql + ": " + sqlite3_errmsg(db_));
+        }
+        return std::make_unique<SqliteStatement>(db_, stmt);
+    }
+
+private:
+    sqlite3 *db_ = nullptr;
+};
+
+// ----- Workloads ----------------------------------------------------------------------------
+
+const std::vector<std::string> kCategories = {"books",  "games",  "garden", "kitchen", "music",
+                                              "office", "sports", "tools",  "toys",    "travel"};
+const std::vector<std::string> kRegions = {"north", "south", "east", "west"};
+
+struct Measurement
+{
+    std::string workload;
+    std::string unit; // what `rate` counts per second
+    double seconds = 0;
+    double operations = 0;
+    double Rate() const { return seconds > 0 ? operations / seconds : 0; }
+};
+
+// Runs `step` `count` times (or until `budget` seconds pass, after at least one), timing it.
+Measurement Time(const std::string &workload, const std::string &unit, std::int64_t count,
+                 double budget, const std::function<void(std::int64_t)> &step)
+{
+    const Clock::time_point start = Clock::now();
+    std::int64_t done = 0;
+    for (; done < count; ++done)
+    {
+        step(done);
+        if (done % 16 == 0 && done > 0 &&
+            std::chrono::duration<double>(Clock::now() - start).count() > budget)
+        {
+            ++done;
+            break;
+        }
+    }
+    const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    return {workload, unit, seconds, static_cast<double>(done)};
+}
+
+struct Results
+{
+    std::vector<Measurement> measurements;
+    std::map<std::string, double> answers; // the checksums the engines must agree on
+};
+
+Results RunWorkloads(Engine &engine, std::int64_t rows, double budget, std::uint64_t seed)
+{
+    Results results;
+    std::mt19937_64 rng(seed);
+    const auto pick = [&](std::int64_t n)
+    {
+        return static_cast<std::int64_t>(
+            std::uniform_int_distribution<std::int64_t>(0, n - 1)(rng));
+    };
+    const std::string suffix = engine.TableSuffix();
+    engine.Exec("CREATE TABLE sales (id BIGINT PRIMARY KEY, customer BIGINT, product BIGINT,"
+                " category TEXT, region TEXT, quantity BIGINT, price DOUBLE, amount DOUBLE,"
+                " day BIGINT, note TEXT)" +
+                suffix);
+    engine.Exec("CREATE TABLE log (id BIGINT, message TEXT)" + suffix);
+
+    // 1. Load the rows in one transaction.
+    {
+        std::unique_ptr<Statement> insert =
+            engine.Prepare("INSERT INTO sales VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        engine.Exec("BEGIN");
+        results.measurements.push_back(
+            Time("bulk load (one transaction)", "rows/s", rows, 1e9,
+                 [&](std::int64_t i)
+                 {
+                     const std::int64_t quantity = 1 + pick(10);
+                     const double price = 1.0 + static_cast<double>(pick(10000)) / 100.0;
+                     insert->Int(1, i);
+                     insert->Int(2, pick(rows / 10 + 1));
+                     insert->Int(3, pick(1000));
+                     insert->Text(4, kCategories[static_cast<std::size_t>(pick(10))]);
+                     insert->Text(5, kRegions[static_cast<std::size_t>(pick(4))]);
+                     insert->Int(6, quantity);
+                     insert->Double(7, price);
+                     insert->Double(8, price * static_cast<double>(quantity));
+                     insert->Int(9, i / 100); // in time order, as logs and sales arrive
+                     insert->Text(10, "order note " + std::to_string(i) + " with some words in it");
+                     insert->Run();
+                 }));
+        const Clock::time_point start = Clock::now();
+        engine.Exec("COMMIT");
+        Measurement &load = results.measurements.back();
+        load.seconds += std::chrono::duration<double>(Clock::now() - start).count();
+    }
+
+    // 2. Writes that commit one by one, then the same number in one transaction.
+    {
+        std::unique_ptr<Statement> insert = engine.Prepare("INSERT INTO log VALUES (?, ?)");
+        const auto write = [&](std::int64_t i)
+        {
+            insert->Int(1, i);
+            insert->Text(2, "event " + std::to_string(i));
+            insert->Run();
+        };
+        results.measurements.push_back(Time("insert, a commit each", "commits/s", 300, 1e9, write));
+        engine.Exec("BEGIN");
+        Measurement batched = Time("insert, one commit for all", "rows/s", 300, 1e9, write);
+        const Clock::time_point start = Clock::now();
+        engine.Exec("COMMIT");
+        batched.seconds += std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back(batched);
+    }
+
+    // 3. Point lookups by primary key.
+    {
+        std::unique_ptr<Statement> lookup = engine.Prepare("SELECT amount FROM sales WHERE id = ?");
+        double sum = 0;
+        results.measurements.push_back(Time("lookup by primary key", "queries/s", 20000, budget,
+                                            [&](std::int64_t)
+                                            {
+                                                lookup->Int(1, pick(rows));
+                                                sum += lookup->Run().value_or(0);
+                                            }));
+    }
+
+    // 4. A lookup on a column without an index, then with one.
+    {
+        std::unique_ptr<Statement> lookup =
+            engine.Prepare("SELECT count(*) FROM sales WHERE customer = ?");
+        double first = 0;
+        results.measurements.push_back(Time("lookup, no index (scan)", "queries/s", 2000, budget,
+                                            [&](std::int64_t i)
+                                            {
+                                                lookup->Int(1, i % (rows / 10 + 1));
+                                                first += lookup->Run().value_or(0);
+                                            }));
+        engine.Exec("CREATE INDEX sales_customer ON sales (customer)");
+        std::unique_ptr<Statement> indexed =
+            engine.Prepare("SELECT count(*) FROM sales WHERE customer = ?");
+        double second = 0;
+        Measurement with = Time("lookup, with an index", "queries/s", 20000, budget,
+                                [&](std::int64_t i)
+                                {
+                                    indexed->Int(1, i % (rows / 10 + 1));
+                                    second += indexed->Run().value_or(0);
+                                });
+        results.measurements.push_back(with);
+        // The same customers counted the same way, scan or index.
+        std::unique_ptr<Statement> check =
+            engine.Prepare("SELECT count(*) FROM sales WHERE customer < 50");
+        results.answers["customers below 50"] = check->Run().value_or(-1);
+    }
+
+    // 5. Ranges of the primary key.
+    {
+        std::unique_ptr<Statement> range =
+            engine.Prepare("SELECT sum(quantity) FROM sales WHERE id BETWEEN ? AND ?");
+        results.measurements.push_back(Time("range of 100 keys", "queries/s", 5000, budget,
+                                            [&](std::int64_t)
+                                            {
+                                                const std::int64_t from = pick(rows);
+                                                range->Int(1, from);
+                                                range->Int(2, from + 99);
+                                                range->Run();
+                                            }));
+    }
+
+    // 6. Updates by key, in one transaction.
+    {
+        std::unique_ptr<Statement> update =
+            engine.Prepare("UPDATE sales SET quantity = quantity + 1 WHERE id = ?");
+        engine.Exec("BEGIN");
+        // A fixed number, since later answers depend on them.
+        Measurement updates = Time("update by key", "rows/s", 5000, 1e9,
+                                   [&](std::int64_t i)
+                                   {
+                                       update->Int(1, (i * 7919) % rows);
+                                       update->Run();
+                                   });
+        const Clock::time_point start = Clock::now();
+        engine.Exec("COMMIT");
+        updates.seconds += std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back(updates);
+    }
+
+    // 7. Analytics: aggregates over the whole table.
+    {
+        std::unique_ptr<Statement> group =
+            engine.Prepare("SELECT sum(amount), count(*), avg(price) FROM sales GROUP BY category "
+                           "ORDER BY category");
+        std::unique_ptr<Statement> filtered =
+            engine.Prepare("SELECT sum(amount) FROM sales WHERE region = 'north' AND quantity > 5");
+        std::unique_ptr<Statement> total = engine.Prepare("SELECT sum(amount) FROM sales");
+        results.measurements.push_back(
+            Time("aggregate by group", "rows scanned/s", 20, budget, [&](std::int64_t)
+                 { results.answers["books amount"] = group->Run().value_or(0); }));
+        results.measurements.back().operations *= static_cast<double>(rows);
+        results.measurements.push_back(
+            Time("filtered aggregate", "rows scanned/s", 20, budget, [&](std::int64_t)
+                 { results.answers["north amount"] = filtered->Run().value_or(0); }));
+        results.measurements.back().operations *= static_cast<double>(rows);
+        results.answers["total amount"] = total->Run().value_or(0);
+    }
+
+    // 8. A time window, with no index, then with a zone map (MapSQL) or a B-tree (SQLite).
+    {
+        const std::int64_t days = rows / 100;
+        const auto window = [&](Statement &statement)
+        {
+            const std::int64_t from = pick(std::max<std::int64_t>(1, days - 10));
+            statement.Int(1, from);
+            statement.Int(2, from + 9);
+            statement.Run();
+        };
+        std::unique_ptr<Statement> scan =
+            engine.Prepare("SELECT sum(amount) FROM sales WHERE day BETWEEN ? AND ?");
+        results.measurements.push_back(Time("time window, no index", "queries/s", 200, budget,
+                                            [&](std::int64_t) { window(*scan); }));
+        engine.Exec(engine.Name().starts_with("MapSQL")
+                        ? "CREATE INDEX sales_day ON sales USING zonemap (day)"
+                        : "CREATE INDEX sales_day ON sales (day)");
+        std::unique_ptr<Statement> indexed =
+            engine.Prepare("SELECT sum(amount) FROM sales WHERE day BETWEEN ? AND ?");
+        results.measurements.push_back(Time("time window, zone map or index", "queries/s", 2000,
+                                            budget, [&](std::int64_t) { window(*indexed); }));
+    }
+
+    // 9. Deleting a tenth of the rows.
+    {
+        const Clock::time_point start = Clock::now();
+        engine.Exec("DELETE FROM sales WHERE id % 10 = 0");
+        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back(
+            {"delete a tenth", "rows/s", seconds, static_cast<double>(rows / 10)});
+        std::unique_ptr<Statement> left = engine.Prepare("SELECT count(*) FROM sales");
+        results.answers["rows left"] = left->Run().value_or(-1);
+    }
+    return results;
+}
+
+std::string Format(double rate)
+{
+    char text[32];
+    if (rate >= 1e6)
+    {
+        std::snprintf(text, sizeof(text), "%.2fM", rate / 1e6);
+    }
+    else if (rate >= 1e3)
+    {
+        std::snprintf(text, sizeof(text), "%.1fk", rate / 1e3);
+    }
+    else
+    {
+        std::snprintf(text, sizeof(text), "%.1f", rate);
+    }
+    return text;
+}
+
+std::string Escape(const std::string &text)
+{
+    std::string out;
+    for (const char c : text)
+    {
+        out += c == '"' ? "\\\"" : std::string(1, c);
+    }
+    return out;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    std::vector<std::int64_t> scales = {10000, 100000, 1000000};
+    // On a real disk: a temporary directory is often in memory (tmpfs), where syncing is free and
+    // the commit numbers would mean nothing.
+    std::filesystem::path dir = std::filesystem::current_path() / "mapsql_bench_data";
+    std::string json_path;
+    double budget = 3.0;
+    std::vector<std::string> engines = {"row", "column", "pax", "sqlite"};
+    for (int i = 1; i + 1 < argc; i += 2)
+    {
+        const std::string option = argv[i];
+        const std::string value = argv[i + 1];
+        if (option == "--scales")
+        {
+            scales.clear();
+            std::stringstream list(value);
+            for (std::string item; std::getline(list, item, ',');)
+            {
+                scales.push_back(std::stoll(item));
+            }
+        }
+        else if (option == "--dir")
+        {
+            dir = value;
+        }
+        else if (option == "--json")
+        {
+            json_path = value;
+        }
+        else if (option == "--seconds")
+        {
+            budget = std::stod(value);
+        }
+        else if (option == "--engines")
+        {
+            engines.clear();
+            std::stringstream list(value);
+            for (std::string item; std::getline(list, item, ',');)
+            {
+                engines.push_back(item);
+            }
+        }
+        else
+        {
+            Fail("unknown option " + option);
+        }
+    }
+    std::filesystem::create_directories(dir);
+    std::ofstream json;
+    if (!json_path.empty())
+    {
+        json.open(json_path);
+        json << "[\n";
+    }
+    bool first_json = true;
+    bool agreed = true;
+    for (const std::int64_t rows : scales)
+    {
+        std::printf("\n### %lld rows\n\n", static_cast<long long>(rows));
+        std::vector<std::pair<std::string, Results>> runs;
+        for (const std::string &engine_name : engines)
+        {
+            const std::filesystem::path path = dir / ("bench_" + engine_name + ".db");
+            for (const char *suffix : {"", "-wal", "-shm", "-journal"})
+            {
+                std::filesystem::remove(path.string() + suffix);
+            }
+            std::unique_ptr<Engine> engine;
+            if (engine_name == "sqlite")
+            {
+                engine = std::make_unique<Sqlite>(path.string());
+            }
+            else
+            {
+                engine = std::make_unique<Mapsql>(path.string(), engine_name);
+            }
+            std::fprintf(stderr, "%s, %lld rows...\n", engine->Name().c_str(),
+                         static_cast<long long>(rows));
+            Results results = RunWorkloads(*engine, rows, budget, 20261226);
+            runs.emplace_back(engine->Name(), std::move(results));
+            engine.reset();
+            for (const char *suffix : {"", "-wal", "-shm", "-journal"})
+            {
+                std::filesystem::remove(path.string() + suffix);
+            }
+        }
+        // The table: one row per workload, one column per engine.
+        std::printf("| Workload |");
+        for (const auto &[name, results] : runs)
+        {
+            std::printf(" %s |", name.c_str());
+        }
+        std::printf("\n|---|");
+        for (std::size_t i = 0; i < runs.size(); ++i)
+        {
+            std::printf("---:|");
+        }
+        std::printf("\n");
+        for (std::size_t w = 0; w < runs[0].second.measurements.size(); ++w)
+        {
+            const Measurement &first = runs[0].second.measurements[w];
+            std::printf("| %s (%s) |", first.workload.c_str(), first.unit.c_str());
+            for (const auto &[name, results] : runs)
+            {
+                std::printf(" %s |", Format(results.measurements[w].Rate()).c_str());
+                if (json.is_open())
+                {
+                    const Measurement &m = results.measurements[w];
+                    json << (first_json ? "" : ",\n") << "  {\"rows\": " << rows
+                         << ", \"engine\": \"" << Escape(name) << "\", \"workload\": \""
+                         << Escape(m.workload) << "\", \"unit\": \"" << Escape(m.unit)
+                         << "\", \"seconds\": " << m.seconds << ", \"operations\": " << m.operations
+                         << ", \"rate\": " << m.Rate() << "}";
+                    first_json = false;
+                }
+            }
+            std::printf("\n");
+        }
+        // The answers must match across engines.
+        for (const auto &[question, expected] : runs.back().second.answers) // the last: SQLite
+        {
+            for (const auto &[name, results] : runs)
+            {
+                const double got = results.answers.at(question);
+                if (std::fabs(got - expected) > 1e-6 * std::max(1.0, std::fabs(expected)))
+                {
+                    std::printf("\n**Disagreement**: %s gives %.6f for %s, SQLite %.6f\n",
+                                name.c_str(), got, question.c_str(), expected);
+                    agreed = false;
+                }
+            }
+        }
+        std::printf("\nEvery engine gave the same answers: %s\n", agreed ? "yes" : "NO");
+        std::fflush(stdout);
+    }
+    if (json.is_open())
+    {
+        json << "\n]\n";
+    }
+    return agreed ? 0 : 2;
+}

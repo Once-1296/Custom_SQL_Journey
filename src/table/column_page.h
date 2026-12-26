@@ -80,6 +80,18 @@ public:
     // The first page of every overflow chain the page refers to.
     std::vector<PageId> OverflowChains() const;
 
+    // Reading straight from a page Encode() wrote, without decoding all of it (what scans and
+    // lookups use; Decode is for changing a page). The same checks as Decode, for the column
+    // read: kCorruption if it doesn't make sense.
+    //
+    // Appends column `column`'s value in every row to `out`.
+    static Status ReadColumn(std::span<const std::byte> page, std::span<const LogicalType> types,
+                             std::uint32_t column, Pager &pager, std::vector<Value> &out);
+    // The value of column `column` in row `row`.
+    static Result<Value> ReadValue(std::span<const std::byte> page,
+                                   std::span<const LogicalType> types, std::uint32_t column,
+                                   std::uint32_t row, Pager &pager);
+
 private:
     struct Column
     {

@@ -14,6 +14,7 @@
 // limit for logging in, and growing delays for repeated failed logins from one address.
 
 #include "catalog/database.h"
+#include "client/connection.h"
 #include "common/scram.h"
 #include "common/x25519.h"
 #include "engine/session.h"
@@ -154,6 +155,7 @@ private:
     bool real_user_ = false; // false: made-up credentials, so unknown names look like wrong ones
     std::unique_ptr<Database> database_; // this connection's, once logged in
     std::unique_ptr<Session> session_;
+    ParseCache parse_cache_;
 };
 
 } // namespace mapsql
