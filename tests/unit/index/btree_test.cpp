@@ -264,6 +264,26 @@ TEST_P(BTreeModelTest, RandomOperationsMatchAMap)
     }
 }
 
+TEST(BTreeTest, KeysInOrderFillTheirPages)
+{
+    // A node that splits because a key goes past its end keeps three quarters of its entries,
+    // so an in-order load takes about a third more leaves than its entries need, not twice as
+    // many.
+    std::unique_ptr<Pager> pager = SmallPager(512);
+    BTree tree = BTree::Create(*pager).Value();
+    const std::uint32_t before = pager->PageCount();
+    constexpr int kKeys = 5000;
+    for (int n = 0; n < kKeys; ++n)
+    {
+        ASSERT_TRUE(tree.Insert(Key(n), static_cast<std::uint64_t>(n)).Value());
+    }
+    ASSERT_EQ(tree.Check().Value(), static_cast<std::uint64_t>(kKeys));
+    const std::size_t per_leaf = (512 - 24) / (2 + Key(0).size() + 8); // header, then entries
+    const std::size_t leaves = (kKeys + per_leaf - 1) / per_leaf;
+    const std::uint32_t used = pager->PageCount() - before - pager->FreePageCount();
+    EXPECT_LE(used, leaves * 3 / 2) << used << " pages for " << leaves << " full leaves";
+}
+
 // Keys arriving mostly in order, as bulk loads and logs bring them, so most inserts take the
 // path that appends to the last leaf; now and then a key elsewhere, an erase or a lookup past
 // the end, which that path must notice.

@@ -409,13 +409,15 @@ Result<bool> BTree::Insert(std::string_view key, std::uint64_t value)
         return false;
     }
     const auto position = it - leaf.keys.begin();
+    const bool appending =
+        static_cast<std::size_t>(position) == leaf.keys.size() && !leaf.link.IsValid();
     leaf.keys.insert(it, std::string(key));
     leaf.values.insert(leaf.values.begin() + position, value);
-    MAPSQL_RETURN_IF_ERROR(SplitAndWrite(path, path.size() - 1));
+    MAPSQL_RETURN_IF_ERROR(SplitAndWrite(path, path.size() - 1, appending));
     return true;
 }
 
-Status BTree::SplitAndWrite(std::vector<Step> &path, std::size_t level)
+Status BTree::SplitAndWrite(std::vector<Step> &path, std::size_t level, bool appending)
 {
     Step &step = path[level];
     Node &node = step.node;
@@ -427,7 +429,13 @@ Status BTree::SplitAndWrite(std::vector<Step> &path, std::size_t level)
     // internal node gives one more, its middle entry, to the parent).
     const std::size_t overhead = node.leaf ? kLeafEntryOverhead : kInternalEntryOverhead;
     const std::size_t count = node.keys.size();
-    const std::size_t half = Bytes(node) / 2;
+    // Half the bytes on each side; but when the key went past the end of the last node (keys
+    // coming in order), three quarters stay (two thirds of an internal node, whose middle key
+    // goes up), so an in-order load leaves its nodes three quarters full rather than half, and
+    // the new node still holds the quarter every node keeps.
+    const std::size_t half = !appending  ? Bytes(node) / 2
+                             : node.leaf ? Bytes(node) * 3 / 4
+                                         : Bytes(node) * 2 / 3;
     std::size_t cut = 0;
     for (std::size_t bytes = 0; cut < count && bytes + overhead + node.keys[cut].size() <= half;
          ++cut)
@@ -492,9 +500,12 @@ Status BTree::SplitAndWrite(std::vector<Step> &path, std::size_t level)
     MAPSQL_RETURN_IF_ERROR(WriteNode(right_page, right));
     Step &parent = path[level - 1];
     const auto at = static_cast<std::ptrdiff_t>(parent.child);
+    // Past the end of the parent too, when it was its last child.
+    const bool parent_appending =
+        appending && static_cast<std::size_t>(at) == parent.node.keys.size();
     parent.node.keys.insert(parent.node.keys.begin() + at, std::move(separator));
     parent.node.values.insert(parent.node.values.begin() + at, right_page.Value());
-    return SplitAndWrite(path, level - 1);
+    return SplitAndWrite(path, level - 1, parent_appending);
 }
 
 Result<bool> BTree::Erase(std::string_view key)

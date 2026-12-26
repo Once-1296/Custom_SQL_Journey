@@ -172,7 +172,9 @@ private:
     };
     Result<std::vector<Step>> Descend(std::string_view key);
 
-    Status SplitAndWrite(std::vector<Step> &path, std::size_t level);
+    // Writes path[level]'s node, splitting it (and its parents) if it no longer fits. With
+    // `appending`, the change was a key past its last one in the last node.
+    Status SplitAndWrite(std::vector<Step> &path, std::size_t level, bool appending = false);
     Status FixUnderflow(std::vector<Step> &path, std::size_t level);
     Status FreeSubtree(PageId page, bool keep);
     Status CheckNode(PageId page, int depth, int &leaf_depth, const std::string *low,
