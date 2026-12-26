@@ -7,14 +7,14 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.
 
 | How | rows/s |
 |---|---:|
-| a commit per row (each synced; 2000 rows) | 1346 |
-| one transaction | 182753 |
-| transactions of 1,000 rows | 156290 |
+| a commit per row (each synced; 2000 rows) | 1406 |
+| one transaction | 184118 |
+| transactions of 1,000 rows | 155874 |
 
 ### The daily report on each layout
 
 | Layout | report (ms) | answer |
 |---|---:|---:|
-| row | 94.4 | 24.7999 |
+| row | 91.5 | 24.7999 |
 | column | 19.5 | 24.7999 |
-| pax | 61.1 | 24.7999 |
+| pax | 61.0 | 24.7999 |

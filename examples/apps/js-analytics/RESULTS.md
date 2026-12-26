@@ -8,9 +8,9 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.
 
 | Engine | ingest (events/s) | last hour by page (ms) | by country (ms) | slow pages (ms) |
 |---|---:|---:|---:|---:|
-| MapSQL row | 226,710 | 5.98 | 7.3 | 4.6 |
-| MapSQL column | 57,743 | 3.68 | 4.8 | 1.8 |
-| node:sqlite | 583,453 | 15.66 | 24.4 | 7.0 |
+| MapSQL row | 152,712 | 5.91 | 8.5 | 4.5 |
+| MapSQL column | 50,505 | 3.39 | 5.2 | 1.8 |
+| node:sqlite | 546,236 | 15.80 | 24.3 | 7.0 |
 
 The same answers everywhere: yes
 
@@ -18,8 +18,8 @@ The same answers everywhere: yes
 
 | Engine | ingest (events/s) | last hour by page (ms) | by country (ms) | slow pages (ms) |
 |---|---:|---:|---:|---:|
-| MapSQL row | 170,942 | 37.69 | 73.2 | 46.1 |
-| MapSQL column | 92,997 | 3.01 | 50.0 | 18.6 |
-| node:sqlite | 542,018 | 15.97 | 269.4 | 81.8 |
+| MapSQL row | 218,957 | 37.35 | 87.3 | 45.2 |
+| MapSQL column | 66,155 | 2.97 | 53.2 | 17.7 |
+| node:sqlite | 540,449 | 15.50 | 260.3 | 81.6 |
 
 The same answers everywhere: yes

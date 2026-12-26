@@ -1,12 +1,14 @@
-# Handoff: MapSQL v2.0.0 released (Parts 1 to 11 done)
+# Handoff: MapSQL v2.0.0 released, Part 12 done (unreleased)
 
 This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL v2.0.0 is
 released**: all eleven parts of the roadmap are built, every decision was reviewed and accepted
 (2026-12-26), and the release is tagged `v2.0.0` with its downloads and the documentation site.
+**Part 12** (closing the gap with SQLite, and where MapSQL wins) is done on `v2/part_12`, pushed
+and green in CI, not released: its decisions await the user's review (section 7.11).
 Read this file in full before touching code: who you work with and how, what exists, how it fits
 together, how to build and test it, and what could come next (section 10).
 
-Written 2026-12-24 and updated through 2026-12-26 (Part 11 and the release, section 7.10).
+Written 2026-12-24 and updated through 2026-12-27 (Part 12, section 7.11).
 
 ---
 
@@ -15,16 +17,17 @@ Written 2026-12-24 and updated through 2026-12-26 (Part 11 and the release, sect
 1. `git switch v2/part_11` (the release's branch; `releases/v_2_0_0` and the tag `v2.0.0` point
    at the release commit) and read this whole file.
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (about 925 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
+   (about 970 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
    `tools/verify.sh` before every commit (about fifteen minutes).
 3. The site: `pip install mkdocs-material mike`, then `tools/docs/build_site.sh` (build) or
    `tools/docs/build_site.sh deploy 2.0` (publish to `gh-pages` beside v1's site). The release
    downloads: `tools/release/make_bundle.sh` from a release build.
-4. Part 12 is in progress on the local branch `v2/part_12` (from `v2/part_11`): closing the gap
-   with SQLite and finding where MapSQL wins by a wide margin. Its plan, status and decisions are
-   in `ROADMAP.md` (Part 12); its measurements so far in `tests/bench/results-part12.md`. Part 13
-   (packages and platforms) comes after. Ask before pushing `v2/part_12`.
+4. Part 12 is done on `v2/part_12` (from `v2/part_11`, pushed): closing the gap with SQLite and
+   finding where MapSQL wins by a wide margin (section 7.11). Its decisions are in `ROADMAP.md`
+   (Part 12), its measurements in `tests/bench/results-part12.md`, and where MapSQL fits in
+   `docs/results/case-studies.md`. Part 13 (packages and platforms) comes next. Ask before a
+   release, a tag, a site deploy or a new branch.
 
 ## 1. The project and the people
 
@@ -445,8 +448,8 @@ Verification takes about five minutes.
   read from a B+tree, statistics and cost-based choice (the rules are in `planner/optimizer.h`),
   zone maps for `IN`, hash indexes that shrink, keys longer than an eighth of a page (refused
   with a DataError; overflow pages could hold them).
-- **No space reclamation** (no vacuum); the file never shrinks.
-- **Docs site**: plain Markdown; MkDocs Material and `mike` are planned, not set up.
+- **Space comes back only through `VACUUM`** (Part 12): deletes leave free pages that later rows
+  reuse, and the file shrinks only when `VACUUM` compacts it.
 - **Whole results**: `mapsql_step` and the wire protocol hold a statement's whole result in
   memory (measured: 1,000,000 four-column rows take about 280 MB embedded and 560 MB through the
   server; the 1 GiB frame limit fails a `SELECT *` of about 11 million such rows). A cursor is
@@ -701,6 +704,39 @@ example apps; the docs site; the release.
 - **Release**: `tools/release/make_bundle.sh` makes the Linux bundle, the amalgamation zip and the
   examples zip; the GitHub release `v2.0.0` carries them.
 
+### 7.11 Part 12 (closing the gap with SQLite), done
+
+The plan and every decision are in `ROADMAP.md` (Part 12); the numbers in
+`tests/bench/results-part12.md` and `docs/results/`. Where to look:
+
+- **Kept plans**: `ParseCache::Entry::plan` (`client/connection.h`) holds a `PlanSlot`;
+  `Session::RunKept` (`engine/session.cpp`) reuses a `KeptPlan` while `Database::SchemaVersion()`
+  and the parameter types match. Parameters are `BoundParameter` slots; privileges are checked on
+  every run. Operators that can start over say so (`PhysicalOperator::Reusable`).
+- **Batches**: `mapsql_add_batch`/`mapsql_run_batch` (C API), `Session::ExecuteBatch`,
+  `Connection::ExecuteBatch`; an `INSERT ... VALUES (?, ...)` takes every row in one run through
+  the VALUES operator, anything else runs once per row; a plan that used a row's values (a NULL,
+  `round(x, ?)`) is bound again for each row (`tests/unit/engine/batch_test.cpp`).
+- **Scans and totals**: `TableStore::ReadRowGroupInto` writes straight into Vectors
+  (`table/stored_field.h`); `TableStore::Totals` answers count, min, max and integer/DECIMAL sums
+  for whole row groups (`AggregateOperator`, `tests/unit/engine/totals_test.cpp`);
+  `TableStore::DeleteMany` deletes a batch with one bitmap write per row group.
+- **B+tree**: `VisitRange` searches in place; the last leaf is remembered for in-order appends
+  (`LastLeaf`), and in-order splits keep three quarters of a node.
+- **Records and VACUUM**: `RecordVersion` (`storage/record.h`), kept per table in byte 13 of its
+  root page; compact for new tables, wide for 2.0's until `VACUUM` (`Vacuum` in
+  `engine/session.cpp`). VACUUM runs under `Pager::BeginCompacting`/`EndCompacting` (lowest free
+  page first, then the free end of the file is cut off) and `Database::RewriteCatalog`; the
+  checkpoint truncates the file (`PageStore::ShrinkTo`). The catalog is version 3; its own
+  tables keep wide records so that 2.0 can still refuse the file cleanly.
+  `tests/data/v2_0_0_shop.db` is a real 2.0.0 file (`tests/unit/engine/vacuum_test.cpp`).
+- **Benchmarks**: `mapsql_bench --suite main|wide|timeseries`; the customer-load program used for
+  the "millions of customers" numbers was a throwaway (ten columns, `id` primary key, one
+  transaction or a commit per thousand), described in `tests/bench/results-part12.md`.
+- **Left** (ROADMAP Part 12): batches in Go, Rust and JavaScript and in the protocol; group commit
+  in the server; sorts, joins and aggregates that start over; faster lookups in tables much
+  bigger than the cache (row-group directories are read page by page).
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row (and don't use indexes for the
@@ -746,8 +782,9 @@ the CRC-32C test's check of the table version.
 
 ## 10. What could come next
 
-Part 12 (ROADMAP.md) took on the first group below; what's left of it is listed there. The
-candidates as they stood after 2.0:
+Part 12 (ROADMAP.md) took on the first group below; what's left of it is listed there and in
+section 7.11. Next is the user's review of Part 12's decisions, then Part 13. The candidates as
+they stood after 2.0:
 
 - **Single-row speed**, SQLite's lead in the benchmarks (`docs/results/benchmarks.md`): a
   prepared plan cache (statements are parsed once now, but bound and planned on every run), a

@@ -8,9 +8,9 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.
 
 | Engine | orders/s | order totals/s | sales report (ms) |
 |---|---:|---:|---:|
-| MapSQL row | 778 | 28383 | 0.93 |
-| MapSQL column | 773 | 49938 | 0.37 |
-| sqlite3 3.55.0 | 1199 | 86190 | 1.56 |
+| MapSQL row | 801 | 33979 | 0.74 |
+| MapSQL column | 816 | 48161 | 0.36 |
+| sqlite3 3.55.0 | 1241 | 78737 | 1.55 |
 
 The same answers everywhere: yes
 
@@ -18,8 +18,8 @@ The same answers everywhere: yes
 
 | Engine | orders/s | order totals/s | sales report (ms) |
 |---|---:|---:|---:|
-| MapSQL row | 1209 | 105682 | 3.07 |
-| MapSQL column | 1230 | 110781 | 1.76 |
-| sqlite3 3.55.0 | 789 | 380243 | 9.07 |
+| MapSQL row | 1307 | 115725 | 3.36 |
+| MapSQL column | 1033 | 79216 | 1.79 |
+| sqlite3 3.55.0 | 564 | 169901 | 9.23 |
 
 The same answers everywhere: yes

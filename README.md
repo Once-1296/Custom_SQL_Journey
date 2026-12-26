@@ -21,6 +21,7 @@ column groups or PAX), while queries stay plain SQL.
 
 **[Documentation](https://once-1296.github.io/Custom_SQL_Journey/latest/)** ·
 **[Download v2.0.0](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v2.0.0)** ·
+**[Where MapSQL fits](docs/results/case-studies.md)** ·
 **[Benchmarks and test results](docs/results/index.md)** ·
 **[Example apps](examples/apps/README.md)**
 
@@ -49,7 +50,7 @@ Clang and MSVC 2022, on every push, with ASan and UBSan builds too.
 
 ```bash
 cmake --preset release && cmake --build --preset release   # or: dev (Debug, -Werror), asan
-ctest --preset release                                     # about 920 tests
+ctest --preset release                                     # about 970 tests
 ./build/release/tools/cli/mapsql                           # the shell
 ./build/release/tools/server/mapsqld shop.db               # the server
 ```

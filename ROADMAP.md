@@ -166,9 +166,9 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   and set operations are still built per run.
 - B2: answer aggregates over whole row groups from per-group totals (count, sum, min, max).
   **Done** (`mapsql_bench --suite timeseries`: a quarter's count, peak and energy over a million
-  events 55× faster than SQLite).
+  events 55× faster than SQLite; 54× in the final run).
 - B3: retention deletes that drop whole row groups. **Done** as batched deletes (a bitmap write
-  per row group): 2–8× SQLite's rate on the timeseries suite.
+  per row group): 2–8× SQLite's rate on the timeseries suite (3.5× in the final run).
 - A4: an index applies the equality it finds; counts need no rows. **Done.**
 - A5: bulk loading. **Done**: batches (`mapsql_add_batch`/`mapsql_run_batch`, Python's
   `executemany`, C++'s `AddBatch`/`RunBatch`), appends to the B+tree's last leaf, in-order

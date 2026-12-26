@@ -29,7 +29,7 @@
     git clone https://github.com/Once-1296/Custom_SQL_Journey.git
     cd Custom_SQL_Journey && git checkout v2.0.0
     cmake --preset release && cmake --build --preset release
-    ctest --preset release          # about 920 tests
+    ctest --preset release          # about 970 tests
     ```
 
     The shell is `build/release/tools/cli/mapsql`, the server

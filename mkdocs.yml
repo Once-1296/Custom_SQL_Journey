@@ -79,6 +79,7 @@ nav:
   - Examples: examples.md
   - Results:
       - results/index.md
+      - Case studies: results/case-studies.md
       - Benchmarks: results/benchmarks.md
       - Example apps: results/apps.md
       - Testing campaigns: results/testing.md

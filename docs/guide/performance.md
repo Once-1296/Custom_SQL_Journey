@@ -32,8 +32,8 @@ doesn't shrink by itself. `VACUUM` writes the tables again at the front of the f
 the free end; it also gives tables made by MapSQL 2.0 the smaller records of 2.1. It rewrites
 every row, so run it when the database is quiet.
 
-**Mind what's young.** A prepared statement's run costs about as much as SQLite's on a small
-table, but a lookup in a table of a million rows is still several times slower, and SQLite loads
-data two to three times faster. MapSQL's vectorized executor, layouts, zone maps and per-group
+**Mind what's young.** On a small table a prepared lookup runs at about two thirds of SQLite's
+rate (422 k against 616 k a second at 10,000 rows), but at a million rows it is 3.6 times slower,
+and SQLite loads data in one transaction 2.5 times faster. MapSQL's vectorized executor, layouts, zone maps and per-group
 totals win on scans, aggregates and time ranges; [Case studies](../results/case-studies.md)
 compares the two application by application.
