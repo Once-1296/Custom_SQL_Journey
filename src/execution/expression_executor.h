@@ -80,6 +80,13 @@ public:
         has_parameters_ = true;
     }
     const Value &Parameter(const BoundParameter &parameter) const noexcept;
+    // A batch's rows of parameter values (Session::ExecuteBatch): a VALUES makes its row once
+    // for each, with the row as the parameters. Empty outside a batch.
+    void SetParameterRows(std::span<const std::vector<Value>> rows) noexcept
+    {
+        parameter_rows_ = rows;
+    }
+    std::span<const std::vector<Value>> ParameterRows() const noexcept { return parameter_rows_; }
 
     void SetFunctionCaller(FunctionCaller call) { call_function_ = std::move(call); }
     const FunctionCaller &GetFunctionCaller() const noexcept { return call_function_; }
@@ -93,6 +100,7 @@ private:
     std::vector<OuterRow> outer_rows_;
     std::span<const Value> parameters_;
     bool has_parameters_ = false;
+    std::span<const std::vector<Value>> parameter_rows_;
 };
 
 class ExpressionEvaluator

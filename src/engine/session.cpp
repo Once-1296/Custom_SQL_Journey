@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <set>
 
 namespace mapsql
@@ -1359,12 +1360,20 @@ struct PlanRun
 // Runs a bound, optimized plan with `run`'s context (and its operators, if it has them).
 // `parameters` are a kept plan's values for this run.
 Result<StatementResult> RunWith(PlanRun &run, const SyntaxNode *statement, const BoundQuery &bound,
-                                const LogicalPlan &plan, const std::vector<Value> *parameters)
+                                const LogicalPlan &plan, const std::vector<Value> *parameters,
+                                std::span<const std::vector<Value>> rows = {})
 {
     if (parameters != nullptr)
     {
         run.context.SetParameters(*parameters);
     }
+    // A batch's rows, for the plan's VALUES; forgotten after the run.
+    run.context.SetParameterRows(rows);
+    struct Forget
+    {
+        ExecutionContext &context;
+        ~Forget() { context.SetParameterRows({}); }
+    } forget{run.context};
     StatementResult result;
     std::uint64_t count = 0;
     const BatchConsumer consume = [&](const DataChunk &batch) -> Result<bool>
@@ -1903,6 +1912,59 @@ Result<StatementResult> Truncate(Database &database, const ast::TruncateStmt &st
 
 } // namespace
 
+namespace
+{
+
+bool TakesParametersOrSubqueries(const BoundExpr &expr)
+{
+    bool takes = false;
+    ForEachExpr(expr,
+                [&](const BoundExpr &node)
+                {
+                    takes = takes || node.Kind() == BoundExprKind::kParameter ||
+                            node.Kind() == BoundExprKind::kSubquery;
+                });
+    return takes;
+}
+
+// Whether a plan's parameters are all in one one-row VALUES (INSERT ... VALUES (?, ...)), and
+// it has no subqueries: then a batch's rows can be that VALUES' rows, in one run.
+bool OnlyValuesTakeParameters(const LogicalPlan &plan, int &values)
+{
+    if (const auto *rows = dyn_cast<ValuesPlan>(&plan))
+    {
+        if (rows->Rows().size() != 1)
+        {
+            return false;
+        }
+        ++values;
+        for (const ExprPtr &expr : rows->Rows()[0].Get())
+        {
+            bool subquery = false;
+            ForEachExpr(*expr, [&](const BoundExpr &node)
+                        { subquery = subquery || node.Kind() == BoundExprKind::kSubquery; });
+            if (subquery)
+            {
+                return false;
+            }
+        }
+    }
+    else
+    {
+        for (ExprPtr *slot : const_cast<LogicalPlan &>(plan).Expressions())
+        {
+            if (TakesParametersOrSubqueries(**slot))
+            {
+                return false;
+            }
+        }
+    }
+    return std::all_of(plan.Children().begin(), plan.Children().end(), [&](const PlanPtr &child)
+                       { return OnlyValuesTakeParameters(*child, values); });
+}
+
+} // namespace
+
 // What a PlanSlot keeps. Nothing a plan computes from may change between its runs without the
 // schema version changing: built-in functions are all deterministic, so folding them once is
 // right for every run (a function such as now() would have to stay out of folding).
@@ -1914,6 +1976,7 @@ struct KeptPlan
     BoundQuery bound; // as bound: what each run's privilege check walks
     PlanPtr plan;     // optimized: what runs
     std::unique_ptr<PlanRun> run;
+    bool batchable = false; // a batch's rows can all go through one run (OnlyValuesTakeParameters)
 };
 
 PlanSlot::PlanSlot() = default;
@@ -2149,36 +2212,86 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
         types.push_back(value.Type());
     }
     std::unique_ptr<KeptPlan> &kept = kept_slot_->plan_;
+    std::unique_ptr<KeptPlan> once; // made for this run only: binding used a parameter's value
+    KeptPlan *plan = nullptr;
     if (kept != nullptr && kept->schema_version == database_.SchemaVersion() &&
         kept->use_indexes == use_indexes_ && kept->parameter_types == types)
     {
         MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, kept->bound));
-        return RunWith(*kept->run, statement, kept->bound, *kept->plan, &parameters.values);
+        plan = kept.get();
     }
-    kept.reset();
-    auto fresh = std::make_unique<KeptPlan>();
-    fresh->schema_version = database_.SchemaVersion();
-    fresh->use_indexes = use_indexes_;
-    fresh->parameter_types = std::move(types);
-    const SlotNames slotted(names, parameters);
-    MAPSQL_ASSIGN_OR_RETURN(fresh->bound, BindPlanned(database_, statement, &slotted));
-    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, fresh->bound));
-    fresh->plan = Optimize(fresh->bound.plan->Clone(), OptimizeOptions{use_indexes_});
-    fresh->run = std::make_unique<PlanRun>(database_, call);
-    // Operators that can start over are built once and kept with the plan.
-    MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<PhysicalOperator> root,
-                            BuildOperator(*fresh->plan, fresh->run->context, &fresh->run->changes));
-    if (root->Reusable())
+    else
     {
-        fresh->run->root = std::move(root);
+        kept.reset();
+        auto fresh = std::make_unique<KeptPlan>();
+        fresh->schema_version = database_.SchemaVersion();
+        fresh->use_indexes = use_indexes_;
+        fresh->parameter_types = std::move(types);
+        const SlotNames slotted(names, parameters);
+        MAPSQL_ASSIGN_OR_RETURN(fresh->bound, BindPlanned(database_, statement, &slotted));
+        MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, fresh->bound));
+        fresh->plan = Optimize(fresh->bound.plan->Clone(), OptimizeOptions{use_indexes_});
+        int values = 0;
+        fresh->batchable = OnlyValuesTakeParameters(*fresh->plan, values) && values == 1;
+        fresh->run = std::make_unique<PlanRun>(database_, call);
+        // Operators that can start over are built once and kept with the plan.
+        MAPSQL_ASSIGN_OR_RETURN(
+            std::unique_ptr<PhysicalOperator> root,
+            BuildOperator(*fresh->plan, fresh->run->context, &fresh->run->changes));
+        if (root->Reusable())
+        {
+            fresh->run->root = std::move(root);
+        }
+        if (slotted.ValueUsed())
+        {
+            once = std::move(fresh);
+            plan = once.get();
+        }
+        else
+        {
+            kept = std::move(fresh);
+            plan = kept.get();
+        }
     }
-    Result<StatementResult> result =
-        RunWith(*fresh->run, statement, fresh->bound, *fresh->plan, &parameters.values);
-    // Keep it unless binding used a parameter's value, or running changed the schema (which
-    // would make the plan's pointers stale).
-    if (!slotted.ValueUsed() && fresh->schema_version == database_.SchemaVersion())
+    Result<StatementResult> result = [&]() -> Result<StatementResult>
     {
-        kept = std::move(fresh);
+        if (kept_rows_.empty())
+        {
+            return RunWith(*plan->run, statement, plan->bound, *plan->plan, &parameters.values);
+        }
+        if (plan->batchable)
+        {
+            return RunWith(*plan->run, statement, plan->bound, *plan->plan, &kept_rows_[0],
+                           kept_rows_);
+        }
+        // A batch whose plan takes parameters elsewhere: row by row, on the same plan.
+        StatementResult total;
+        for (const std::vector<Value> &row : kept_rows_)
+        {
+            Result<StatementResult> ran =
+                RunWith(*plan->run, statement, plan->bound, *plan->plan, &row);
+            if (!ran.IsOk())
+            {
+                return std::move(ran).GetStatus();
+            }
+            StatementResult one = std::move(ran).Value();
+            if (total.columns.empty())
+            {
+                total.columns = std::move(one.columns);
+                total.types = std::move(one.types);
+            }
+            std::move(one.rows.begin(), one.rows.end(), std::back_inserter(total.rows));
+            if (one.changed)
+            {
+                total.changed = total.changed.value_or(0) + *one.changed;
+            }
+        }
+        return total;
+    }();
+    // A run that changed the schema leaves the plan's pointers stale.
+    if (kept != nullptr && kept->schema_version != database_.SchemaVersion())
+    {
+        kept.reset();
     }
     return result;
 }
@@ -2216,11 +2329,16 @@ Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
     default:
         break;
     }
+    return AsOneStatement([&] { return interpreter_->Execute(statement, emit, parameters); });
+}
+
+Status Session::AsOneStatement(const std::function<Status()> &work)
+{
     if (!in_transaction_)
     {
         // Autocommit: the statement is a transaction of its own.
         MAPSQL_RETURN_IF_ERROR(database_.Begin());
-        Status status = interpreter_->Execute(statement, emit, parameters);
+        Status status = work();
         if (status.IsOk())
         {
             status = database_.Commit();
@@ -2233,7 +2351,7 @@ Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
     }
     // Inside a transaction: the statement changes all or nothing.
     MAPSQL_ASSIGN_OR_RETURN(const std::size_t savepoint, database_.Savepoint());
-    Status status = interpreter_->Execute(statement, emit, parameters);
+    Status status = work();
     if (!status.IsOk())
     {
         if (Status undone = database_.RollbackTo(savepoint);
@@ -2248,6 +2366,90 @@ Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
     }
     database_.Release(savepoint);
     return status;
+}
+
+Status Session::ExecuteBatch(const SyntaxNode *statement, const ResultSink &emit,
+                             StatementParameters &parameters,
+                             std::span<const std::vector<Value>> rows, PlanSlot *slot)
+{
+    switch (statement->Kind())
+    {
+    case NodeKind::kQuery:
+    case NodeKind::kQueryStmt:
+    case NodeKind::kInsertStmt:
+    case NodeKind::kUpdateStmt:
+    case NodeKind::kDeleteStmt:
+        break;
+    default:
+        return Status(ErrorCode::kNotSupported,
+                      "a batch runs a query, INSERT, UPDATE or DELETE, once for each row");
+    }
+    // One result for the whole batch: every row's changes and rows.
+    StatementResult total;
+    bool first = true;
+    const ResultSink collect = [&](StatementResult result)
+    {
+        if (first)
+        {
+            total.columns = std::move(result.columns);
+            total.types = std::move(result.types);
+            first = false;
+        }
+        std::move(result.rows.begin(), result.rows.end(), std::back_inserter(total.rows));
+        if (result.changed)
+        {
+            total.changed = total.changed.value_or(0) + *result.changed;
+        }
+    };
+    const bool alike =
+        !rows.empty() && std::all_of(rows.begin(), rows.end(),
+                                     [&](const std::vector<Value> &row)
+                                     {
+                                         return row.size() == rows[0].size() &&
+                                                std::equal(row.begin(), row.end(), rows[0].begin(),
+                                                           [](const Value &a, const Value &b)
+                                                           { return a.Type() == b.Type(); });
+                                     });
+    struct BatchGuard
+    {
+        Session &session;
+        ~BatchGuard()
+        {
+            session.kept_slot_ = nullptr;
+            session.kept_statement_ = nullptr;
+            session.kept_parameters_ = nullptr;
+            session.kept_rows_ = {};
+        }
+    } guard{*this};
+    const Status ran = AsOneStatement(
+        [&]() -> Status
+        {
+            kept_slot_ = slot;
+            kept_statement_ = slot != nullptr ? statement : nullptr;
+            kept_parameters_ = &parameters;
+            if (alike && slot != nullptr && interpreter_->HasNoScriptNames())
+            {
+                // Every row through one kept plan: RunKept gives it the rows.
+                parameters.values = rows[0];
+                kept_rows_ = rows;
+                return interpreter_->Execute(statement, collect, &parameters);
+            }
+            for (const std::vector<Value> &row : rows)
+            {
+                parameters.values = row;
+                MAPSQL_RETURN_IF_ERROR(interpreter_->Execute(statement, collect, &parameters));
+            }
+            return Status::Ok();
+        });
+    MAPSQL_RETURN_IF_ERROR(ran);
+    if (statement->Kind() != NodeKind::kQueryStmt && statement->Kind() != NodeKind::kQuery)
+    {
+        total.changed = total.changed.value_or(0);
+        total.text =
+            std::string(ChangeWord(statement->Kind())) + " " + std::to_string(*total.changed);
+    }
+    emit(std::move(total));
+    return Status::Ok();
 }
 
 Result<StatementResult> Session::Execute(const SyntaxNode *statement)

@@ -141,6 +141,14 @@ extern "C"
     /* The rows this statement changed when it ran (the last change, for one that runs several),
      * or -1 when it changed none because it isn't an INSERT, UPDATE or DELETE, or hasn't run. */
     MAPSQL_API int64_t mapsql_stmt_changes(mapsql_stmt *stmt);
+    /* Batches, for loading many rows: mapsql_add_batch adds the values bound now as one more
+     * row (bind the next row's over them); mapsql_run_batch runs the statement once for each row
+     * added, in order, as one statement: every row, or if one fails none of them (the error,
+     * with the batch emptied either way). Then mapsql_stmt_changes gives the rows changed in all,
+     * and mapsql_step the rows the runs returned, if any. An INSERT ... VALUES (?, ...) takes the
+     * whole batch in one run, much faster than a step per row. */
+    MAPSQL_API int mapsql_add_batch(mapsql_stmt *stmt);
+    MAPSQL_API int mapsql_run_batch(mapsql_stmt *stmt);
     /* Makes the statement ready to run again, keeping its bindings. */
     MAPSQL_API int mapsql_reset(mapsql_stmt *stmt);
 

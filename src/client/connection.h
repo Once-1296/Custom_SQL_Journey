@@ -37,6 +37,10 @@ public:
     // returns every result it produced.
     virtual Result<std::vector<StatementResult>> Execute(std::string_view sql,
                                                          std::span<const Value> parameters) = 0;
+    // Runs one statement once for each row of parameter values, as one statement (all the rows
+    // or, if one fails, none), and returns one result: the changes added up, and the rows.
+    virtual Result<StatementResult> ExecuteBatch(std::string_view sql,
+                                                 std::span<const std::vector<Value>> rows) = 0;
     // Runs every statement of a script, discarding rows; the changed-row count of the last
     // INSERT, UPDATE or DELETE in it, if any.
     virtual Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) = 0;
@@ -89,6 +93,10 @@ private:
 Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
                                                std::span<const Value> parameters,
                                                ParseCache *cache = nullptr);
+// The same for a batch of parameter rows (Session::ExecuteBatch).
+Result<StatementResult> ExecuteBatchOn(Session &session, std::string_view sql,
+                                       std::span<const std::vector<Value>> rows,
+                                       ParseCache *cache = nullptr);
 // Runs a script on a session, stopping at the first error.
 Result<std::optional<std::uint64_t>> RunScriptOn(Session &session, std::string_view sql);
 // The parameter names of one statement, for Prepare.

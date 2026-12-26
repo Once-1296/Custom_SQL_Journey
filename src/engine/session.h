@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,6 +100,14 @@ public:
     // later runs of the same statement text (the slot must belong to that text).
     Status Execute(const SyntaxNode *statement, const ResultSink &emit,
                    const StatementParameters *parameters = nullptr, PlanSlot *slot = nullptr);
+    // Runs a query, INSERT, UPDATE or DELETE once for each row of parameter values, in order,
+    // as one statement: if a row fails, nothing the batch did stays. One result: every row's
+    // changes added up, and their rows. `parameters` are the statement's, numbered; their values
+    // are set from each row. With rows of one set of types and a slot, a kept plan whose only
+    // parameters are in its VALUES (INSERT ... VALUES (?, ...)) takes every row in one run.
+    Status ExecuteBatch(const SyntaxNode *statement, const ResultSink &emit,
+                        StatementParameters &parameters, std::span<const std::vector<Value>> rows,
+                        PlanSlot *slot = nullptr);
     // The same, returning the last result (an empty one if there was none).
     Result<StatementResult> Execute(const SyntaxNode *statement);
 
@@ -114,6 +123,9 @@ private:
     Result<StatementResult> RunTransactionStatement(const SyntaxNode *statement);
     // A planned statement through kept_slot_: its kept plan, or a new one kept for next time.
     Result<StatementResult> RunKept(const SyntaxNode *statement, const ScriptNames &names);
+    // Runs `work` as one statement: a transaction of its own, or within one a savepoint that
+    // undoes it if it fails.
+    Status AsOneStatement(const std::function<Status()> &work);
 
     Database &database_;
     std::optional<std::string> user_;
@@ -131,6 +143,8 @@ private:
     PlanSlot *kept_slot_ = nullptr;
     const SyntaxNode *kept_statement_ = nullptr;
     const StatementParameters *kept_parameters_ = nullptr;
+    // A batch's rows of parameter values, for RunKept to run the kept plan with.
+    std::span<const std::vector<Value>> kept_rows_;
 };
 
 } // namespace mapsql

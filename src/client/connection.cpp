@@ -34,6 +34,12 @@ public:
         return ExecuteOn(session_, sql, parameters, &cache_);
     }
 
+    Result<StatementResult> ExecuteBatch(std::string_view sql,
+                                         std::span<const std::vector<Value>> rows) override
+    {
+        return ExecuteBatchOn(session_, sql, rows, &cache_);
+    }
+
     Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) override
     {
         return RunScriptOn(session_, sql);
@@ -123,6 +129,31 @@ Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_vie
         entry->statement, [&](StatementResult result) { results.push_back(std::move(result)); },
         &entry->parameters, cache != nullptr ? &entry->plan : nullptr));
     return results;
+}
+
+Result<StatementResult> ExecuteBatchOn(Session &session, std::string_view sql,
+                                       std::span<const std::vector<Value>> rows, ParseCache *cache)
+{
+    std::shared_ptr<ParseCache::Entry> entry;
+    if (cache != nullptr)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(entry, cache->Get(sql));
+    }
+    else
+    {
+        MAPSQL_ASSIGN_OR_RETURN(entry, ParseCache::Make(sql));
+    }
+    if (entry->statement == nullptr)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const SyntaxNode *statement, OnlyStatement(entry->tree));
+        MAPSQL_ASSIGN_OR_RETURN(entry->parameters, NumberParameters(statement));
+        entry->statement = statement;
+    }
+    StatementResult total;
+    MAPSQL_RETURN_IF_ERROR(session.ExecuteBatch(
+        entry->statement, [&](StatementResult result) { total = std::move(result); },
+        entry->parameters, rows, cache != nullptr ? &entry->plan : nullptr));
+    return total;
 }
 
 Result<std::optional<std::uint64_t>> RunScriptOn(Session &session, std::string_view sql)

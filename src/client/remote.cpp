@@ -5,6 +5,8 @@
 #include "net/protocol.h"
 #include "net/secure_channel.h"
 
+#include <iterator>
+
 namespace mapsql
 {
 namespace
@@ -76,6 +78,54 @@ public:
         }
         MAPSQL_RETURN_IF_ERROR(ReadStatus(reply));
         return results;
+    }
+
+    // A statement per row for now (the protocol has no batch message yet), kept all or nothing
+    // with a savepoint, or a transaction when none is open.
+    Result<StatementResult> ExecuteBatch(std::string_view sql,
+                                         std::span<const std::vector<Value>> rows) override
+    {
+        const bool own = !in_transaction_;
+        MAPSQL_RETURN_IF_ERROR(Execute(own ? "BEGIN" : "SAVEPOINT mapsql_batch", {}).GetStatus());
+        StatementResult total;
+        const Status ran = [&]() -> Status
+        {
+            for (const std::vector<Value> &row : rows)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(std::vector<StatementResult> results, Execute(sql, row));
+                for (StatementResult &result : results)
+                {
+                    if (total.columns.empty())
+                    {
+                        total.columns = std::move(result.columns);
+                        total.types = std::move(result.types);
+                    }
+                    std::move(result.rows.begin(), result.rows.end(),
+                              std::back_inserter(total.rows));
+                    if (result.changed)
+                    {
+                        total.changed = total.changed.value_or(0) + *result.changed;
+                        total.text = result.text.substr(0, result.text.find(' '));
+                    }
+                }
+            }
+            return Status::Ok();
+        }();
+        if (!ran.IsOk())
+        {
+            static_cast<void>(Execute(own ? "ROLLBACK" : "ROLLBACK TO mapsql_batch", {}));
+            if (!own)
+            {
+                static_cast<void>(Execute("RELEASE mapsql_batch", {}));
+            }
+            return ran;
+        }
+        MAPSQL_RETURN_IF_ERROR(Execute(own ? "COMMIT" : "RELEASE mapsql_batch", {}).GetStatus());
+        if (total.changed)
+        {
+            total.text += " " + std::to_string(*total.changed);
+        }
+        return total;
     }
 
     Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) override

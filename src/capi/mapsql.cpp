@@ -38,7 +38,8 @@ struct mapsql_stmt
     std::vector<std::string> decltypes; // the columns' types as SQL writes them
     std::vector<std::string> texts;     // mapsql_column_text's strings for the current row
     std::vector<bool> texts_made;
-    std::int64_t changes = -1; // mapsql_stmt_changes
+    std::int64_t changes = -1;                     // mapsql_stmt_changes
+    std::vector<std::vector<mapsql::Value>> batch; // rows mapsql_add_batch added
 };
 
 namespace
@@ -480,6 +481,61 @@ extern "C"
                            stmt->texts.assign(stmt->result.columns.size(), std::string());
                            stmt->texts_made.assign(stmt->result.columns.size(), false);
                            return MAPSQL_ROW;
+                       });
+    }
+
+    int mapsql_add_batch(mapsql_stmt *stmt)
+    {
+        if (stmt == nullptr)
+        {
+            return MAPSQL_INVALID_ARGUMENT;
+        }
+        return Guarded(stmt->db,
+                       [&]
+                       {
+                           stmt->batch.push_back(stmt->values);
+                           Succeed(stmt->db);
+                           return MAPSQL_OK;
+                       });
+    }
+
+    int mapsql_run_batch(mapsql_stmt *stmt)
+    {
+        if (stmt == nullptr)
+        {
+            return MAPSQL_INVALID_ARGUMENT;
+        }
+        return Guarded(stmt->db,
+                       [&]
+                       {
+                           std::vector<std::vector<Value>> rows = std::move(stmt->batch);
+                           stmt->batch.clear();
+                           // No rows: nothing runs, and nothing changes.
+                           mapsql::StatementResult none;
+                           none.changed = 0;
+                           mapsql::Result<mapsql::StatementResult> total =
+                               rows.empty() ? mapsql::Result<mapsql::StatementResult>(none)
+                                            : stmt->db->connection->ExecuteBatch(stmt->sql, rows);
+                           if (!total.IsOk())
+                           {
+                               return Fail(stmt->db, total.GetStatus());
+                           }
+                           stmt->result = std::move(total).Value();
+                           stmt->changes = -1;
+                           if (stmt->result.changed)
+                           {
+                               stmt->changes = static_cast<std::int64_t>(*stmt->result.changed);
+                               stmt->db->changes = stmt->changes;
+                           }
+                           stmt->decltypes.clear();
+                           for (const mapsql::LogicalType &type : stmt->result.types)
+                           {
+                               stmt->decltypes.push_back(type.ToString());
+                           }
+                           stmt->started = true;
+                           stmt->next = 0;
+                           Succeed(stmt->db);
+                           return MAPSQL_DONE;
                        });
     }
 

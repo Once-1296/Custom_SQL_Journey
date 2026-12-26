@@ -455,6 +455,22 @@ public:
             rows_.Initialize(Types());
         }
         std::vector<Value> values;
+        // In a batch, the rows once for each row of parameters.
+        const std::span<const std::vector<Value>> batch = context_.ParameterRows();
+        for (std::size_t run = 0; run < std::max<std::size_t>(batch.size(), 1); ++run)
+        {
+            if (!batch.empty())
+            {
+                context_.SetParameters(batch[run]);
+            }
+            MAPSQL_RETURN_IF_ERROR(AddRows(values));
+        }
+        return Status::Ok();
+    }
+
+    // Appends the plan's rows, worked out with the context's parameters, to rows_.
+    Status AddRows(std::vector<Value> &values)
+    {
         for (const ExprList &row : plan_.Rows())
         {
             values.clear();

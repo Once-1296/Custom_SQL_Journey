@@ -248,6 +248,57 @@ static void TestTransactions(mapsql_db *db)
     CHECK(mapsql_in_transaction(NULL) == 0);
 }
 
+static void TestBatches(mapsql_db *db)
+{
+    mapsql_stmt *stmt = NULL;
+    int64_t i;
+    Begin("batches");
+    CHECK_CODE(mapsql_exec(db, "CREATE TABLE readings (id BIGINT PRIMARY KEY, value DOUBLE)"),
+               MAPSQL_OK);
+    CHECK_CODE(mapsql_prepare(db, "INSERT INTO readings VALUES (?, ?)", &stmt), MAPSQL_OK);
+    for (i = 1; i <= 1000; ++i)
+    {
+        mapsql_bind_int64(stmt, 1, i);
+        mapsql_bind_double(stmt, 2, (double)i / 4);
+        CHECK_CODE(mapsql_add_batch(stmt), MAPSQL_OK);
+    }
+    CHECK_CODE(mapsql_run_batch(stmt), MAPSQL_DONE);
+    CHECK(mapsql_stmt_changes(stmt) == 1000);
+    CHECK(mapsql_changes(db) == 1000);
+    /* A batch with a key that is there already changes nothing, and empties itself. */
+    mapsql_bind_int64(stmt, 1, 1001);
+    CHECK_CODE(mapsql_add_batch(stmt), MAPSQL_OK);
+    mapsql_bind_int64(stmt, 1, 7);
+    CHECK_CODE(mapsql_add_batch(stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_run_batch(stmt), MAPSQL_CONSTRAINT_VIOLATION);
+    CHECK_CODE(mapsql_run_batch(stmt), MAPSQL_DONE);
+    CHECK(mapsql_stmt_changes(stmt) == 0);
+    mapsql_finalize(stmt);
+    CHECK_CODE(mapsql_prepare(db, "SELECT count(*), sum(value) FROM readings", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
+    CHECK(mapsql_column_int64(stmt, 0) == 1000);
+    CHECK(mapsql_column_double(stmt, 1) == 125125.0);
+    mapsql_finalize(stmt);
+    /* The rows a batch returns come from mapsql_step. */
+    CHECK_CODE(mapsql_prepare(db, "DELETE FROM readings WHERE id = ? RETURNING value", &stmt),
+               MAPSQL_OK);
+    mapsql_bind_int64(stmt, 1, 4);
+    CHECK_CODE(mapsql_add_batch(stmt), MAPSQL_OK);
+    mapsql_bind_int64(stmt, 1, 8);
+    CHECK_CODE(mapsql_add_batch(stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_run_batch(stmt), MAPSQL_DONE);
+    CHECK(mapsql_stmt_changes(stmt) == 2);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
+    CHECK(mapsql_column_double(stmt, 0) == 1.0);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
+    CHECK(mapsql_column_double(stmt, 0) == 2.0);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_DONE);
+    mapsql_finalize(stmt);
+    CHECK_CODE(mapsql_exec(db, "DROP TABLE readings"), MAPSQL_OK);
+    CHECK_CODE(mapsql_add_batch(NULL), MAPSQL_INVALID_ARGUMENT);
+    CHECK_CODE(mapsql_run_batch(NULL), MAPSQL_INVALID_ARGUMENT);
+}
+
 static void TestTypedBindings(mapsql_db *db)
 {
     mapsql_stmt *stmt = NULL;
@@ -430,6 +481,7 @@ int main(int argc, char **argv)
     TestPrepareMistakes(db);
     TestStatementChanges(db);
     TestTransactions(db);
+    TestBatches(db);
     TestScriptsKeepTheirVariables(db);
     TestOpenMistakes();
     mapsql_close(db);
