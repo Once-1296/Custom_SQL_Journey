@@ -158,7 +158,7 @@ TEST_F(RecordTest, ChosenColumnsAreDecodedInTheOrderAsked)
 
 TEST_F(RecordTest, TheLargestValuesMoveToOverflowChains)
 {
-    for (const auto [version, entry] :
+    for (const auto &[version, entry] :
          {std::pair{RecordVersion::kCompact, 4}, std::pair{RecordVersion::kWide, 8}})
     {
         SCOPED_TRACE(entry);
@@ -226,7 +226,7 @@ TEST_F(RecordTest, ACompactRecordStaysWithinWhatItsEntriesReach)
 
 TEST_F(RecordTest, MinimumSizeIsWhatTheSmallestRecordTakes)
 {
-    for (const auto [version, entry] :
+    for (const auto &[version, entry] :
          {std::pair{RecordVersion::kCompact, 4}, std::pair{RecordVersion::kWide, 8}})
     {
         const RecordFormat format({LogicalType::BigInt(), LogicalType::Text(), LogicalType::Text()},
@@ -243,7 +243,7 @@ TEST_F(RecordTest, MinimumSizeIsWhatTheSmallestRecordTakes)
 
 TEST_F(RecordTest, DamagedRecordsAreReported)
 {
-    for (const auto [version, length_at] :
+    for (const auto &[version, length_at] :
          {std::pair{RecordVersion::kCompact, 4}, std::pair{RecordVersion::kWide, 6}})
     {
         SCOPED_TRACE(length_at);
