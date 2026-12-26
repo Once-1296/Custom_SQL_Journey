@@ -283,4 +283,13 @@ The order after Part 4 can change.
     table scanned), definitions by kind; superusers and sessions without a user skip them.
   - Done-when criterion met: the privilege matrix (`tests/unit/engine/privilege_matrix_test.cpp`,
     six users by seventeen statements) passes in this process and through a server.
-- **Next:** the review of Parts 4 to 10, then Part 11.
+- **Review of Parts 4 to 10: done** (2026-12-26): every decision pending review was accepted.
+- **Part 11: done, released as v2.0.0** (branch `v2/part_11`, tag `v2.0.0`).
+  - The bindings' transaction helpers (Python's PEP 249 transactions, Go's `BeginTx`, Rust's and
+    C++'s guards, JavaScript's `db.transaction`), on a new `mapsql_in_transaction`.
+  - Long campaigns: 18,000,000 queries compared with SQLite, 52,912 more crash points, model tests
+    at 100× scale, and four fuzzers under ASan and UBSan, one of them new (whole statements).
+  - The master benchmark against SQLite (`tests/bench/`), and the performance fixes it led to;
+    five example apps in five languages that measure what each feature buys.
+  - The documentation site, built with MkDocs Material and versioned with `mike` beside v1's.
+  - [Results](docs/results/index.md) has every number.

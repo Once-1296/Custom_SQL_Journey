@@ -2,64 +2,77 @@
 
 > SQL with a storage layout you choose: map each table to rows, columns or anything in between with a simple JSON file.
 
-MapSQL is version 2 of [Custom SQL Journey](https://once-1296.github.io/Custom_SQL_Journey/). v1 was `bsql` ("basic SQL"), a learning engine. v2 is a from-scratch C++20 rewrite aimed at real use:
+MapSQL is version 2 of [Custom SQL Journey](https://once-1296.github.io/Custom_SQL_Journey/): a
+database written from scratch in C++20, with no dependencies, around one idea: **each table's
+physical layout is chosen by a small JSON layout map** (row-oriented, column-oriented, hybrid
+column groups or PAX), while queries stay plain SQL.
 
-- **Layout maps:** a JSON file decides how a table is physically stored (row-oriented, column-oriented, hybrid column groups or PAX) and which indexes it has. Queries stay plain SQL.
-- **SQL + scripting:** standard SQL plus a procedural layer (variables, control flow, functions).
-- **Embedded or server:** open a database file in-process or connect to a `mapsqld` server through the same API.
-- **Bindings** for C, C++, Python, JavaScript/TypeScript, Rust and Go.
-- **ACID transactions**, access control (`GRANT`/`REVOKE`) and large-scale randomized correctness testing.
+- **SQL + scripting:** joins, subqueries, aggregates, set operations, CTEs, views, constraints
+  with cascades; variables, `IF`, `WHILE`, `FOR`, `TRY … CATCH`, stored functions and procedures.
+- **ACID transactions:** `BEGIN`/`COMMIT`/`ROLLBACK`/savepoints over a page-level write-ahead log,
+  one writer with snapshot readers (serializable), crash recovery checked at every I/O point.
+- **Indexes:** B+tree, hash and zone maps, chosen by the optimizer.
+- **Embedded or server:** open `file:shop.db` in your process or `mapsql://ada@host/shop` over an
+  encrypted protocol (Noise NX, X25519, ChaCha20-Poly1305), through one C API.
+- **Users, roles and privileges:** SCRAM-SHA-256 logins, `GRANT`/`REVOKE` on tables, columns and
+  the database.
+- **Bindings** for C, C++, Python (DB-API), JavaScript (Node, Bun, Deno), Go (`database/sql`) and
+  Rust, each with transaction helpers.
 
-> [!WARNING]
-> v2 is under construction on the `v2/part_N` branches and is not usable yet.
-> The finished v1 lives on [`main`](https://github.com/Once-1296/Custom_SQL_Journey/tree/main) and in the v1.0.1 release.
+**[Documentation](https://once-1296.github.io/Custom_SQL_Journey/latest/)** ·
+**[Download v2.0.0](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v2.0.0)** ·
+**[Benchmarks and test results](docs/results/index.md)** ·
+**[Example apps](examples/apps/README.md)**
 
-See [ROADMAP.md](ROADMAP.md) for the plan and decisions, and [CONTRIBUTING.md](CONTRIBUTING.md) for conventions.
+The finished v1 (`bsql`) lives on [`main`](https://github.com/Once-1296/Custom_SQL_Journey/tree/main)
+and in the v1.0.1 release.
 
-## Building
-
-You need CMake 3.21 or newer, Ninja and a C++20 compiler. CI builds with GCC 14, Clang 18, Apple Clang and MSVC 2022.
+## Quick start
 
 ```bash
-cmake --preset dev            # configure a Debug build (other presets: release, asan, fuzz)
-cmake --build --preset dev    # build
-ctest --preset dev            # run the tests
-./build/dev/tools/cli/mapsql  # the shell
+tar xzf mapsql-2.0.0-linux-x86_64.tar.gz && cd mapsql-2.0.0-linux-x86_64
+export LD_LIBRARY_PATH=$PWD/lib PATH=$PWD/bin:$PATH
+mapsql shop.db
 ```
 
-The first configure downloads GoogleTest. The `fuzz` preset (Clang only) builds the libFuzzer
-targets in `tests/fuzz/`.
-
-## The shell
-
-`mapsql` reads statements from the terminal, a pipe (`mapsql < script.sql`) or the command line
-(`mapsql -c 'SELECT 1'`), and runs them against a database file (`mapsql shop.db`) or a database
-in memory. Statements end with `;` and may span lines. Results show as a table, with `NULL` for
-NULL; errors point at the part of the statement they are about.
-
-```text
-mapsql> SELECT name, count(*) FROM orders GROUP BY name ORDER BY 2 DESC;
- name | count(*)
-------+----------
- ada  | 2
- bob  | 1
-(2 rows)
+```sql
+CREATE TABLE orders (id BIGINT PRIMARY KEY, customer TEXT, amount DECIMAL(10, 2)) USING COLUMN;
+INSERT INTO orders VALUES (1, 'ada', 19.90), (2, 'bob', 5.00), (3, 'ada', 7.50);
+SELECT customer, count(*), sum(amount) FROM orders GROUP BY customer ORDER BY 3 DESC;
 ```
 
-Commands start with `.`: `.tables` and `.schema [NAME]` show what the database holds,
-`.mode table|csv|json` and `.nullvalue TEXT` change how rows are shown, `.read FILE` runs a
-script, and `.ast` shows each statement's syntax tree. `.help` lists them all.
+## Building from source
+
+You need CMake 3.21 or newer, Ninja and a C++20 compiler. CI builds with GCC 14, Clang 18, Apple
+Clang and MSVC 2022, on every push, with ASan and UBSan builds too.
+
+```bash
+cmake --preset release && cmake --build --preset release   # or: dev (Debug, -Werror), asan
+ctest --preset release                                     # about 920 tests
+./build/release/tools/cli/mapsql                           # the shell
+./build/release/tools/server/mapsqld shop.db               # the server
+```
+
+The first configure downloads GoogleTest and SQLite (for the tests only: the library has no
+dependencies). The bindings build when their tools are installed: Python 3.11+ with headers,
+Node 18+, Go and Rust. `tools/verify.sh` runs the format check and four configurations;
+`tests/bench/` is the benchmark against SQLite.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `src/` | The engine, built as the `mapsql_core` library |
-| `tools/cli/` | The `mapsql` shell |
-| `tests/` | Test suites: unit tests, readable lexer and parser cases, fuzzers |
-| `cmake/` | Shared build settings |
-| `docs/` | Documentation, starting with the [language reference](docs/index.md) |
+| `src/` | The engine, built as `libmapsql_core` (static) and `libmapsql` (shared) |
+| `include/` | `mapsql.h` (the C API) and `mapsql.hpp` (the C++ wrapper) |
+| `tools/` | The `mapsql` shell, the `mapsqld` server, the amalgamation, release and docs scripts |
+| `bindings/` | Python, JavaScript, Go and Rust |
+| `tests/` | Unit tests, SQL and golden spec files, the SQLite differential test, crash tests, fuzzers, the benchmark |
+| `examples/` | One program in all six languages, and five example apps |
+| `docs/` | The documentation site's sources (MkDocs Material) |
 | `documentation/` | The project book (LaTeX), continued from v1 |
+
+See [ROADMAP.md](ROADMAP.md) for how it was built, part by part, and [CONTRIBUTING.md](CONTRIBUTING.md)
+for conventions.
 
 ## License
 

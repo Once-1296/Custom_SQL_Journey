@@ -1,31 +1,27 @@
-# Handoff: MapSQL v2, Parts 4 to 10 built and in review; the review, then Part 11
+# Handoff: MapSQL v2.0.0 released (Parts 1 to 11 done)
 
-This guide is for an agent resuming work with no memory of earlier sessions: **Parts 4 (the query
-engine), 5 (scripting), 6 (C API, wire protocol, server), 7 (language bindings), 8 (indexes), 9
-(transactions) and 10 (access control) are built and wait for the user's review**, the security
-list (section 11) is fixed, and the review comes next, then Part 11. Read it in full before touching code: it
-covers who you work with and how, what exists, how it fits together, how to build and test it,
-the design so far, and what comes next (section 10).
+This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL v2.0.0 is
+released**: all eleven parts of the roadmap are built, every decision was reviewed and accepted
+(2026-12-26), and the release is tagged `v2.0.0` with its downloads and the documentation site.
+Read this file in full before touching code: who you work with and how, what exists, how it fits
+together, how to build and test it, and what could come next (section 10).
 
-Written 2026-12-24 and updated through 2026-12-26: after Part 7 (branch `v2/part_7`), the
-security fixes on that branch, Part 8 (`v2/part_8`) and Part 9 (`v2/part_9`). On 2026-12-26 the
-user said: finish Part 9 and push it for CI; once CI passes, start Part 10 and push it for CI; if
-that passes, stop.
+Written 2026-12-24 and updated through 2026-12-26 (Part 11 and the release, section 7.10).
 
 ---
 
 ## 0. First steps
 
-1. `git switch v2/part_9` (or the latest `v2/part_*`) and read this whole file. Pushing
-   `v2/part_7`, `v2/part_8`, `v2/part_9` and `v2/part_10` was approved on 2026-12-26 (section 1).
+1. `git switch v2/part_11` (the release's branch; `releases/v_2_0_0` and the tag `v2.0.0` point
+   at the release commit) and read this whole file.
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
    (about 925 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
-   `tools/verify.sh` before every commit (about ten minutes).
-3. Part 10 is on `v2/part_10` (from `v2/part_9`), section 7.9. The user asked to stop once its CI
-   passes: ask for the review stop (section 9) before Part 11.
-4. The bindings' own transaction helpers are still to do (section 7.8): the C API needs a way to
-   ask whether a transaction is open, over the wire protocol too.
+   `tools/verify.sh` before every commit (about fifteen minutes).
+3. The site: `pip install mkdocs-material mike`, then `tools/docs/build_site.sh` (build) or
+   `tools/docs/build_site.sh deploy 2.0` (publish to `gh-pages` beside v1's site). The release
+   downloads: `tools/release/make_bundle.sh` from a release build.
+4. There is no next part. Ask the user before starting anything (section 10 lists candidates).
 
 ## 1. The project and the people
 
@@ -123,14 +119,14 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 1. Foundations and parser | `v2/part_1` | Done |
 | 2. Storage v2 | `v2/part_2` | Done |
 | 3. Layout maps and catalog | `v2/part_3` | Done; CI green on all five platforms |
-| 4. Query engine | `v2/part_4` (from `v2/part_3`) | **Built, in review**; done-when met; CI green on all five platforms |
-| 5. Scripting runtime | `v2/part_5` (from `v2/part_4`) | **Built, in review**; done-when met; CI green on all five platforms |
-| 6. C API, wire protocol, server | `v2/part_6` (from `v2/part_5`) | **Built, in review**; done-when met; CI green on all five platforms |
-| 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Built, in review**; done-when met on Linux and macOS (Windows builds C, C++ and Python only). Plus six local security commits (section 11) |
-| 8. Indexes | `v2/part_8` (from `v2/part_7`) | **Built, in review**; done-when met (section 7.7) |
-| 9. Transactions | `v2/part_9` (from `v2/part_8`) | **Built, in review**; done-when met (section 7.8) |
-| 10. Access control | `v2/part_10` (from `v2/part_9`) | **Built, in review**; done-when met (section 7.9) |
-| 11 | | See `ROADMAP.md` and section 10 |
+| 4. Query engine | `v2/part_4` (from `v2/part_3`) | **Done** (reviewed 2026-12-26) |
+| 5. Scripting runtime | `v2/part_5` (from `v2/part_4`) | **Done** (reviewed 2026-12-26) |
+| 6. C API, wire protocol, server | `v2/part_6` (from `v2/part_5`) | **Done** (reviewed 2026-12-26) |
+| 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Done** (reviewed 2026-12-26); Windows builds C, C++ and Python only |
+| 8. Indexes | `v2/part_8` (from `v2/part_7`) | **Done** (reviewed 2026-12-26) |
+| 9. Transactions | `v2/part_9` (from `v2/part_8`) | **Done** (reviewed 2026-12-26) |
+| 10. Access control | `v2/part_10` (from `v2/part_9`) | **Done**; done-when met (section 7.9) |
+| 11. Hardening and v2.0 | `v2/part_11` (from `v2/part_10`) | **Done, released as v2.0.0** (section 7.10) |
 
 **About 910 tests** pass on `v2/part_8` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC
 and Clang) and Release. The six security commits on `v2/part_7` (`fcd5df8a`..`a4732843`) are
@@ -678,6 +674,30 @@ privileges"), with its decisions pending review at the end.
 - **Not yet**: `SHOW GRANTS`; role admin options; `SECURITY DEFINER` routines; ownership
   changes (`ALTER … OWNER TO`); column grants on views.
 
+### 7.10 Part 11 (hardening and v2.0), done
+
+The commits on `v2/part_11`: every decision accepted; the transaction helpers; the statement
+fuzzer; the master benchmark and its performance fixes; the store-sharing fixes; fdatasync; the
+example apps; the docs site; the release.
+
+- **Transaction helpers**: `mapsql_in_transaction` (the server ends every reply after login with
+  a status byte, `docs/internals/protocol.md`); Python's PEP 249 transactions (autocommit off,
+  implicit `BEGIN`, `with` commits); Go's `BeginTx`; Rust's `Connection::transaction`; C++'s
+  `Transaction` and `Database::Transaction`; JavaScript's `db.transaction(fn)`.
+- **Performance** (found by `tests/bench/bench.cpp` with callgrind; `perf` needs root here):
+  `ColumnPage::ReadColumn`/`ReadValue` read without decoding whole pages; `ParseCache` (64 parse
+  trees per connection); `IsLive` skips the delete bitmap; the arena doesn't zero blocks; B+tree
+  reads search pages in place and leaf inserts and erases change pages in place
+  (`BTree::FindInLeaf`); `fdatasync` on Linux.
+- **Fixed**: `PageStore::OpenPath`'s registry key (relative paths) and a close/open race.
+- **Campaigns and results**: `docs/results/` (benchmarks, apps, testing). The campaign runner
+  used was a throwaway script; the commands are on the testing page.
+- **Example apps**: `examples/apps/` (five, `run_all.sh` rewrites their `RESULTS.md`).
+- **Site**: `mkdocs.yml`, `docs/` (guides, a page per language embedding the tested shop programs
+  with snippets, results, decisions, release notes); `tools/docs/build_site.sh`.
+- **Release**: `tools/release/make_bundle.sh` makes the Linux bundle, the amalgamation zip and the
+  examples zip; the GitHub release `v2.0.0` carries them.
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row (and don't use indexes for the
@@ -712,62 +732,30 @@ privileges"), with its decisions pending review at the end.
 
 ## 9. Reviews for the user
 
-**The review stop for Parts 4 to 10 comes now**: the user asked on 2026-12-26 to stop once Part
-10's CI passes. Then ask the user to review, in this order:
+The user reviewed and accepted every decision of Parts 4 to 10 on 2026-12-26; they now sit in
+each reference chapter's "Decisions" tables. Part 11 added a few more, without a separate review,
+listed under "Made while adding the transaction helpers (Part 11)" in `docs/reference/bindings.md`
+and in `docs/decisions.md`: point the user at those first. The tests written in Part 11 for them
+to read: the transaction tests in each binding (`bindings/python/tests/`, `bindings/go/`,
+`bindings/rust/mapsql/tests/api.rs`, `bindings/node/test/`, `tests/capi/capi_test.c`'s
+`TestTransactions`), `DatabaseFileTest.OpeningAFileTwiceInAProcessGivesTwoConnectionsToIt`, and
+the CRC-32C test's check of the table version.
 
-1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
-   `functions.md` (Parts 4 and 5; `statements.md` also has Part 8's and the superuser flag's),
-   `c-api.md` and `server.md` (Parts 6, 7 and the security fixes), `bindings.md` (Part 7),
-   `layouts.md` (Part 8), Part 9's (`statements.md`, `storage.md`) and Part 10's
-   (`statements.md`).
-2. The security list in section 11: what was done, and what is still open.
-3. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
-   statements do; Part 5 added `scripting`, `routines`, `script_errors`, Part 6 `users`, Part 8
-   `indexes`), the differential test's list of known SQLite differences (its header), Part 6's
-   `tests/capi/capi_test.c`, `tests/unit/net/protocol_test.cpp` and
-   `tests/unit/server/server_test.cpp` (rewritten for the encrypted protocol and the limits),
-   the crypto tests (`x25519_test`, `chacha20_poly1305_test`, `noise_test`,
-   `secure_channel_test`), the superuser matrix in `tests/unit/engine/session_test.cpp`, Part 7's
-   binding tests (`tests/unit/cpp/wrapper_test.cpp`, `bindings/python/tests/`,
-   `bindings/node/test/`, `bindings/go/mapsql_test.go`, `bindings/rust/mapsql/tests/api.rs`) with
-   the example suite (`examples/README.md`, `examples/expected.txt`), Part 8's
-   `tests/unit/index/` (B+tree and hash model tests, keys, index equivalence), and Part 9's
-   `tests/sql/transactions.test`, `tests/unit/storage/pager_test.cpp` and
-   `tests/unit/engine/crash_recovery_test.cpp`, and Part 10's `tests/sql/privileges.test` and
-   `tests/unit/engine/privilege_matrix_test.cpp`.
+## 10. What could come next
 
-Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
-they want changed with its tests), then go on with Part 10.
+Nothing is planned after 2.0. Candidates, for the user to choose from:
 
-## 10. Parts 5–11: notes for later
-
-The ROADMAP has the goals and "done when" criteria; these notes add what this codebase means for
-each part. Part 9 is next, so its notes are the longest.
-
-- **Part 5, scripting runtime.** Done (section 7.4). The original plan, kept for reference: statements run through
-  `Session::Execute`, so blocks (IF/WHILE/FOR/TRY) can be a small interpreter in `engine/` that
-  walks the parsed statements and calls it. Variables (`LET`/`SET`) need a bound expression kind
-  (or a `BoundConstant` substituted at bind time for simple cases) and a scope stack that
-  `ExpressionScope::BindColumn` consults after columns; the query binder's `QueryScope` is where
-  to chain it. IF/WHILE/FOR/BREAK/CONTINUE/
-  RETURN/RAISE/TRY run statements through the Session; `FOR x IN (query)` binds `x` as a row
-  whose fields are `x.column`. Functions and procedures: store their SQL text in the catalog (a
-  system table), bind on call, guard recursion depth; a user function call is a `BoundFunction`-
-  like node whose kernel runs the body per row. TRY/CATCH needs error codes and messages visible
-  to SQL (functions to inspect the error, as `statements.md` promises). Tests: script golden
-  files with their error cases.
-- **Part 6, C API, wire protocol and server.** Done (section 7.5). Left for later: a cursor
-  instead of whole results (`mapsql_step` and the Results message would both batch), IPv6
-  listening, TLS, and connecting the shell to a server (`mapsql mapsql://...`).
-- **Part 7, bindings.** Done (section 7.6). Left for later: the Windows builds of the
-  JavaScript, Go and Rust bindings, packages, and an async JavaScript API once statements can run
-  concurrently.
-- **Part 8, indexes.** Done (section 7.7); its follow-ups are in section 6.
-- **Part 9, ACID transactions.** Done (section 7.8); its follow-ups are in section 6.
-- **Part 10, access control.** Done (section 7.9).
-- **Part 11, hardening and v2.0.** Long fuzzing (add a fuzzer that runs statements, not just the
-  parser) and differential campaigns, benchmarks across layouts, the docs site (MkDocs Material
-  with `mike`, keeping v1's site), and packages.
+- **Single-row speed**, SQLite's lead in the benchmarks (`docs/results/benchmarks.md`): a
+  prepared plan cache (statements are parsed once now, but bound and planned on every run), a
+  faster path for one-row plans, a bulk-load path that builds pages directly.
+- **Packages**: PyPI wheels, npm, crates.io, a Go module tag, Homebrew; the release only has a
+  Linux x86-64 bundle and the amalgamation.
+- **Windows** builds of the JavaScript, Go and Rust bindings.
+- From Part 6: cursors instead of whole results, IPv6, TLS, `mapsql mapsql://...` in the shell.
+- From the security list (section 11): statement timeouts, a rate limit on handshakes, keyed
+  hashing for hash indexes.
+- The book: the user writes `documentation/` (never edit it; `documentation/README.md` is the
+  one note Claude added, on request).
 
 ---
 
@@ -809,14 +797,13 @@ Still open, to keep in mind:
 - Hash indexes hash with FNV-1a from a per-index random seed: fine against accidents, but not a
   keyed PRF like SipHash, so someone who could learn the seed (it's in the file) could make keys
   collide and slow that index down.
-- None of the security commits or Part 8 have run in CI: the Windows build of the non-blocking
-  sockets (`ioctlsocket`, `WSAEWOULDBLOCK`) and of `OthersCanReachFile` is untested.
+- All of these have run in CI since Part 9, on Windows too.
 
 ## 12. Memory and the tracker page
 
 A private tracker page made for the user, "MapSQL Security Fixes"
-(https://claude.ai/artifact/3mBeRr4QKCkDDSxizSvvJR), shows the security list and the plan to the
-next push. Its rows live in the page's store: `data/tracker/issues` (one per security issue: n,
+(https://claude.ai/artifact/3mBeRr4QKCkDDSxizSvvJR), shows the security list and the plan through
+the 2.0.0 release. Its rows live in the page's store: `data/tracker/issues` (one per security issue: n,
 issue, severity, status, fix, commits) and `data/tracker/plan` (step, status, detail). Update the
 plan's rows with the ArtifactData tool as parts land (read a row first to get its version).
 
