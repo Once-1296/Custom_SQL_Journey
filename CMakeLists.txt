@@ -16,7 +16,7 @@ option(MAPSQL_BUILD_CLI "Build the mapsql command-line shell and the mapsqld ser
 option(MAPSQL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(MAPSQL_BUILD_FUZZERS "Build the libFuzzer targets (Clang only)" OFF)
 set(MAPSQL_SANITIZERS "" CACHE STRING "Sanitizers to build with, e.g. \"address;undefined\"")
-set(MAPSQL_VERSION_SUFFIX "dev" CACHE STRING "Pre-release suffix of the version; empty for releases")
+set(MAPSQL_VERSION_SUFFIX "" CACHE STRING "Pre-release suffix of the version; empty for releases")
 
 set(MAPSQL_VERSION_STRING "${PROJECT_VERSION}")
 if(MAPSQL_VERSION_SUFFIX)

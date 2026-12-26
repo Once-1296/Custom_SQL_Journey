@@ -91,7 +91,7 @@ extern "C"
 #define MAPSQL_TYPE_TIME 12
 #define MAPSQL_TYPE_TIMESTAMP 13
 
-    /* "2.0.0-dev" */
+    /* The version, "2.0.0" (with "-SUFFIX" for pre-releases: "2.1.0-dev") */
     MAPSQL_API const char *mapsql_version(void);
     /* The name of a result code: "DataError", "Row", "Done". */
     MAPSQL_API const char *mapsql_errstr(int code);

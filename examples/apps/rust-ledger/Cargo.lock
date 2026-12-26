@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "mapsql"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
  "mapsql-sys",
 ]
@@ -18,4 +18,4 @@ dependencies = [
 
 [[package]]
 name = "mapsql-sys"
-version = "2.0.0-dev"
+version = "2.0.0"
