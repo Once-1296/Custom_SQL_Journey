@@ -1,0 +1,6 @@
+__pycache__/
+*_data/
+*.db
+*.db-wal
+target/
+cpp-bulk-loader/loader

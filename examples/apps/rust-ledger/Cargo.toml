@@ -1,0 +1,11 @@
+[package]
+name = "mapsql-ledger"
+version = "2.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The binding from the release bundle (or a checkout); set MAPSQL_LIB_DIR to its lib folder.
+mapsql = { path = "../../../bindings/rust/mapsql" }
+
+[workspace]
