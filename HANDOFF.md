@@ -21,7 +21,10 @@ Written 2026-12-24 and updated through 2026-12-26 (Part 11 and the release, sect
 3. The site: `pip install mkdocs-material mike`, then `tools/docs/build_site.sh` (build) or
    `tools/docs/build_site.sh deploy 2.0` (publish to `gh-pages` beside v1's site). The release
    downloads: `tools/release/make_bundle.sh` from a release build.
-4. There is no next part. Ask the user before starting anything (section 10 lists candidates).
+4. Part 12 is in progress on the local branch `v2/part_12` (from `v2/part_11`): closing the gap
+   with SQLite and finding where MapSQL wins by a wide margin. Its plan, status and decisions are
+   in `ROADMAP.md` (Part 12); its measurements so far in `tests/bench/results-part12.md`. Part 13
+   (packages and platforms) comes after. Ask before pushing `v2/part_12`.
 
 ## 1. The project and the people
 
@@ -743,7 +746,8 @@ the CRC-32C test's check of the table version.
 
 ## 10. What could come next
 
-Nothing is planned after 2.0. Candidates, for the user to choose from:
+Part 12 (ROADMAP.md) took on the first group below; what's left of it is listed there. The
+candidates as they stood after 2.0:
 
 - **Single-row speed**, SQLite's lead in the benchmarks (`docs/results/benchmarks.md`): a
   prepared plan cache (statements are parsed once now, but bound and planned on every run), a
