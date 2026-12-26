@@ -5,7 +5,12 @@
 // benchmark doubles as one more comparison test.
 //
 //     mapsql_bench [--scales 10000,100000,1000000] [--dir DIR] [--json FILE] [--seconds S]
-//                  [--engines row,column,pax,sqlite]
+//                  [--engines row,column,pax,sqlite] [--suite main|wide]
+//
+// The main suite is a narrow sales table under every kind of workload. The wide suite is what a
+// layout map is for: a 48-column orders table whose 8 hot columns are read and changed by key
+// while analytics scan two of them, beside 40 wide columns that are seldom read; its engines are
+// row, column, hybrid (the hot columns in one row-format group, the rest in another) and SQLite.
 //
 // DIR (./mapsql_bench_data by default) must be on a real disk, not tmpfs.
 //
@@ -63,6 +68,8 @@ class Engine
 public:
     virtual ~Engine() = default;
     virtual std::string Name() const = 0;
+    // row, column, pax or hybrid for MapSQL; sqlite.
+    virtual std::string Layout() const = 0;
     // The words a CREATE TABLE ends with to pick this engine's storage.
     virtual std::string TableSuffix() const = 0;
     virtual void Exec(const std::string &sql) = 0;
@@ -118,6 +125,7 @@ public:
     ~Mapsql() override { mapsql_close(db_); }
 
     std::string Name() const override { return "MapSQL " + layout_; }
+    std::string Layout() const override { return layout_; }
     std::string TableSuffix() const override
     {
         return layout_ == "row" ? ""
@@ -197,6 +205,7 @@ public:
     ~Sqlite() override { sqlite3_close(db_); }
 
     std::string Name() const override { return std::string("SQLite ") + sqlite3_libversion(); }
+    std::string Layout() const override { return "sqlite"; }
     std::string TableSuffix() const override { return ""; }
     void Exec(const std::string &sql) override
     {
@@ -451,6 +460,159 @@ Results RunWorkloads(Engine &engine, std::int64_t rows, double budget, std::uint
     return results;
 }
 
+// ----- The wide suite -------------------------------------------------------------------------
+
+constexpr int kDetailColumns = 40;
+const std::vector<std::string> kStatuses = {"new", "paid", "shipped", "returned"};
+const std::vector<std::string> kHotColumns = {"id",       "customer", "status", "items",
+                                              "priority", "region",   "total",  "placed"};
+
+std::string DetailName(int i)
+{
+    return "d" + std::to_string(i + 1);
+}
+
+// What the CREATE TABLE ends with for this engine: the hybrid layout keeps the hot columns in
+// one row-format group and the details in another.
+std::string WideSuffix(const Engine &engine)
+{
+    if (engine.Layout() == "column")
+    {
+        return " USING COLUMN";
+    }
+    if (engine.Layout() != "hybrid")
+    {
+        return "";
+    }
+    std::string hot;
+    for (const std::string &column : kHotColumns)
+    {
+        hot += (hot.empty() ? "\"" : ", \"") + column + "\"";
+    }
+    std::string details;
+    for (int i = 0; i < kDetailColumns; ++i)
+    {
+        details += (i == 0 ? "\"" : ", \"") + DetailName(i) + "\"";
+    }
+    return " WITH LAYOUT '{\"layout\": \"hybrid\", \"groups\": [{\"columns\": [" + hot +
+           "]}, {\"columns\": [" + details + "]}]}'";
+}
+
+Results RunWideWorkloads(Engine &engine, std::int64_t rows, double budget, std::uint64_t seed)
+{
+    Results results;
+    std::mt19937_64 rng(seed);
+    const auto pick = [&](std::int64_t n)
+    {
+        return static_cast<std::int64_t>(
+            std::uniform_int_distribution<std::int64_t>(0, n - 1)(rng));
+    };
+    std::string columns = "id BIGINT PRIMARY KEY, customer BIGINT, status TEXT, items BIGINT,"
+                          " priority BIGINT, region TEXT, total DOUBLE, placed BIGINT";
+    std::string marks = "?, ?, ?, ?, ?, ?, ?, ?";
+    for (int i = 0; i < kDetailColumns; ++i)
+    {
+        columns += ", " + DetailName(i) + " TEXT";
+        marks += ", ?";
+    }
+    engine.Exec("CREATE TABLE orders (" + columns + ")" + WideSuffix(engine));
+
+    // 1. Load the orders in one transaction: about a kilobyte each.
+    {
+        std::unique_ptr<Statement> insert =
+            engine.Prepare("INSERT INTO orders VALUES (" + marks + ")");
+        engine.Exec("BEGIN");
+        results.measurements.push_back(
+            Time("bulk load (one transaction)", "rows/s", rows, 1e9,
+                 [&](std::int64_t i)
+                 {
+                     insert->Int(1, i);
+                     insert->Int(2, pick(rows / 10 + 1));
+                     insert->Text(3, kStatuses[static_cast<std::size_t>(pick(4))]);
+                     insert->Int(4, 1 + pick(9));
+                     insert->Int(5, pick(3));
+                     insert->Text(6, kRegions[static_cast<std::size_t>(pick(4))]);
+                     insert->Double(7, 1.0 + static_cast<double>(pick(100000)) / 100.0);
+                     insert->Int(8, i / 100);
+                     for (int d = 0; d < kDetailColumns; ++d)
+                     {
+                         insert->Text(9 + d, "detail " + std::to_string(d) + " of order " +
+                                                 std::to_string(i));
+                     }
+                     insert->Run();
+                 }));
+        const Clock::time_point start = Clock::now();
+        engine.Exec("COMMIT");
+        results.measurements.back().seconds +=
+            std::chrono::duration<double>(Clock::now() - start).count();
+    }
+
+    // 2. What an order page shows: the hot columns of one order, by key.
+    {
+        std::unique_ptr<Statement> fetch =
+            engine.Prepare("SELECT total, customer, status, items, priority, region, placed"
+                           " FROM orders WHERE id = ?");
+        double sum = 0;
+        results.measurements.push_back(Time("fetch an order's hot columns", "queries/s", rows,
+                                            budget,
+                                            [&](std::int64_t)
+                                            {
+                                                fetch->Int(1, pick(rows));
+                                                sum += fetch->Run().value_or(0);
+                                            }));
+    }
+
+    // 3. Changing an order's status, by key.
+    {
+        std::unique_ptr<Statement> update =
+            engine.Prepare("UPDATE orders SET status = ?, items = items + 1 WHERE id = ?");
+        engine.Exec("BEGIN");
+        // A fixed number, so every engine ends with the same orders.
+        Measurement changed =
+            Time("update an order's status", "rows/s", 5000, 1e9,
+                 [&](std::int64_t)
+                 {
+                     update->Text(1, kStatuses[static_cast<std::size_t>(pick(4))]);
+                     update->Int(2, pick(rows));
+                     update->Run();
+                 });
+        const Clock::time_point start = Clock::now();
+        engine.Exec("COMMIT");
+        changed.seconds += std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back(changed);
+    }
+
+    // 4. A whole order, every column, by key.
+    {
+        std::unique_ptr<Statement> fetch = engine.Prepare("SELECT * FROM orders WHERE id = ?");
+        results.measurements.push_back(Time("fetch a whole order", "queries/s", rows, budget,
+                                            [&](std::int64_t)
+                                            {
+                                                fetch->Int(1, pick(rows));
+                                                fetch->Run();
+                                            }));
+    }
+
+    // 5. The analytics: two hot columns of every order.
+    {
+        std::unique_ptr<Statement> by_region =
+            engine.Prepare("SELECT sum(total), region FROM orders GROUP BY region ORDER BY region");
+        Measurement scan = Time("revenue by region", "rows scanned/s", 20, budget,
+                                [&](std::int64_t) { by_region->Run(); });
+        scan.operations *= static_cast<double>(rows);
+        results.measurements.push_back(scan);
+        results.answers["revenue of the first region"] = by_region->Run().value_or(-1);
+        std::unique_ptr<Statement> shipped =
+            engine.Prepare("SELECT sum(total) FROM orders WHERE status = 'shipped'");
+        Measurement filtered = Time("revenue of shipped orders", "rows scanned/s", 20, budget,
+                                    [&](std::int64_t) { shipped->Run(); });
+        filtered.operations *= static_cast<double>(rows);
+        results.measurements.push_back(filtered);
+        results.answers["shipped revenue"] = std::round(shipped->Run().value_or(-1));
+    }
+    return results;
+}
+
 std::string Format(double rate)
 {
     char text[32];
@@ -489,7 +651,8 @@ int main(int argc, char **argv)
     std::filesystem::path dir = std::filesystem::current_path() / "mapsql_bench_data";
     std::string json_path;
     double budget = 3.0;
-    std::vector<std::string> engines = {"row", "column", "pax", "sqlite"};
+    std::vector<std::string> engines;
+    std::string suite = "main";
     for (int i = 1; i + 1 < argc; i += 2)
     {
         const std::string option = argv[i];
@@ -515,6 +678,14 @@ int main(int argc, char **argv)
         {
             budget = std::stod(value);
         }
+        else if (option == "--suite")
+        {
+            suite = value;
+            if (suite != "main" && suite != "wide")
+            {
+                Fail("the suites are main and wide, not " + suite);
+            }
+        }
         else if (option == "--engines")
         {
             engines.clear();
@@ -528,6 +699,11 @@ int main(int argc, char **argv)
         {
             Fail("unknown option " + option);
         }
+    }
+    if (engines.empty())
+    {
+        engines = suite == "wide" ? std::vector<std::string>{"row", "column", "hybrid", "sqlite"}
+                                  : std::vector<std::string>{"row", "column", "pax", "sqlite"};
     }
     std::filesystem::create_directories(dir);
     std::ofstream json;
@@ -560,7 +736,8 @@ int main(int argc, char **argv)
             }
             std::fprintf(stderr, "%s, %lld rows...\n", engine->Name().c_str(),
                          static_cast<long long>(rows));
-            Results results = RunWorkloads(*engine, rows, budget, 20261226);
+            Results results = suite == "wide" ? RunWideWorkloads(*engine, rows, budget, 20261226)
+                                              : RunWorkloads(*engine, rows, budget, 20261226);
             runs.emplace_back(engine->Name(), std::move(results));
             engine.reset();
             for (const char *suffix : {"", "-wal", "-shm", "-journal"})
