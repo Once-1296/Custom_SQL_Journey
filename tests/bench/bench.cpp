@@ -64,6 +64,10 @@ public:
     virtual void Text(int index, const std::string &value) = 0;
     // Runs it to the end; the first column of the first row, if there was one.
     virtual std::optional<double> Run() = 0;
+    // Each engine's fastest way to run it for many rows: MapSQL adds the row to a batch
+    // (mapsql_add_batch) and Flush runs it; SQLite, which has no batches, runs it now.
+    virtual void Add() = 0;
+    virtual void Flush() = 0;
 };
 
 class Engine
@@ -108,6 +112,15 @@ public:
         }
         mapsql_reset(stmt_);
         return first;
+    }
+    void Add() override { mapsql_add_batch(stmt_); }
+    void Flush() override
+    {
+        if (mapsql_run_batch(stmt_) != MAPSQL_DONE)
+        {
+            Fail(std::string("MapSQL: ") + mapsql_errmsg(db_));
+        }
+        mapsql_reset(stmt_);
     }
 
 private:
@@ -188,6 +201,9 @@ public:
         sqlite3_reset(stmt_);
         return first;
     }
+
+    void Add() override { Run(); }
+    void Flush() override {}
 
 private:
     sqlite3 *db_;
@@ -316,6 +332,52 @@ Results RunWorkloads(Engine &engine, std::int64_t rows, double budget, std::uint
         engine.Exec("COMMIT");
         Measurement &load = results.measurements.back();
         load.seconds += std::chrono::duration<double>(Clock::now() - start).count();
+    }
+
+    // 1b. The same rows again, into a copy of the table, each engine its fastest way: MapSQL in
+    // batches of 1,000 (mapsql_run_batch), SQLite (which has no batches) a statement per row.
+    {
+        engine.Exec("CREATE TABLE sales_copy (id BIGINT PRIMARY KEY, customer BIGINT, product"
+                    " BIGINT, category TEXT, region TEXT, quantity BIGINT, price DOUBLE, amount"
+                    " DOUBLE, day BIGINT, note TEXT)" +
+                    suffix);
+        std::unique_ptr<Statement> insert =
+            engine.Prepare("INSERT INTO sales_copy VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        std::mt19937_64 same(seed);
+        const auto pick_same = [&](std::int64_t n)
+        {
+            return static_cast<std::int64_t>(
+                std::uniform_int_distribution<std::int64_t>(0, n - 1)(same));
+        };
+        const Clock::time_point start = Clock::now();
+        engine.Exec("BEGIN");
+        for (std::int64_t i = 0; i < rows; ++i)
+        {
+            const std::int64_t quantity = 1 + pick_same(10);
+            const double price = 1.0 + static_cast<double>(pick_same(10000)) / 100.0;
+            insert->Int(1, i);
+            insert->Int(2, pick_same(rows / 10 + 1));
+            insert->Int(3, pick_same(1000));
+            insert->Text(4, kCategories[static_cast<std::size_t>(pick_same(10))]);
+            insert->Text(5, kRegions[static_cast<std::size_t>(pick_same(4))]);
+            insert->Int(6, quantity);
+            insert->Double(7, price);
+            insert->Double(8, price * static_cast<double>(quantity));
+            insert->Int(9, i / 100);
+            insert->Text(10, "order note " + std::to_string(i) + " with some words in it");
+            insert->Add();
+            if ((i + 1) % 1000 == 0)
+            {
+                insert->Flush();
+            }
+        }
+        insert->Flush();
+        engine.Exec("COMMIT");
+        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back({"bulk load, batches of 1,000 (MapSQL's batch call)",
+                                        "rows/s", seconds, static_cast<double>(rows)});
+        insert.reset();
+        engine.Exec("DROP TABLE sales_copy");
     }
 
     // 2. Writes that commit one by one, then the same number in one transaction.
@@ -663,6 +725,41 @@ Results RunTimeseriesWorkloads(Engine &engine, std::int64_t rows, double budget,
         const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
         results.measurements.push_back(
             {"ingest, 1,000 events a commit", "rows/s", seconds, static_cast<double>(rows)});
+    }
+
+    // 1b. The same ingest into a copy, each engine its fastest way: MapSQL a batch per commit,
+    // SQLite (which has no batches) a statement per row.
+    {
+        engine.Exec("CREATE TABLE events_copy (ts BIGINT NOT NULL, sensor BIGINT NOT NULL, value"
+                    " DOUBLE, kwh DECIMAL(12, 3), status TEXT)" +
+                    std::string(engine.Layout() == "column" ? " USING COLUMN" : ""));
+        std::unique_ptr<Statement> insert =
+            engine.Prepare("INSERT INTO events_copy VALUES (?, ?, ?, ?, ?)");
+        const Clock::time_point start = Clock::now();
+        for (std::int64_t i = 0; i < rows; ++i)
+        {
+            if (i % 1000 == 0)
+            {
+                if (i > 0)
+                {
+                    insert->Flush();
+                }
+                engine.Exec(i == 0 ? "BEGIN" : "COMMIT; BEGIN");
+            }
+            insert->Int(1, i);
+            insert->Int(2, i % 100);
+            insert->Double(3, static_cast<double>(i % 100000) / 100.0);
+            insert->Double(4, static_cast<double>(i % 5000) / 1000.0);
+            insert->Text(5, i % 50 == 0 ? "alarm" : "ok");
+            insert->Add();
+        }
+        insert->Flush();
+        engine.Exec("COMMIT");
+        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back({"ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+                                        "rows/s", seconds, static_cast<double>(rows)});
+        insert.reset();
+        engine.Exec("DROP TABLE events_copy");
     }
 
     // 2. Windows of time: the last 1%, and a quarter of everything.
