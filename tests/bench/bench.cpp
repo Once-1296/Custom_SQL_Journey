@@ -5,12 +5,15 @@
 // benchmark doubles as one more comparison test.
 //
 //     mapsql_bench [--scales 10000,100000,1000000] [--dir DIR] [--json FILE] [--seconds S]
-//                  [--engines row,column,pax,sqlite] [--suite main|wide]
+//                  [--engines row,column,pax,sqlite] [--suite main|wide|timeseries]
 //
 // The main suite is a narrow sales table under every kind of workload. The wide suite is what a
 // layout map is for: a 48-column orders table whose 8 hot columns are read and changed by key
 // while analytics scan two of them, beside 40 wide columns that are seldom read; its engines are
 // row, column, hybrid (the hot columns in one row-format group, the rest in another) and SQLite.
+// The timeseries suite is events arriving in time order (logs, metrics, readings): windows of
+// time, a report per sensor and a retention delete, with a zone map on the time in MapSQL (row
+// and column layouts) and a B-tree index on it in SQLite.
 //
 // DIR (./mapsql_bench_data by default) must be on a real disk, not tmpfs.
 //
@@ -613,6 +616,90 @@ Results RunWideWorkloads(Engine &engine, std::int64_t rows, double budget, std::
     return results;
 }
 
+// ----- The timeseries suite -------------------------------------------------------------------
+
+Results RunTimeseriesWorkloads(Engine &engine, std::int64_t rows, double budget, std::uint64_t seed)
+{
+    Results results;
+    std::mt19937_64 rng(seed);
+    const auto pick = [&](std::int64_t n)
+    {
+        return static_cast<std::int64_t>(
+            std::uniform_int_distribution<std::int64_t>(0, n - 1)(rng));
+    };
+    const bool mapsql = engine.Layout() != "sqlite";
+    engine.Exec("CREATE TABLE events (ts BIGINT NOT NULL, sensor BIGINT NOT NULL, value DOUBLE,"
+                " kwh DECIMAL(12, 3), status TEXT)" +
+                std::string(engine.Layout() == "column" ? " USING COLUMN" : ""));
+    engine.Exec(mapsql ? "CREATE INDEX events_ts ON events USING zonemap (ts)"
+                       : "CREATE INDEX events_ts ON events (ts)");
+
+    // 1. Ingest in time order, a transaction per 1,000 events: one a second for `rows` seconds.
+    {
+        std::unique_ptr<Statement> insert =
+            engine.Prepare("INSERT INTO events VALUES (?, ?, ?, ?, ?)");
+        const Clock::time_point start = Clock::now();
+        for (std::int64_t i = 0; i < rows; ++i)
+        {
+            if (i % 1000 == 0)
+            {
+                engine.Exec(i == 0 ? "BEGIN" : "COMMIT; BEGIN");
+            }
+            insert->Int(1, i);
+            insert->Int(2, pick(100));
+            insert->Double(3, static_cast<double>(pick(100000)) / 100.0);
+            insert->Double(4, static_cast<double>(pick(5000)) / 1000.0);
+            insert->Text(5, pick(50) == 0 ? "alarm" : "ok");
+            insert->Run();
+        }
+        engine.Exec("COMMIT");
+        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back(
+            {"ingest, 1,000 events a commit", "rows/s", seconds, static_cast<double>(rows)});
+    }
+
+    // 2. Windows of time: the last 1%, and a quarter of everything.
+    const auto window =
+        [&](const std::string &name, const std::string &sql, std::int64_t width, std::int64_t count)
+    {
+        std::unique_ptr<Statement> query = engine.Prepare(sql);
+        results.measurements.push_back(Time(name, "queries/s", count, budget,
+                                            [&](std::int64_t)
+                                            {
+                                                const std::int64_t from = pick(rows - width + 1);
+                                                query->Int(1, from);
+                                                query->Int(2, from + width - 1);
+                                                query->Run();
+                                            }));
+        query->Int(1, rows / 2);
+        query->Int(2, rows / 2 + width - 1);
+        results.answers[name] = std::round(query->Run().value_or(-1) * 100);
+    };
+    window("average of the last 1%", "SELECT avg(value) FROM events WHERE ts BETWEEN ? AND ?",
+           rows / 100, 2000);
+    window("average and alarms of a quarter",
+           "SELECT avg(value), count(*) FROM events WHERE ts BETWEEN ? AND ?", rows / 4, 200);
+    window("a quarter's events, peak and energy",
+           "SELECT count(*), max(value), sum(kwh) FROM events WHERE ts BETWEEN ? AND ?", rows / 4,
+           2000);
+    window("a quarter's report by sensor",
+           "SELECT sum(value), sensor FROM events WHERE ts BETWEEN ? AND ? GROUP BY sensor"
+           " ORDER BY sensor",
+           rows / 4, 100);
+
+    // 3. Retention: drop the oldest tenth.
+    {
+        const Clock::time_point start = Clock::now();
+        engine.Exec("DELETE FROM events WHERE ts < " + std::to_string(rows / 10));
+        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        results.measurements.push_back({"retention: delete the oldest tenth", "rows/s", seconds,
+                                        static_cast<double>(rows / 10)});
+        std::unique_ptr<Statement> left = engine.Prepare("SELECT count(*) FROM events");
+        results.answers["events left"] = left->Run().value_or(-1);
+    }
+    return results;
+}
+
 std::string Format(double rate)
 {
     char text[32];
@@ -681,9 +768,9 @@ int main(int argc, char **argv)
         else if (option == "--suite")
         {
             suite = value;
-            if (suite != "main" && suite != "wide")
+            if (suite != "main" && suite != "wide" && suite != "timeseries")
             {
-                Fail("the suites are main and wide, not " + suite);
+                Fail("the suites are main, wide and timeseries, not " + suite);
             }
         }
         else if (option == "--engines")
@@ -703,7 +790,9 @@ int main(int argc, char **argv)
     if (engines.empty())
     {
         engines = suite == "wide" ? std::vector<std::string>{"row", "column", "hybrid", "sqlite"}
-                                  : std::vector<std::string>{"row", "column", "pax", "sqlite"};
+                  : suite == "timeseries"
+                      ? std::vector<std::string>{"row", "column", "sqlite"}
+                      : std::vector<std::string>{"row", "column", "pax", "sqlite"};
     }
     std::filesystem::create_directories(dir);
     std::ofstream json;
@@ -737,7 +826,9 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "%s, %lld rows...\n", engine->Name().c_str(),
                          static_cast<long long>(rows));
             Results results = suite == "wide" ? RunWideWorkloads(*engine, rows, budget, 20261226)
-                                              : RunWorkloads(*engine, rows, budget, 20261226);
+                              : suite == "timeseries"
+                                  ? RunTimeseriesWorkloads(*engine, rows, budget, 20261226)
+                                  : RunWorkloads(*engine, rows, budget, 20261226);
             runs.emplace_back(engine->Name(), std::move(results));
             engine.reset();
             for (const char *suffix : {"", "-wal", "-shm", "-journal"})
