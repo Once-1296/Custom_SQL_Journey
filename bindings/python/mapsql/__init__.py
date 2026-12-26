@@ -164,15 +164,27 @@ def _describe(name, type_code):
 
 # ----- Connections and cursors --------------------------------------------------------------
 
-def connect(uri, password=None):
+def connect(uri, password=None, autocommit=False):
     """Opens a connection. `uri` is file:PATH, PATH, :memory: or mapsql://USER@HOST[:PORT]
-    (then with `password`)."""
-    return Connection(_mapsql.open(uri, password))
+    (then with `password`). See Connection for `autocommit`."""
+    return Connection(_mapsql.open(uri, password), autocommit)
+
+
+# Statements that control transactions themselves: no implicit BEGIN goes before them.
+_TRANSACTION_WORDS = ("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")
+
+
+def _controls_transactions(sql):
+    words = sql.lstrip().split(None, 1)
+    return bool(words) and words[0].rstrip(";").upper() in _TRANSACTION_WORDS
 
 
 class Connection:
-    """A connection. Until transactions arrive (Part 9 of MapSQL's roadmap) every statement
-    commits by itself: commit() does nothing and there is no rollback()."""
+    """A connection. As PEP 249 asks, autocommit is off unless `autocommit=True`: the first
+    statement after connecting, commit() or rollback() starts a transaction, which commit() makes
+    permanent and rollback() undoes; closing without committing rolls back. With autocommit on,
+    each statement commits by itself, unless the program runs BEGIN. `with connect(...) as db:`
+    commits when the block ends normally (rolls back if it raises) and then closes."""
 
     # PEP 249's optional extension: the exceptions, reachable from the connection.
     Warning, Error, InterfaceError, DatabaseError = Warning, Error, InterfaceError, DatabaseError
@@ -180,8 +192,9 @@ class Connection:
     InternalError, ProgrammingError = InternalError, ProgrammingError
     NotSupportedError = NotSupportedError
 
-    def __init__(self, raw):
+    def __init__(self, raw, autocommit=False):
         self._raw = raw
+        self.autocommit = autocommit
 
     def _open(self):
         if self._raw is None:
@@ -191,9 +204,27 @@ class Connection:
     def cursor(self):
         return Cursor(self)
 
+    @property
+    def in_transaction(self):
+        """Whether a transaction is waiting for commit() or rollback()."""
+        return self._open().in_transaction
+
     def commit(self):
-        """Nothing to do: each statement has committed already."""
-        self._open()
+        """Commits the transaction in progress, if there is one."""
+        if self._open().in_transaction:
+            self._raw.execute_script("COMMIT")
+
+    def rollback(self):
+        """Undoes the transaction in progress, if there is one."""
+        if self._open().in_transaction:
+            self._raw.execute_script("ROLLBACK")
+
+    def _begin_for(self, sql):
+        # PEP 249's implicit transactions: BEGIN before a statement that isn't one of the
+        # transaction statements, when autocommit is off and none is in progress.
+        raw = self._open()
+        if not self.autocommit and not raw.in_transaction and not _controls_transactions(sql):
+            raw.execute_script("BEGIN")
 
     def close(self):
         """Closes the connection; its cursors stop working. Closing twice is fine."""
@@ -208,7 +239,10 @@ class Connection:
         return cursor
 
     def executescript(self, sql):
-        """Runs every statement of a script, discarding rows."""
+        """Runs every statement of a script, discarding rows. A transaction in progress is
+        committed first, and the script's statements then commit by themselves (unless the
+        script has its own BEGIN), as sqlite3's executescript does."""
+        self.commit()
         self._open().execute_script(sql)
 
     @property
@@ -219,8 +253,15 @@ class Connection:
     def __enter__(self):
         return self
 
-    def __exit__(self, *exception):
-        self.close()
+    def __exit__(self, kind, value, traceback):
+        if self._raw is not None:
+            try:
+                if kind is None:
+                    self.commit()
+                else:
+                    self.rollback()
+            finally:
+                self.close()
 
 
 class Cursor:
@@ -246,6 +287,7 @@ class Cursor:
         """Runs one statement. `parameters` is a sequence for ? parameters, or a mapping for
         :name ones (keys without the colon)."""
         self._check()
+        self.connection._begin_for(sql)
         if sql != self._sql or self._statement is None:
             self._close_statement()
             self._statement = self.connection._open().prepare(sql)

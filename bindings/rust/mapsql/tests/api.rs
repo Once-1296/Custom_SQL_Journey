@@ -193,5 +193,39 @@ fn a_value_over_2_gib_is_refused() {
         .err()
         .unwrap();
     assert_eq!(error.code_name, "DataError");
-    assert_eq!(error.message, "a value longer than 2147483647 bytes can't be bound");
+    assert_eq!(
+        error.message,
+        "a value longer than 2147483647 bytes can't be bound"
+    );
+}
+
+fn count(db: &Connection) -> i64 {
+    db.prepare("SELECT count(*) FROM items")
+        .unwrap()
+        .query_row(params![])
+        .unwrap()
+        .unwrap()
+        .get::<i64>(0)
+        .unwrap()
+}
+
+#[test]
+fn a_transaction_rolls_back_unless_committed() {
+    let db = shop();
+    {
+        let _tx = db.transaction().unwrap();
+        db.exec("DELETE FROM items").unwrap();
+        assert!(db.in_transaction());
+        assert_eq!(count(&db), 0);
+    } // dropped: rolled back
+    assert!(!db.in_transaction());
+    assert_eq!(count(&db), 2);
+    let tx = db.transaction().unwrap();
+    db.exec("DELETE FROM items WHERE id = 1").unwrap();
+    tx.commit().unwrap();
+    assert_eq!(count(&db), 1);
+    let tx = db.transaction().unwrap();
+    db.exec("DELETE FROM items").unwrap();
+    tx.rollback().unwrap();
+    assert_eq!(count(&db), 1);
 }

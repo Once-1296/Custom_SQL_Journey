@@ -67,6 +67,10 @@ export declare class Database {
   exec(sql: string): this;
   prepare(sql: string, options?: StatementOptions): Statement;
   readonly changes: number;
+  /** Whether a BEGIN waits for its COMMIT or ROLLBACK. */
+  readonly inTransaction: boolean;
+  /** fn wrapped in BEGIN ... COMMIT (a savepoint when nested), rolled back if it throws. */
+  transaction<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R;
   close(): void;
 }
 

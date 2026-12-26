@@ -77,6 +77,9 @@ script declares at the top level (`LET x = 1`) stay visible to later calls on th
 - `mapsql_changes(db)` is the number of rows the last finished `INSERT`, `UPDATE` or `DELETE`
   changed; `mapsql_stmt_changes(stmt)` is the count for one statement, or -1 when it isn't an
   `INSERT`, `UPDATE` or `DELETE` (DB-API's `rowcount` needs the difference).
+- `mapsql_in_transaction(db)` is 1 while a `BEGIN` on the connection waits for its `COMMIT` or
+  `ROLLBACK`, else 0, as of the last statement that finished (over the network, as the server's
+  last reply said). The bindings' transaction helpers are built on it.
 
 The whole result of a statement is computed on the first step and kept, so a statement's rows
 don't change if the table does while you step through them.
@@ -178,7 +181,9 @@ used from different threads, and several may open the same file: each has its ow
 reading a snapshot, and one at a time may write (the others get `MAPSQL_BUSY` and can retry).
 Another process can't open a file this one has open: it gets `MAPSQL_BUSY`.
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 6.
 

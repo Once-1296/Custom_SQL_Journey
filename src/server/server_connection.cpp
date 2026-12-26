@@ -196,7 +196,12 @@ void ServerConnection::Send(MessageType type, const MessageWriter &payload)
 
 void ServerConnection::SendError(const Status &status, bool close)
 {
-    Send(MessageType::kError, ErrorPayload(status));
+    MessageWriter payload = ErrorPayload(status);
+    if (session_ != nullptr)
+    {
+        payload.U8(session_->InTransaction() ? 1 : 0); // after login: the transaction status
+    }
+    Send(MessageType::kError, payload);
     if (close && stage_ != Stage::kClosed)
     {
         stage_ = Stage::kClosing;
@@ -455,6 +460,7 @@ void ServerConnection::HandleStatement(Message message)
         MessageWriter reply;
         reply.U8(*changed ? 1 : 0);
         reply.U64(changed->value_or(0));
+        reply.U8(session_->InTransaction() ? 1 : 0);
         Send(MessageType::kChanged, reply);
         return;
     }
@@ -487,6 +493,7 @@ void ServerConnection::HandleStatement(Message message)
     {
         reply.Write(result);
     }
+    reply.U8(session_->InTransaction() ? 1 : 0);
     Send(MessageType::kResults, reply);
 }
 

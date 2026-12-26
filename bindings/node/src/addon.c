@@ -13,10 +13,10 @@
 #define NAPI_VERSION 8
 #include "mapsql.h"
 
+#include <limits.h>
 #include <math.h>
 #include <node_api.h>
 #include <stdio.h>
-#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -264,6 +264,20 @@ static napi_value Changes(napi_env env, napi_callback_info info)
         return NULL;
     }
     CHECK(napi_create_int64(env, mapsql_changes(db->db), &result));
+    return result;
+}
+
+/* inTransaction(connection) -> boolean */
+static napi_value InTransaction(napi_env env, napi_callback_info info)
+{
+    napi_value args[1], result;
+    CHECK(Arguments(env, info, 1, args) ? napi_ok : napi_generic_failure);
+    Db *db = GetDb(env, args[0]);
+    if (db == NULL)
+    {
+        return NULL;
+    }
+    CHECK(napi_get_boolean(env, mapsql_in_transaction(db->db) != 0, &result));
     return result;
 }
 
@@ -681,6 +695,7 @@ static napi_value Init(napi_env env, napi_value exports)
         {"close", NULL, Close, NULL, NULL, NULL, napi_default, NULL},
         {"exec", NULL, Exec, NULL, NULL, NULL, napi_default, NULL},
         {"changes", NULL, Changes, NULL, NULL, NULL, napi_default, NULL},
+        {"inTransaction", NULL, InTransaction, NULL, NULL, NULL, napi_default, NULL},
         {"prepare", NULL, Prepare, NULL, NULL, NULL, napi_default, NULL},
         {"finalize", NULL, Finalize, NULL, NULL, NULL, napi_default, NULL},
         {"parameterNames", NULL, ParameterNames, NULL, NULL, NULL, napi_default, NULL},

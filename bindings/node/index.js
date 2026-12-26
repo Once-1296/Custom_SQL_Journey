@@ -204,6 +204,38 @@ class Database {
     return native.changes(this._handle);
   }
 
+  /** Whether a BEGIN waits for its COMMIT or ROLLBACK. */
+  get inTransaction() {
+    return native.inTransaction(this._handle);
+  }
+
+  /** Wraps fn in a transaction, as better-sqlite3 does: calling the returned function runs fn
+   * between BEGIN and COMMIT, or rolls back and rethrows if fn throws. Called inside another
+   * transaction, it uses a savepoint instead, so transactions nest. */
+  transaction(fn) {
+    if (typeof fn !== 'function') {
+      throw new TypeError('transaction() needs a function');
+    }
+    const db = this;
+    return function (...args) {
+      const nested = db.inTransaction;
+      const name = `mapsql_js_${db._savepoints = (db._savepoints ?? 0) + 1}`;
+      db.exec(nested ? `SAVEPOINT ${name}` : 'BEGIN');
+      try {
+        const result = fn.apply(this, args);
+        db.exec(nested ? `RELEASE ${name}` : 'COMMIT');
+        return result;
+      } catch (error) {
+        if (db.inTransaction) {
+          db.exec(nested ? `ROLLBACK TO ${name}; RELEASE ${name}` : 'ROLLBACK');
+        }
+        throw error;
+      } finally {
+        db._savepoints -= 1;
+      }
+    };
+  }
+
   /** Closes it (twice is fine); its statements stop working. */
   close() {
     native.close(this._handle);

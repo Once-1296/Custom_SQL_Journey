@@ -94,10 +94,10 @@ decrypt, and the connection ends.
 | 6 | Goodbye | client | nothing |
 | 64 | Challenge | server | bytes salt, u32 iterations, bytes server nonce |
 | 65 | Welcome | server | bytes the SCRAM server signature |
-| 66 | Error | server | u8 code (the C API's), bytes message, u32 offset and u32 length of the place in the statement (offset 0xFFFFFFFF for none) |
+| 66 | Error | server | u8 code (the C API's), bytes message, u32 offset and u32 length of the place in the statement (offset 0xFFFFFFFF for none); after login, then u8 whether a transaction is open |
 | 67 | Parameters | server | u32 count, then each parameter's name (bytes; empty for a positional one) |
-| 68 | Results | server | u32 count, then that many results |
-| 69 | Changed | server | u8 whether the script changed rows, u64 the last count |
+| 68 | Results | server | u32 count, then that many results, then u8 whether a transaction is open |
+| 69 | Changed | server | u8 whether the script changed rows, u64 the last count, u8 whether a transaction is open |
 
 An Error can also come in the clear instead of a HandshakeReply: when the server has too many
 connections, or the client speaks another version.

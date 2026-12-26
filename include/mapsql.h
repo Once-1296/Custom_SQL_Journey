@@ -165,6 +165,10 @@ extern "C"
     /* Rows changed by the last INSERT, UPDATE or DELETE that finished on this connection. */
     MAPSQL_API int64_t mapsql_changes(mapsql_db *db);
 
+    /* 1 while a BEGIN on this connection waits for its COMMIT or ROLLBACK, else 0 (as of the
+       last statement that finished; over the network, as the server's last reply said). */
+    MAPSQL_API int mapsql_in_transaction(mapsql_db *db);
+
     /* The last error on the connection (or on one of its statements). */
     MAPSQL_API int mapsql_errcode(mapsql_db *db);
     MAPSQL_API const char *mapsql_errmsg(mapsql_db *db);

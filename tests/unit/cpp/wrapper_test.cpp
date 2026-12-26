@@ -89,4 +89,31 @@ TEST(CppWrapperTest, HandlesMoveAndCloseOnce)
     EXPECT_FALSE(moved.Step());
 }
 
+TEST(CppWrapperTest, ATransactionCommitsOrRollsBack)
+{
+    Database db = Shop();
+    {
+        mapsql::cpp::Transaction tx(db);
+        db.Exec("INSERT INTO items VALUES (1, 'lamp', 1)");
+        EXPECT_TRUE(db.InTransaction());
+    } // not committed: rolled back
+    EXPECT_FALSE(db.InTransaction());
+    db.Transaction([&] { db.Exec("INSERT INTO items VALUES (2, 'desk', 2)"); });
+    EXPECT_THROW(db.Transaction(
+                     [&]
+                     {
+                         db.Exec("INSERT INTO items VALUES (3, 'chair', 3)");
+                         db.Exec("INSERT INTO items VALUES (2, 'again', 4)"); // a duplicate key
+                     }),
+                 Error);
+    Statement rows = db.Prepare("SELECT id FROM items ORDER BY id");
+    std::vector<std::int64_t> ids;
+    while (rows.Step())
+    {
+        ids.push_back(rows.Int64(0));
+    }
+    EXPECT_EQ(ids, (std::vector<std::int64_t>{2}));
+    EXPECT_EQ(db.Transaction([&] { return 42; }), 42);
+}
+
 } // namespace

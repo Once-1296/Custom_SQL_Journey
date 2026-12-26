@@ -221,6 +221,33 @@ static void TestStatementChanges(mapsql_db *db)
     CHECK(mapsql_stmt_changes(NULL) == -1);
 }
 
+static void TestTransactions(mapsql_db *db)
+{
+    mapsql_stmt *stmt = NULL;
+    Begin("transactions");
+    CHECK(mapsql_in_transaction(db) == 0);
+    CHECK_CODE(mapsql_exec(db, "BEGIN"), MAPSQL_OK);
+    CHECK(mapsql_in_transaction(db) == 1);
+    CHECK_CODE(mapsql_exec(db, "DELETE FROM people"), MAPSQL_OK);
+    /* A failed statement leaves the transaction going. */
+    CHECK_CODE(mapsql_exec(db, "SELECT * FROM nowhere"), MAPSQL_NOT_FOUND);
+    CHECK(mapsql_in_transaction(db) == 1);
+    CHECK_CODE(mapsql_exec(db, "ROLLBACK"), MAPSQL_OK);
+    CHECK(mapsql_in_transaction(db) == 0);
+    /* Nothing was deleted, and a prepared statement's BEGIN counts too. */
+    CHECK_CODE(mapsql_prepare(db, "SELECT count(*) FROM people", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
+    CHECK(mapsql_column_int64(stmt, 0) == 3);
+    mapsql_finalize(stmt);
+    CHECK_CODE(mapsql_prepare(db, "BEGIN", &stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_DONE);
+    mapsql_finalize(stmt);
+    CHECK(mapsql_in_transaction(db) == 1);
+    CHECK_CODE(mapsql_exec(db, "COMMIT"), MAPSQL_OK);
+    CHECK(mapsql_in_transaction(db) == 0);
+    CHECK(mapsql_in_transaction(NULL) == 0);
+}
+
 static void TestTypedBindings(mapsql_db *db)
 {
     mapsql_stmt *stmt = NULL;
@@ -394,6 +421,7 @@ int main(int argc, char **argv)
     TestTypedBindings(db);
     TestPrepareMistakes(db);
     TestStatementChanges(db);
+    TestTransactions(db);
     TestScriptsKeepTheirVariables(db);
     TestOpenMistakes();
     mapsql_close(db);

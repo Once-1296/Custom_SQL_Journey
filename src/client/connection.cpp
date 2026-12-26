@@ -39,6 +39,8 @@ public:
         return RunScriptOn(session_, sql);
     }
 
+    bool InTransaction() const override { return session_.InTransaction(); }
+
 private:
     std::unique_ptr<Database> database_;
     Session session_;

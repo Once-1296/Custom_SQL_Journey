@@ -100,6 +100,11 @@ public:
     Statement Prepare(const std::string &sql);
     // Rows changed by the last INSERT, UPDATE or DELETE.
     std::int64_t Changes() const noexcept { return mapsql_changes(db_); }
+    // Whether a BEGIN waits for its COMMIT or ROLLBACK.
+    bool InTransaction() const noexcept { return mapsql_in_transaction(db_) != 0; }
+    // Runs `work` in a transaction: COMMIT when it returns, ROLLBACK (and rethrow) if it throws.
+    template <typename Work>
+    decltype(auto) Transaction(Work &&work);
     mapsql_db *Handle() const noexcept { return db_; }
 
     // Throws the connection's last error when `code` isn't MAPSQL_OK (or ROW or DONE).
@@ -290,6 +295,58 @@ inline Statement Database::Prepare(const std::string &sql)
     mapsql_stmt *stmt = nullptr;
     Check(mapsql_prepare(db_, sql.c_str(), &stmt));
     return Statement(*this, stmt);
+}
+
+// A transaction that rolls back unless committed: BEGIN when made, ROLLBACK when destroyed
+// still open.
+//
+//     mapsql::cpp::Transaction tx(db);
+//     db.Exec("UPDATE accounts SET balance = balance - 10 WHERE id = 1");
+//     tx.Commit();
+class Transaction
+{
+public:
+    explicit Transaction(Database &db) : db_(&db) { db.Exec("BEGIN"); }
+    Transaction(const Transaction &) = delete;
+    Transaction &operator=(const Transaction &) = delete;
+    ~Transaction()
+    {
+        if (db_ != nullptr && db_->InTransaction())
+        {
+            mapsql_exec(db_->Handle(), "ROLLBACK"); // a destructor can't throw
+        }
+    }
+
+    void Commit()
+    {
+        Database *db = std::exchange(db_, nullptr);
+        db->Exec("COMMIT");
+    }
+    void Rollback()
+    {
+        Database *db = std::exchange(db_, nullptr);
+        db->Exec("ROLLBACK");
+    }
+
+private:
+    Database *db_;
+};
+
+template <typename Work>
+decltype(auto) Database::Transaction(Work &&work)
+{
+    cpp::Transaction transaction(*this);
+    if constexpr (std::is_void_v<decltype(work())>)
+    {
+        work();
+        transaction.Commit();
+    }
+    else
+    {
+        decltype(auto) result = work();
+        transaction.Commit();
+        return result;
+    }
 }
 
 // A server inside this process (docs/reference/server.md), stopped when destroyed.

@@ -43,8 +43,8 @@ public:
     {
         MessageWriter request;
         request.Bytes(sql);
-        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(stream_, MessageType::kPrepare, request,
-                                                         MessageType::kParameters));
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply,
+                                Request(MessageType::kPrepare, request, MessageType::kParameters));
         MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t count, reply.U32());
         std::vector<std::string> names;
         for (std::uint32_t i = 0; i < count; ++i)
@@ -65,8 +65,8 @@ public:
         {
             request.Write(value);
         }
-        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply, Ask(stream_, MessageType::kExecute, request,
-                                                         MessageType::kResults));
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply,
+                                Request(MessageType::kExecute, request, MessageType::kResults));
         MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t count, reply.U32());
         std::vector<StatementResult> results;
         for (std::uint32_t i = 0; i < count; ++i)
@@ -74,6 +74,7 @@ public:
             MAPSQL_ASSIGN_OR_RETURN(StatementResult result, reply.ReadResult());
             results.push_back(std::move(result));
         }
+        MAPSQL_RETURN_IF_ERROR(ReadStatus(reply));
         return results;
     }
 
@@ -82,14 +83,52 @@ public:
         MessageWriter request;
         request.Bytes(sql);
         MAPSQL_ASSIGN_OR_RETURN(MessageReader reply,
-                                Ask(stream_, MessageType::kScript, request, MessageType::kChanged));
+                                Request(MessageType::kScript, request, MessageType::kChanged));
         MAPSQL_ASSIGN_OR_RETURN(const std::uint8_t has, reply.U8());
         MAPSQL_ASSIGN_OR_RETURN(const std::uint64_t count, reply.U64());
+        MAPSQL_RETURN_IF_ERROR(ReadStatus(reply));
         return has != 0 ? std::optional<std::uint64_t>(count) : std::nullopt;
     }
 
+    bool InTransaction() const override { return in_transaction_; }
+
 private:
+    // Ask(), noting the transaction status an error reply ends with.
+    Result<MessageReader> Request(MessageType request, const MessageWriter &payload,
+                                  MessageType expected)
+    {
+        MAPSQL_RETURN_IF_ERROR(stream_.Write(request, payload));
+        MAPSQL_ASSIGN_OR_RETURN(Message reply, stream_.Read());
+        if (reply.type == MessageType::kError)
+        {
+            Status error = ReadError(reply.reader);
+            if (Status status = ReadStatus(reply.reader); !status.IsOk())
+            {
+                return status;
+            }
+            return error;
+        }
+        if (reply.type != expected)
+        {
+            return Unexpected();
+        }
+        return std::move(reply.reader);
+    }
+
+    // The byte that ends a reply after login: whether a transaction is in progress.
+    Status ReadStatus(MessageReader &reply)
+    {
+        if (reply.AtEnd())
+        {
+            return Status::Ok(); // a server from before transaction statuses
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint8_t status, reply.U8());
+        in_transaction_ = status != 0;
+        return Status::Ok();
+    }
+
     SecureStream stream_;
+    bool in_transaction_ = false;
 };
 
 } // namespace

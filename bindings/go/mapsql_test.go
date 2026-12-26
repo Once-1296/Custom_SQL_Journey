@@ -4,6 +4,7 @@ package mapsql_test
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
@@ -176,9 +177,59 @@ func TestErrorsCarryCodeNameAndOffset(t *testing.T) {
 	if _, err := db.Exec("SELECT ?, ?", 1); err == nil {
 		t.Error("too few values should be an error")
 	}
-	if _, err := db.Begin(); err == nil {
-		t.Error("transactions aren't supported yet")
+}
+
+func count(t *testing.T, db interface {
+	QueryRow(string, ...any) *sql.Row
+}) int64 {
+	t.Helper()
+	var n int64
+	if err := db.QueryRow("SELECT count(*) FROM items").Scan(&n); err != nil {
+		t.Fatal(err)
 	}
+	return n
+}
+
+func TestTransactionsCommitOrRollBack(t *testing.T) {
+	db := shop(t)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec("DELETE FROM items"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, tx); n != 0 {
+		t.Errorf("the transaction sees its own delete: got %d", n)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db); n != 2 {
+		t.Errorf("after the rollback: got %d rows", n)
+	}
+	tx, _ = db.Begin()
+	tx.Exec("INSERT INTO items VALUES (3, 'chair', 5)")
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db); n != 3 {
+		t.Errorf("after the commit: got %d rows", n)
+	}
+}
+
+func TestOnlySerializableTransactionsAreOffered(t *testing.T) {
+	db := shop(t)
+	_, err := db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	var mapsqlErr *mapsql.Error
+	if !errors.As(err, &mapsqlErr) || mapsqlErr.CodeName != "NotSupported" {
+		t.Errorf("got %v", err)
+	}
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx.Rollback()
 }
 
 func TestDataSurvivesReopening(t *testing.T) {

@@ -157,12 +157,53 @@ func (c *conn) Close() error {
 	return nil
 }
 
-// Begin: transactions arrive with Part 9 of MapSQL's roadmap; until then each statement commits
-// by itself.
+// Begin starts a transaction (BEGIN), which the Tx's Commit or Rollback ends.
 func (c *conn) Begin() (driver.Tx, error) {
-	return nil, &Error{Code: C.MAPSQL_NOT_SUPPORTED, CodeName: "NotSupported",
-		Message: "transactions aren't supported yet; each statement commits by itself", Offset: -1}
+	return c.BeginTx(context.Background(), driver.TxOptions{})
 }
+
+// BeginTx starts a transaction. MapSQL's transactions are serializable (one writer at a time,
+// readers on snapshots), so the default, serializable and snapshot levels are what it gives;
+// weaker levels would be a promise it can't keep, and read-only transactions aren't separate.
+func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	switch sql.IsolationLevel(opts.Isolation) {
+	case sql.LevelDefault, sql.LevelSerializable, sql.LevelSnapshot:
+	default:
+		return nil, &Error{Code: C.MAPSQL_NOT_SUPPORTED, CodeName: "NotSupported",
+			Message: "MapSQL's transactions are serializable; " +
+				sql.IsolationLevel(opts.Isolation).String() + " isn't offered", Offset: -1}
+	}
+	if opts.ReadOnly {
+		return nil, &Error{Code: C.MAPSQL_NOT_SUPPORTED, CodeName: "NotSupported",
+			Message: "read-only transactions aren't offered; a transaction that only reads never blocks a writer anyway", Offset: -1}
+	}
+	if err := c.script("BEGIN"); err != nil {
+		return nil, err
+	}
+	return &tx{conn: c}, nil
+}
+
+// script runs a script on the connection.
+func (c *conn) script(query string) error {
+	if c.db == nil {
+		return driver.ErrBadConn
+	}
+	cquery := C.CString(query)
+	defer C.free(unsafe.Pointer(cquery))
+	if code := C.mapsql_exec(c.db, cquery); code != C.MAPSQL_OK {
+		return errorFrom(c.db, code)
+	}
+	return nil
+}
+
+// tx is a transaction in progress on one connection.
+type tx struct{ conn *conn }
+
+func (t *tx) Commit() error   { return t.conn.script("COMMIT") }
+func (t *tx) Rollback() error { return t.conn.script("ROLLBACK") }
 
 // ExecContext without arguments also runs scripts, several statements in one text (which can't
 // be prepared), as db.Exec does in most drivers; a script reports 0 rows affected.

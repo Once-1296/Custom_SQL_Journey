@@ -641,6 +641,12 @@ extern "C"
         return db != nullptr ? db->changes : 0;
     }
 
+    int mapsql_in_transaction(mapsql_db *db)
+    {
+        return db != nullptr && db->connection != nullptr && db->connection->InTransaction() ? 1
+                                                                                             : 0;
+    }
+
     int mapsql_errcode(mapsql_db *db)
     {
         return db != nullptr ? db->code : MAPSQL_INVALID_ARGUMENT;

@@ -63,7 +63,9 @@ for (Statement rows = db.Prepare("SELECT id, price FROM items"); rows.Step();)
 failure throws `mapsql::cpp::Error`, with `Code()`, `CodeName()`, `what()` and `Offset()`.
 `Bind` takes `nullptr`, `bool`, any integer, `double`, text, `Blob{bytes}`, `Typed{type, text}`
 and `std::optional` of those, by number or by `":name"`; `BindAll` binds in order. `Text(i)` is
-an empty `std::optional` for NULL.
+an empty `std::optional` for NULL. Transactions: `mapsql::cpp::Transaction tx(db);` runs BEGIN and
+rolls back when destroyed unless `tx.Commit()` ran; `db.Transaction([&] { ... })` commits when the
+function returns and rolls back if it throws; `db.InTransaction()` says whether one is open.
 
 ## Python
 
@@ -86,10 +88,14 @@ writes it, which compares equal to `STRING`, `NUMBER`, `DATETIME` and `BINARY`; 
 precision and scale are filled in) and `rowcount` (-1 for a statement that changes no rows).
 `Connection.execute` and `executescript` are shortcuts, and `with` closes the connection.
 
-Each statement commits by itself unless a `BEGIN` statement starts a transaction, which
-`COMMIT` or `ROLLBACK` statements end (they work through `execute` in every binding). The DB-API
-`commit()` still does nothing and there is no `rollback()` yet: they need the C API to say
-whether a transaction is open, which comes next. Errors follow PEP 249's classes (`IntegrityError` for a constraint,
+Transactions follow PEP 249: autocommit is off, so the first statement after connecting,
+`commit()` or `rollback()` starts a transaction (an implicit `BEGIN`, which isn't sent before your
+own `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` or `RELEASE`), `commit()` makes it permanent,
+`rollback()` undoes it, and closing without committing rolls back. `connect(uri,
+autocommit=True)` (or setting `db.autocommit`) makes each statement commit by itself instead.
+`db.in_transaction` says whether one is open. `executescript` commits what is open first, then
+runs the script as written, as `sqlite3` does. `with mapsql.connect(...) as db:` commits when the
+block ends normally, rolls back if it raises, and closes. Errors follow PEP 249's classes (`IntegrityError` for a constraint,
 `ProgrammingError` for bad SQL, `DataError`, `OperationalError`, ...; `RaisedError` for a script's
 RAISE), each with `code`, `code_name` and `offset`. A `datetime` with a time zone is refused:
 MapSQL's TIMESTAMP has none. The GIL is released while a statement runs.
@@ -131,8 +137,9 @@ _, err = db.Exec("INSERT INTO items VALUES (?, ?)", 1, mapsql.Decimal("19.90"))
 A `database/sql` driver over cgo. For a server with a password, use
 `sql.OpenDB(mapsql.NewConnector(uri, password))`. `db.Exec` without arguments also runs scripts
 (which report 0 rows affected); parameters are positional or `sql.Named`. Errors are
-`*mapsql.Error` (with `CodeName`, `Message`, `Offset`); `Begin` still fails (run `BEGIN`,
-`COMMIT` and `ROLLBACK` with `Exec` on one connection, through `db.Conn`, meanwhile), and
+`*mapsql.Error` (with `CodeName`, `Message`, `Offset`); `db.Begin()` and `BeginTx` give a
+`*sql.Tx` (MapSQL's transactions are serializable, so `LevelDefault`, `LevelSerializable` and
+`LevelSnapshot` are accepted and weaker levels or `ReadOnly` refused with `NotSupported`), and
 `LastInsertId` always does (row IDs never appear in SQL).
 
 `database/sql` keeps a pool of connections, and each connection to `:memory:` is a database of
@@ -160,7 +167,9 @@ Two crates without dependencies: `mapsql-sys` declares the C API, and `mapsql` i
 is gone. `execute` returns the rows changed (-1 for a statement that changes none), `query` an
 iterator of `Result<Row>`, `query_row` the first row. `Row::get::<T>` reads `i64`, `f64`,
 `bool`, `String` (text, or a decimal's or date's exact text), `Vec<u8>`, `Option<T>` and `Value`.
-A `Connection` may move to another thread but isn't shared between threads. The build links
+`db.transaction()?` gives a `Transaction` guard: `commit()` or `rollback()` it, and dropping it
+uncommitted rolls back; `db.in_transaction()` says whether one is open. A `Connection` may move
+to another thread but isn't shared between threads. The build links
 `libmapsql`, or with the `static` feature `libmapsql_core`, from `MAPSQL_LIB_DIR`.
 
 ## Decisions
@@ -170,7 +179,9 @@ The user chose, at the start of Part 7: integers in JavaScript as numbers that t
 `Decimal`, exact text elsewhere); Python as a C extension module rather than `ctypes`; and Rust
 last.
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 7.
 
@@ -182,8 +193,18 @@ Made while building Part 7.
 | A JavaScript `Date` and a Go `time.Time` bind as a TIMESTAMP in UTC; Python refuses a `datetime` with a time zone | Local time; refusing everywhere | An instant has one honest naive form, UTC; Python's naive datetimes are the norm there, so a zoned one is more likely a mistake |
 | A whole JavaScript number binds as BIGINT, any other as DOUBLE | Always DOUBLE | `WHERE id = ?` with 3 should compare integers |
 | A parameter over 2 GiB is a `DataError` in every binding (security issue 11) | 64-bit lengths in the C API | A cast to `int` used to cut such a value, or make it negative, which the C API reads as "up to the first NUL" (past the end of a Rust string); the server's messages stop at 1 GiB anyway |
-| Python connections close at the end of `with` | Commit at the end, as `sqlite3` does | There is nothing to commit until Part 9, and sqlite3's behaviour surprises people |
-| Python's `commit()` does nothing and there is no `rollback()` until Part 9 | A `rollback()` that fails | PEP 249 makes rollback optional for databases without transactions |
+| Python connections close at the end of `with` (since Part 11, after committing, or rolling back if the block raised) | Commit at the end without closing, as `sqlite3` does | sqlite3's behaviour surprises people; committing first means a `with` block never silently loses its work |
 | Go's `db.Exec` without arguments runs a script when the text holds several statements | Only single statements | Creating a schema in one call is what Go programs do |
 | The JavaScript, Go and Rust bindings aren't built on Windows yet | Building them now | Each needs a different toolchain detail on Windows (`node.lib`, MinGW for cgo, matching C runtimes); Part 11's packaging does it once |
 | Bindings are tested from CMake (`ctest`), staging Python and JavaScript in the build tree and linking Go and Rust statically | Each language's own packaging | Everything is checked by one command, before packages exist |
+
+Made while adding the transaction helpers (Part 11).
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| Python's autocommit is off by default: an implicit `BEGIN` before the first statement after connecting, `commit()` or `rollback()` | On by default | PEP 249 says autocommit must start off; it is what psycopg and Python 3.12's `sqlite3` (with `autocommit=False`) do, and `executemany` then commits once instead of per row |
+| No implicit `BEGIN` before a statement that is itself `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` or `RELEASE` | Always one, as psycopg does | Running your own transaction statements through `execute` keeps working |
+| JavaScript's `db.transaction(fn)` returns a wrapped function, and nests with savepoints | A callback that runs at once | better-sqlite3's API, which JavaScript users of embedded databases know |
+| Go accepts the default, serializable and snapshot isolation levels and refuses the others and `ReadOnly` | Accept any level and give serializable | A program that asks for read committed expects never to be refused for a conflict, which serializable transactions can be (`Busy`); `ReadOnly` would promise a check MapSQL doesn't make. Refusing says so at `BeginTx`, not later |
+| The server ends each reply after login with a byte saying whether a transaction is open, so `mapsql_in_transaction` needs no round trip | A separate status request | A binding checks it before every statement (Python's implicit `BEGIN`), so it must be free |
+

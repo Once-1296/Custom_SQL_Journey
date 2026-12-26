@@ -35,6 +35,8 @@ public:
     // Runs every statement of a script, discarding rows; the changed-row count of the last
     // INSERT, UPDATE or DELETE in it, if any.
     virtual Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) = 0;
+    // Whether a BEGIN is waiting for its COMMIT or ROLLBACK, as of the last statement.
+    virtual bool InTransaction() const = 0;
 };
 
 // Opens a database in this process: `path` is a file (created if missing), or empty for memory.

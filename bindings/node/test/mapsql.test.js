@@ -159,3 +159,30 @@ test('data survives reopening a file', () => {
   assert.deepEqual(Database.open(file).prepare('SELECT a FROM kept').all(), [{ a: 7 }]);
   fs.rmSync(directory, { recursive: true, force: true });
 });
+
+test('transaction() commits, rolls back on a throw, and nests with savepoints', () => {
+  const db = shop();
+  const count = () => db.prepare('SELECT count(*) AS n FROM items').get().n;
+  const insert = db.prepare('INSERT INTO items VALUES (?, ?, 1)');
+  const addTwo = db.transaction((first, second) => {
+    insert.run(first, 'a');
+    insert.run(second, 'b');
+    return 'added';
+  });
+  assert.equal(addTwo(3, 4), 'added');
+  assert.equal(count(), 4);
+  assert.throws(() => addTwo(5, 1), MapsqlError); // 1 is taken: both inserts undone
+  assert.equal(count(), 4);
+  assert.equal(db.inTransaction, false);
+  const outer = db.transaction(() => {
+    insert.run(6, 'c');
+    assert.equal(db.inTransaction, true);
+    assert.throws(() => addTwo(7, 1)); // the inner one rolls back to its savepoint
+    insert.run(8, 'd');
+  });
+  outer();
+  assert.deepEqual(db.prepare('SELECT id FROM items WHERE id > 4 ORDER BY id').all().map((r) => r.id),
+    [6, 8]);
+  db.close();
+});
+

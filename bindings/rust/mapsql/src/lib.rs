@@ -353,6 +353,56 @@ impl Connection {
         // SAFETY: an open connection.
         unsafe { sys::mapsql_changes(self.db.as_ptr()) }
     }
+
+    /// Whether a BEGIN waits for its COMMIT or ROLLBACK.
+    pub fn in_transaction(&self) -> bool {
+        // SAFETY: an open connection.
+        unsafe { sys::mapsql_in_transaction(self.db.as_ptr()) != 0 }
+    }
+
+    /// Starts a transaction, which rolls back when the guard is dropped unless committed:
+    ///
+    /// ```no_run
+    /// # let db = mapsql::Connection::open(":memory:")?;
+    /// let tx = db.transaction()?;
+    /// db.exec("UPDATE accounts SET balance = balance - 10 WHERE id = 1")?;
+    /// tx.commit()?;
+    /// # Ok::<(), mapsql::Error>(())
+    /// ```
+    pub fn transaction(&self) -> Result<Transaction<'_>> {
+        self.exec("BEGIN")?;
+        Ok(Transaction {
+            connection: self,
+            done: false,
+        })
+    }
+}
+
+/// A transaction in progress (Connection::transaction): COMMIT with commit(), ROLLBACK with
+/// rollback() or by dropping it.
+pub struct Transaction<'c> {
+    connection: &'c Connection,
+    done: bool,
+}
+
+impl Transaction<'_> {
+    pub fn commit(mut self) -> Result<()> {
+        self.done = true;
+        self.connection.exec("COMMIT")
+    }
+
+    pub fn rollback(mut self) -> Result<()> {
+        self.done = true;
+        self.connection.exec("ROLLBACK")
+    }
+}
+
+impl Drop for Transaction<'_> {
+    fn drop(&mut self) {
+        if !self.done && self.connection.in_transaction() {
+            let _ = self.connection.exec("ROLLBACK"); // a drop can't fail
+        }
+    }
 }
 
 impl Drop for Connection {

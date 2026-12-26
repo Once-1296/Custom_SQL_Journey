@@ -138,6 +138,16 @@ static PyObject *ConnectionChanges(Connection *self, void *unused)
     return PyLong_FromLongLong(mapsql_changes(self->db));
 }
 
+static PyObject *ConnectionInTransaction(Connection *self, void *unused)
+{
+    (void)unused;
+    if (!ConnectionIsOpen(self))
+    {
+        return NULL;
+    }
+    return PyBool_FromLong(mapsql_in_transaction(self->db));
+}
+
 static PyObject *ConnectionPrepare(Connection *self, PyObject *args);
 
 static PyMethodDef ConnectionMethods[] = {
@@ -151,6 +161,8 @@ static PyMethodDef ConnectionMethods[] = {
 static PyGetSetDef ConnectionGetSet[] = {
     {"changes", (getter)ConnectionChanges, NULL,
      "Rows changed by the last INSERT, UPDATE or DELETE.", NULL},
+    {"in_transaction", (getter)ConnectionInTransaction, NULL,
+     "Whether a BEGIN waits for its COMMIT or ROLLBACK.", NULL},
     {NULL, NULL, NULL, NULL, NULL},
 };
 
@@ -370,9 +382,10 @@ static PyObject *StatementBind(Statement *self, PyObject *args)
         {
             return NULL;
         }
-        PyObject *result = FitsLength(buffer.len)
-                               ? Bound(self, mapsql_bind_blob(stmt, index, buffer.buf, (int)buffer.len))
-                               : NULL;
+        PyObject *result =
+            FitsLength(buffer.len)
+                ? Bound(self, mapsql_bind_blob(stmt, index, buffer.buf, (int)buffer.len))
+                : NULL;
         PyBuffer_Release(&buffer);
         return result;
     }

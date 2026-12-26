@@ -113,6 +113,7 @@ extern "C" {
     pub fn mapsql_column_blob(stmt: *mut mapsql_stmt, column: c_int) -> *const c_void;
     pub fn mapsql_column_bytes(stmt: *mut mapsql_stmt, column: c_int) -> c_int;
     pub fn mapsql_changes(db: *mut mapsql_db) -> i64;
+    pub fn mapsql_in_transaction(db: *mut mapsql_db) -> c_int;
     pub fn mapsql_errcode(db: *mut mapsql_db) -> c_int;
     pub fn mapsql_errmsg(db: *mut mapsql_db) -> *const c_char;
     pub fn mapsql_error_offset(db: *mut mapsql_db) -> c_int;

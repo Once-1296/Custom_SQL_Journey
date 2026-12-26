@@ -210,6 +210,75 @@ class ErrorsTest(unittest.TestCase):
             mapsql.connect("file:/nonexistent-dir/x.db")
 
 
+class TransactionTest(unittest.TestCase):
+    """PEP 249's transactions: autocommit is off, so statements wait for commit()."""
+
+    def count(self, db):
+        return db.execute("SELECT count(*) FROM items").fetchone()[0]
+
+    def test_rollback_undoes_and_commit_keeps(self):
+        db = shop()
+        self.assertFalse(db.in_transaction)
+        db.execute("DELETE FROM items")
+        self.assertTrue(db.in_transaction)  # the DELETE began one
+        db.rollback()
+        self.assertFalse(db.in_transaction)
+        self.assertEqual(self.count(db), 2)
+        db.execute("DELETE FROM items WHERE id = 1")
+        db.commit()
+        db.rollback()  # nothing left to undo
+        self.assertEqual(self.count(db), 1)
+
+    def test_closing_without_commit_rolls_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "t.db")
+            db = mapsql.connect(path)
+            db.executescript("CREATE TABLE t (a BIGINT)")
+            db.execute("INSERT INTO t VALUES (1)")
+            db.close()
+            db = mapsql.connect(path)
+            self.assertEqual(db.execute("SELECT count(*) FROM t").fetchone()[0], 0)
+            db.close()
+
+    def test_with_commits_unless_it_raises(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "t.db")
+            with mapsql.connect(path) as db:
+                db.executescript("CREATE TABLE t (a BIGINT)")
+                db.execute("INSERT INTO t VALUES (1)")
+            with self.assertRaises(ZeroDivisionError), mapsql.connect(path) as db:
+                db.execute("INSERT INTO t VALUES (2)")
+                1 / 0
+            with mapsql.connect(path) as db:
+                self.assertEqual(db.execute("SELECT a FROM t").fetchall(), [(1,)])
+
+    def test_autocommit_commits_each_statement(self):
+        db = shop()
+        db.autocommit = True
+        db.execute("DELETE FROM items WHERE id = 1")
+        self.assertFalse(db.in_transaction)
+        db.rollback()  # nothing to undo
+        self.assertEqual(self.count(db), 1)
+
+    def test_explicit_transaction_statements_work_too(self):
+        db = shop()
+        db.autocommit = True
+        db.execute("BEGIN")
+        db.execute("DELETE FROM items")
+        db.execute("SAVEPOINT s")
+        db.execute("ROLLBACK")
+        self.assertEqual(self.count(db), 2)
+
+    def test_a_failed_statement_keeps_the_transaction(self):
+        db = shop()
+        db.execute("INSERT INTO items VALUES (3, 'chair', 5)")
+        with self.assertRaises(mapsql.IntegrityError):
+            db.execute("INSERT INTO items VALUES (3, 'again', 6)")
+        self.assertTrue(db.in_transaction)
+        db.commit()
+        self.assertEqual(self.count(db), 3)
+
+
 class FileTest(unittest.TestCase):
     def test_data_survives_reconnecting(self):
         with tempfile.TemporaryDirectory() as directory:
