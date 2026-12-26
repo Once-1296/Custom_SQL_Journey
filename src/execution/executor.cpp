@@ -435,11 +435,23 @@ public:
     {
         done_ = false;
         rows_.Initialize(Types());
+        std::vector<Value> values;
         for (const ExprList &row : plan_.Rows())
         {
-            std::vector<Value> values;
+            values.clear();
             for (const ExprPtr &expr : row.Get())
             {
+                // A constant or a parameter is its value; anything else is worked out.
+                if (const auto *constant = dyn_cast<BoundConstant>(expr.get()))
+                {
+                    values.push_back(constant->GetValue());
+                    continue;
+                }
+                if (const auto *parameter = dyn_cast<BoundParameter>(expr.get()))
+                {
+                    values.push_back(context_.Parameter(*parameter));
+                    continue;
+                }
                 MAPSQL_ASSIGN_OR_RETURN(Value value, EvaluateConstant(*expr, context_));
                 values.push_back(std::move(value));
             }

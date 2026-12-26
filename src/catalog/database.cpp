@@ -455,18 +455,19 @@ Status Table::CheckRow(std::span<const Value> row) const
     {
         const ColumnSchema &column = columns_[i];
         const Value &value = row[i];
-        const std::string where = "the column " + name_ + "." + column.name;
+        // Only for an error message: made for every column of every row, it showed up in inserts.
+        const auto where = [&] { return "the column " + name_ + "." + column.name; };
         if (value.IsNull())
         {
             if (column.not_null)
             {
-                return Status(ErrorCode::kConstraintViolation, where + " can't be NULL");
+                return Status(ErrorCode::kConstraintViolation, where() + " can't be NULL");
             }
             continue;
         }
         if (!IsStorableAs(value, column.type))
         {
-            return Status(ErrorCode::kTypeError, where + " is " + column.type.ToString() +
+            return Status(ErrorCode::kTypeError, where() + " is " + column.type.ToString() +
                                                      ", but the value is " +
                                                      value.Type().ToString());
         }
@@ -475,7 +476,7 @@ Status Table::CheckRow(std::span<const Value> row) const
             const std::string_view bytes = value.GetBytes();
             if (bytes.size() > kMaxValueSize)
             {
-                return Status(ErrorCode::kDataError, where + ": values can be at most 1 GiB");
+                return Status(ErrorCode::kDataError, where() + ": values can be at most 1 GiB");
             }
             if (column.type.IsText())
             {
@@ -485,22 +486,24 @@ Status Table::CheckRow(std::span<const Value> row) const
                     const Utf8Char c = DecodeUtf8(bytes, at);
                     if (!c.valid)
                     {
-                        return Status(ErrorCode::kDataError, where + ": text must be valid UTF-8");
+                        return Status(ErrorCode::kDataError,
+                                      where() + ": text must be valid UTF-8");
                     }
                     at += c.length;
                 }
                 if (column.type.Id() == TypeId::kVarchar && characters > column.type.MaxLength())
                 {
-                    return Status(ErrorCode::kDataError,
-                                  where + " is " + column.type.ToString() + ", but the value has " +
-                                      std::to_string(characters) + " characters");
+                    return Status(ErrorCode::kDataError, where() + " is " + column.type.ToString() +
+                                                             ", but the value has " +
+                                                             std::to_string(characters) +
+                                                             " characters");
                 }
             }
         }
         if (column.type.Id() == TypeId::kDecimal &&
             !FitsPrecision(value.GetInteger(), column.type.Precision()))
         {
-            return Status(ErrorCode::kDataError, where + " is " + column.type.ToString() +
+            return Status(ErrorCode::kDataError, where() + " is " + column.type.ToString() +
                                                      ", too small for " + value.ToString());
         }
     }

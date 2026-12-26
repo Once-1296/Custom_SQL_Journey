@@ -201,24 +201,31 @@ Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)
     MAPSQL_ASSIGN_OR_RETURN(place.leaf, LeafFor(key));
     MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(place.leaf));
     const std::byte *base = guard.Data().data();
-    std::vector<std::pair<std::string_view, std::uint64_t>> entries;
-    MAPSQL_RETURN_IF_ERROR(RawEntries(guard.Data(), true, entries));
-    const auto start = [&](const std::pair<std::string_view, std::uint64_t> &entry)
+    // In place: where the first key at or after `key` starts, and where the entries end.
+    place.end = kNodeHeader;
+    bool located = false;
+    MAPSQL_RETURN_IF_ERROR(ForEachEntry(
+        guard.Data(), true,
+        [&](std::string_view entry, std::uint64_t)
+        {
+            const auto start =
+                static_cast<std::size_t>(reinterpret_cast<const std::byte *>(entry.data()) - base) -
+                2;
+            if (!located && !(entry < key))
+            {
+                located = true;
+                place.found = entry == key;
+                place.offset = start;
+            }
+            place.end = start + kLeafEntryOverhead + entry.size();
+            ++place.count;
+            return true;
+        }));
+    if (!located)
     {
-        return static_cast<std::size_t>(reinterpret_cast<const std::byte *>(entry.first.data()) -
-                                        base) -
-               2;
-    };
-    place.count = entries.size();
-    place.end = entries.empty()
-                    ? kNodeHeader
-                    : start(entries.back()) + kLeafEntryOverhead + entries.back().first.size();
+        place.offset = place.end;
+    }
     place.used = place.end - kNodeHeader;
-    const auto it = std::lower_bound(entries.begin(), entries.end(), key,
-                                     [](const std::pair<std::string_view, std::uint64_t> &entry,
-                                        std::string_view k) { return entry.first < k; });
-    place.found = it != entries.end() && it->first == key;
-    place.offset = it == entries.end() ? place.end : start(*it);
     return place;
 }
 
