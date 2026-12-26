@@ -3,6 +3,8 @@
 MapSQL is tested by its spec (golden files and sqllogictest files a person reviewed), by about
 920 unit and integration tests run on five platforms for every push, and by the long campaigns on
 this page, run for the 2.0 release in a release build (and the fuzzers under ASan and UBSan).
+Most of the campaign ran while the last performance work was going on; a final round on the
+released code repeated each kind of run.
 
 ## The test suite, on every push
 
@@ -27,6 +29,7 @@ partitioning: the rows equal those where a predicate is TRUE, plus NOT, plus NUL
 | Part 4 (the query engine's done-when) | 1,000,000 | 0 |
 | Part 8 (with and without indexes) | 140,000 | 0 |
 | **2.0 campaign**: 360 runs of 50,000, six in parallel, SQLite 3.55.0 | **18,000,000** | **0** |
+| 2.0 final round, on the released code: 30 runs of 50,000, seeds 5000 to 5504 | 1,500,000 | 0 |
 
 ```bash
 MAPSQL_TEST_SEED=1000 MAPSQL_TEST_SCALE=250 build/release/tests/mapsql_unit_tests \
@@ -47,6 +50,7 @@ tables.
 |---|---:|---:|
 | Part 9 (the done-when), seed 20261224 | 26,456 | 0 |
 | 2.0 campaign, seeds 7 and 8 (other sectors survive) | 52,912 | 0 |
+| 2.0 final round, on the released code, seed 9 | 26,477 | 0 |
 
 ```bash
 MAPSQL_TEST_SEED=7 MAPSQL_TEST_SCALE=1000 build/release/tests/mapsql_unit_tests \
@@ -64,6 +68,7 @@ and of indexes.
 |---|---|
 | 2.0 campaign: every model and equivalence test, `MAPSQL_TEST_SCALE=100`, seeds 1 to 5 | passed |
 | B+tree and hash models after the in-place leaf changes, scale 10, seeds 11 to 16 | passed |
+| Final round, on the released code: all thirteen, scale 100, seed 21 | passed |
 
 The pager's model test found two real bugs while Part 9 was built: a truncated log that a crash
 could bring back in part, and a checkpoint held back by the committing connection's own snapshot.
