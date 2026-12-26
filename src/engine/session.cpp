@@ -2259,22 +2259,9 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
         {
             return RunWith(*plan->run, statement, plan->bound, *plan->plan, &parameters.values);
         }
-        if (plan->batchable)
-        {
-            return RunWith(*plan->run, statement, plan->bound, *plan->plan, &kept_rows_[0],
-                           kept_rows_);
-        }
-        // A batch whose plan takes parameters elsewhere: row by row, on the same plan.
         StatementResult total;
-        for (const std::vector<Value> &row : kept_rows_)
+        const auto add = [&](StatementResult one)
         {
-            Result<StatementResult> ran =
-                RunWith(*plan->run, statement, plan->bound, *plan->plan, &row);
-            if (!ran.IsOk())
-            {
-                return std::move(ran).GetStatus();
-            }
-            StatementResult one = std::move(ran).Value();
             if (total.columns.empty())
             {
                 total.columns = std::move(one.columns);
@@ -2285,6 +2272,42 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
             {
                 total.changed = total.changed.value_or(0) + *one.changed;
             }
+        };
+        if (once != nullptr)
+        {
+            // Binding used the first row's values (a NULL, a function's constant argument), so
+            // the plan is that row's only: each row is bound afresh.
+            const std::span<const std::vector<Value>> rows = kept_rows_;
+            kept_rows_ = {};
+            for (const std::vector<Value> &row : rows)
+            {
+                kept_batch_->values = row;
+                Result<StatementResult> ran = RunKept(statement, names);
+                if (!ran.IsOk())
+                {
+                    kept_rows_ = rows;
+                    return std::move(ran).GetStatus();
+                }
+                add(std::move(ran).Value());
+            }
+            kept_rows_ = rows;
+            return total;
+        }
+        if (plan->batchable)
+        {
+            return RunWith(*plan->run, statement, plan->bound, *plan->plan, &kept_rows_[0],
+                           kept_rows_);
+        }
+        // A batch whose plan takes parameters elsewhere: row by row, on the same plan.
+        for (const std::vector<Value> &row : kept_rows_)
+        {
+            Result<StatementResult> ran =
+                RunWith(*plan->run, statement, plan->bound, *plan->plan, &row);
+            if (!ran.IsOk())
+            {
+                return std::move(ran).GetStatus();
+            }
+            add(std::move(ran).Value());
         }
         return total;
     }();
@@ -2419,6 +2442,7 @@ Status Session::ExecuteBatch(const SyntaxNode *statement, const ResultSink &emit
             session.kept_statement_ = nullptr;
             session.kept_parameters_ = nullptr;
             session.kept_rows_ = {};
+            session.kept_batch_ = nullptr;
         }
     } guard{*this};
     const Status ran = AsOneStatement(
@@ -2432,6 +2456,7 @@ Status Session::ExecuteBatch(const SyntaxNode *statement, const ResultSink &emit
                 // Every row through one kept plan: RunKept gives it the rows.
                 parameters.values = rows[0];
                 kept_rows_ = rows;
+                kept_batch_ = &parameters;
                 return interpreter_->Execute(statement, collect, &parameters);
             }
             for (const std::vector<Value> &row : rows)

@@ -143,8 +143,10 @@ private:
     PlanSlot *kept_slot_ = nullptr;
     const SyntaxNode *kept_statement_ = nullptr;
     const StatementParameters *kept_parameters_ = nullptr;
-    // A batch's rows of parameter values, for RunKept to run the kept plan with.
+    // A batch's rows of parameter values, for RunKept to run the kept plan with, and the
+    // parameters it sets each row's values in when the rows must be bound one by one.
     std::span<const std::vector<Value>> kept_rows_;
+    StatementParameters *kept_batch_ = nullptr;
 };
 
 } // namespace mapsql

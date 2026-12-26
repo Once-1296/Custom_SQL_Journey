@@ -123,6 +123,25 @@ TEST_F(BatchTest, RowsWithNullsOrOtherTypesStillGoInOneByOne)
     EXPECT_EQ(Query("SELECT id, price FROM items ORDER BY id"), "1,1.25; 2,NULL; 3,4.0");
 }
 
+TEST_F(BatchTest, APlanMadeForTheFirstRowsValuesIsNotUsedForTheOthers)
+{
+    // A NULL is bound as a constant, and round(x, ?) looks at its digits while binding: a plan
+    // made with the first row's values is right for that row only, so each row is bound afresh.
+    ASSERT_TRUE(Batch("INSERT INTO items VALUES (?, ?, ?)",
+                      {{Value::BigInt(1), Value::Text("a"), Value::Null(LogicalType::Double())},
+                       Item(2, "b", 2.5),
+                       Item(3, "c", 4.0)})
+                    .IsOk());
+    EXPECT_EQ(Query("SELECT id, price FROM items ORDER BY id"), "1,NULL; 2,2.5; 3,4.0");
+    Script("CREATE TABLE amounts (id BIGINT, amount DECIMAL(12, 4))");
+    ASSERT_TRUE(Batch("INSERT INTO amounts VALUES (?, round(CAST(? AS DECIMAL(12, 4)), ?))",
+                      {{Value::BigInt(1), Value::Text("3.14159"), Value::BigInt(2)},
+                       {Value::BigInt(2), Value::Text("3.14159"), Value::BigInt(3)},
+                       {Value::BigInt(3), Value::Text("3.14159"), Value::BigInt(0)}})
+                    .IsOk());
+    EXPECT_EQ(Query("SELECT id, amount FROM amounts ORDER BY id"), "1,3.1400; 2,3.1420; 3,3.0000");
+}
+
 TEST_F(BatchTest, AStatementWithParametersElsewhereRunsOncePerRow)
 {
     Script("INSERT INTO items VALUES (1, 'apple', 1.25), (2, 'pear', 2.5), (3, 'fig', 3.75)");
