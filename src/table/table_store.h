@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace mapsql
@@ -124,6 +125,16 @@ private:
                      std::span<const std::uint32_t> indexes,
                      const std::function<void(std::uint32_t, std::vector<Value> &)> &visit);
     Status FreeRowGroup(PageId page);
+    // Where each page of a block's chain starts, in rows, so Get finds a row's page without
+    // reading the pages before it. Kept only for row groups that are done (rows are only ever
+    // appended, to the last one), so a directory never goes stale.
+    struct BlockDirectory
+    {
+        std::vector<std::uint32_t> first_rows;
+        std::vector<PageId> pages;
+    };
+    Result<const BlockDirectory *> DirectoryFor(std::uint32_t row_group, const RowGroupInfo &info,
+                                                std::uint32_t group);
     Status FreeDirectories(bool keep_root);
     Status CheckUsable() const;
     std::size_t MaxRecordSize(std::uint32_t group) const;
@@ -144,6 +155,7 @@ private:
     std::uint32_t last_rows_ = 0; // rows in the last row group
     // The last page of each column-format group's block in the last row group, once loaded.
     std::vector<std::optional<ColumnPage>> tails_;
+    std::unordered_map<std::uint64_t, BlockDirectory> directories_; // by row group × groups + group
     Status broken_;
 };
 

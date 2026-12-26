@@ -767,9 +767,25 @@ Status TableStore::Get(RowId id, std::span<const std::uint32_t> columns, std::ve
         {
             continue;
         }
-        // Find the page holding the row, counting rows page by page.
+        // Find the page holding the row: from the block's directory when the row group is done,
+        // otherwise by counting rows page by page.
         std::uint32_t offset = target;
         PageId page_id = info.first[g];
+        MAPSQL_ASSIGN_OR_RETURN(
+            const BlockDirectory *directory,
+            DirectoryFor(static_cast<std::uint32_t>(id.Value() / layout_.row_group_size), info, g));
+        if (directory != nullptr)
+        {
+            const auto after = std::upper_bound(directory->first_rows.begin(),
+                                                directory->first_rows.end(), target);
+            if (after == directory->first_rows.begin())
+            {
+                return DamagedFile("a block holds fewer rows than its row group");
+            }
+            const auto page = static_cast<std::size_t>(after - directory->first_rows.begin()) - 1;
+            page_id = directory->pages[page];
+            offset = target - directory->first_rows[page];
+        }
         for (std::uint32_t pages = 0;; ++pages)
         {
             if (!page_id.IsValid() || pages >= pager_.PageCount())
@@ -830,6 +846,56 @@ Status TableStore::Get(RowId id, std::span<const std::uint32_t> columns, std::ve
         }
     }
     return Status::Ok();
+}
+
+Result<const TableStore::BlockDirectory *>
+TableStore::DirectoryFor(std::uint32_t row_group, const RowGroupInfo &info, std::uint32_t group)
+{
+    const bool done = row_group + 1 < row_groups_.size() || info.rows == layout_.row_group_size;
+    if (!done)
+    {
+        return static_cast<const BlockDirectory *>(nullptr);
+    }
+    const std::uint64_t key = std::uint64_t{row_group} * layout_.groups.size() + group;
+    if (const auto found = directories_.find(key); found != directories_.end())
+    {
+        return &found->second;
+    }
+    BlockDirectory directory;
+    std::uint32_t rows = 0;
+    PageId id = info.first[group];
+    for (std::uint32_t pages = 0; id.IsValid(); ++pages)
+    {
+        if (pages >= pager_.PageCount())
+        {
+            return DamagedFile("a block's page chain loops");
+        }
+        std::uint32_t page_rows = 0;
+        PageId next;
+        if (layout_.groups[group].format == GroupFormat::kRow)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(id, PageType::kRowBlock));
+            const SlottedPageView view(page.Data());
+            page_rows = view.SlotCount();
+            next = view.NextPage();
+        }
+        else
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(id, PageType::kColumnBlock));
+            page_rows = LoadLe<std::uint32_t>(page.Data().data() + kColumnRowsOffset);
+            next = LoadPageId(page.Data().data() + kColumnNextOffset);
+        }
+        directory.first_rows.push_back(rows);
+        directory.pages.push_back(id);
+        rows += page_rows;
+        id = next;
+    }
+    if (rows != info.rows)
+    {
+        return DamagedFile(rows < info.rows ? "a block holds fewer rows than its row group"
+                                            : "a block holds more rows than its row group");
+    }
+    return &directories_.emplace(key, std::move(directory)).first->second;
 }
 
 Status TableStore::FreeRowGroup(PageId page)
@@ -919,6 +985,7 @@ Status TableStore::FreeDirectories(bool keep_root)
 
 Status TableStore::Truncate()
 {
+    directories_.clear();
     MAPSQL_RETURN_IF_ERROR(CheckUsable());
     for (const PageId page : row_groups_)
     {
@@ -936,6 +1003,7 @@ Status TableStore::Truncate()
 
 Status TableStore::Drop()
 {
+    directories_.clear();
     MAPSQL_RETURN_IF_ERROR(CheckUsable());
     for (const PageId page : row_groups_)
     {
