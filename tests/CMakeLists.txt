@@ -73,6 +73,7 @@ add_executable(mapsql_unit_tests
     unit/common/x25519_test.cpp
     unit/common/version_test.cpp
     unit/differential/sqlite_differential_test.cpp
+    unit/engine/crash_recovery_test.cpp
     unit/engine/parameters_test.cpp
     unit/engine/session_test.cpp
     unit/execution/expression_executor_test.cpp
