@@ -1,34 +1,31 @@
-# Handoff: MapSQL v2, Parts 4 to 8 built and in review; Part 9 next
+# Handoff: MapSQL v2, Parts 4 to 9 built and in review; Part 10 next
 
 This guide is for an agent resuming work with no memory of earlier sessions: **Parts 4 (the query
-engine), 5 (scripting), 6 (C API, wire protocol, server), 7 (language bindings) and 8 (indexes)
-are built and wait for the user's review**, the security list (section 11) is fixed, and **Part 9
-(ACID transactions) comes next**. Read it in full before touching code: it covers who you work
-with and how, what exists, how it fits together, how to build and test it, the design so far, and
-what comes next (section 10 has the notes for Part 9).
+engine), 5 (scripting), 6 (C API, wire protocol, server), 7 (language bindings), 8 (indexes) and
+9 (transactions) are built and wait for the user's review**, the security list (section 11) is
+fixed, and **Part 10 (access control) comes next**. Read it in full before touching code: it
+covers who you work with and how, what exists, how it fits together, how to build and test it,
+the design so far, and what comes next (section 10 has the notes for Part 10).
 
-Written 2026-12-24 and updated 2026-12-25: after Part 7 (branch `v2/part_7`), after the security
-list was fixed on that branch, and after Part 8 (branch `v2/part_8`), where the user said to stop
-for the day. The user's plan: Parts 8 and 9 **before the next push and review**, so nothing has
-been pushed since `v2/part_7`'s Part 7 commits; push only after Part 9, and ask first.
+Written 2026-12-24 and updated through 2026-12-26: after Part 7 (branch `v2/part_7`), the
+security fixes on that branch, Part 8 (`v2/part_8`) and Part 9 (`v2/part_9`). On 2026-12-26 the
+user said: finish Part 9 and push it for CI; once CI passes, start Part 10 and push it for CI; if
+that passes, stop.
 
 ---
 
 ## 0. First steps
 
-1. `git switch v2/part_8` and read this whole file. `v2/part_8` (from `v2/part_7`) and the six
-   security commits on `v2/part_7` are **local only**; `v2/part_4` to `v2/part_7` (before the
-   security commits) are on GitHub. Don't push until Part 9 is done, and ask then (section 1).
+1. `git switch v2/part_9` (or the latest `v2/part_*`) and read this whole file. Pushing
+   `v2/part_7`, `v2/part_8`, `v2/part_9` and `v2/part_10` was approved on 2026-12-26 (section 1).
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
-   (about 910 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
+   (about 925 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
-   `tools/verify.sh` before every commit (about ten minutes now).
-3. **Start Part 9 on `v2/part_9`** (from `v2/part_8`): section 10 has the notes. Spec first, as
-   every part has: transactions are in the statements chapter's grammar already; the WAL's file
-   format goes in `docs/internals/storage.md`; decisions you make go in "Decisions pending review".
-4. After Part 9: update this file, ROADMAP.md and the tracker page (section 12), then ask the user
-   to push `v2/part_7` (its security commits), `v2/part_8` and `v2/part_9`, and to hold the review
-   stop for Parts 4 to 9 (section 9).
+   `tools/verify.sh` before every commit (about ten minutes).
+3. Part 10 goes on `v2/part_10` (from `v2/part_9`): section 10 has the notes. Spec first, as every
+   part has: GRANT/REVOKE are in the statements chapter's grammar already.
+4. The bindings' own transaction helpers are still to do (section 7.8): the C API needs a way to
+   ask whether a transaction is open, over the wire protocol too.
 
 ## 1. The project and the people
 
@@ -49,9 +46,10 @@ large-scale randomized testing.
   understand trade-offs, so explain *why*, not only *what*. Use **they/them**.
 - **Never edit `documentation/`.** It is the user's LaTeX book, carried over from v1; they write
   its chapters themselves.
-- **Pushing**: `v2/part_1` to `v2/part_7` are on GitHub (`origin`); pushing CI fixes to them was
-  fine, but the user now wants **no push until Part 9 is done**, and then asked first. Never open
-  pull requests or change `main` unless asked. (On 2026-12-24 the user approved one change to `main`: a
+- **Pushing**: `v2/part_1` to `v2/part_7` are on GitHub (`origin`); on 2026-12-26 the user
+  approved pushing `v2/part_7` (its security commits), `v2/part_8`, `v2/part_9` and then
+  `v2/part_10` for CI. Pushing CI fixes to pushed branches is fine. Never open pull requests or
+  change `main` unless asked. (On 2026-12-24 the user approved one change to `main`: a
   stub `.github/workflows/ci.yml`, see section 3.) Each part branches from the previous one.
 - The user's email is for identifying them only (e.g. git authorship). Never put it in requests to
   outside services.
@@ -129,8 +127,9 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 5. Scripting runtime | `v2/part_5` (from `v2/part_4`) | **Built, in review**; done-when met; CI green on all five platforms |
 | 6. C API, wire protocol, server | `v2/part_6` (from `v2/part_5`) | **Built, in review**; done-when met; CI green on all five platforms |
 | 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Built, in review**; done-when met on Linux and macOS (Windows builds C, C++ and Python only). Plus six local security commits (section 11) |
-| 8. Indexes | `v2/part_8` (from `v2/part_7`), local | **Built, in review**; done-when met (section 7.7) |
-| 9–11 | | See `ROADMAP.md` and section 10 |
+| 8. Indexes | `v2/part_8` (from `v2/part_7`) | **Built, in review**; done-when met (section 7.7) |
+| 9. Transactions | `v2/part_9` (from `v2/part_8`) | **Built, in review**; done-when met (section 7.8) |
+| 10–11 | | See `ROADMAP.md` and section 10 |
 
 **About 910 tests** pass on `v2/part_8` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC
 and Clang) and Release. The six security commits on `v2/part_7` (`fcd5df8a`..`a4732843`) are
@@ -269,16 +268,16 @@ SQL text ──Lex──▶ tokens ──ParseScript──▶ SyntaxTree (red-gr
   returns a `WriteGuard` (zeroed page with its type set); `Free(id)`; `Read(id[, expected_type])`
   and `Write(id[, expected_type])` return guards; `Root(slot)`/`SetRoot(slot, id)` are 16 header
   slots (the catalog uses 0 and 1); `Flush()` writes dirty pages, syncs, writes the header, syncs.
-- Guards pin pages. One `WriteGuard` or many `ReadGuard`s per page, enforced by `assert` (MapSQL
-  is single-threaded until Part 9). Keep few pages pinned: a pinned-out pool returns
-  `kResourceExhausted`.
+- Guards pin pages. One `WriteGuard` or many `ReadGuard`s per page, enforced by `assert` (a pool
+  belongs to one connection). Keep few pages pinned: a pinned-out pool returns
+  `kResourceExhausted`. Since Part 9 the pager sits on a shared `PageStore` and a write-ahead log
+  (section 7.8); `Flush()` is `Commit()`.
 - Bad page IDs, checksums, types or inconsistent structures are `kCorruption` with messages
   starting "the database file is damaged: …". Asserts are only for MapSQL bugs.
 - `RecordFormat`, `SlottedPage`, overflow chains and `value_codec.h` are building blocks;
   `docs/internals/storage.md` has every byte layout.
 - `LogicalType::FromSql(name, args)` and `LogicalType::Parse(ToString())`; `Value` is a single
   value (NULL-able, with its type); `IsStorableAs(value, column_type)` is the storage type check.
-- **No WAL, no locking, no atomicity** until Part 9.
 
 ### 4.3 Layouts, tables and the catalog (Part 3)
 
@@ -424,8 +423,11 @@ Verification takes about five minutes.
 
 ## 6. Known gaps and technical debt
 
-- **Atomicity and durability** (Part 9): no WAL; the buffer pool writes dirty pages on eviction;
-  no file locking.
+- **Transactions, not yet** (Part 9 follow-ups): the bindings' helpers (section 7.8); a busy
+  timeout instead of failing at once; a server that runs statements on threads (it still answers
+  one request at a time); cursors over a snapshot instead of whole results; several processes on
+  one file (a shared-memory index, like SQLite's `-shm`); per-table reloads instead of reloading
+  the whole catalog when another connection commits.
 - **Performance is not tuned**: `ReadRowGroup` decodes into `Value`s (a `std::string` per text
   value) before the scan fills Vectors; `Session` flushes (two fsyncs) after every changing
   statement; a `Vector` of strings copies each value.
@@ -606,6 +608,46 @@ indexes.
   operations per page size, found and fixed one real bug: a longer separator after rebalancing
   overflowed the parent).
 
+### 7.8 Part 9 (transactions), done
+
+The commits on `v2/part_9`, in order: the log, the page store and the transactional pager; the
+transaction statements, connections and the server's per-client connections; the crash test.
+
+- **Storage** (`docs/internals/storage.md`, "The write-ahead log"): `storage/wal.h` is the log
+  file's format (a 48-byte header, frames of a 24-byte header plus a page, CRC-32C chained from
+  frame to frame, a random salt per generation). `storage/page_store.h` is shared by every
+  connection to a database: the index of each page's committed frames, snapshots (a version is a
+  commit frame's number; numbers never repeat), the one writer (`BeginWrite` gives `kBusy`),
+  `Publish` (sync, then make the frames visible), checkpoints at 1,000 frames
+  (`DatabaseOptions::checkpoint_frames`), recovery in `Open`, and `OpenPath`'s flock plus a
+  registry so the opens of one file in a process share a store. A failed commit sync stops the
+  store (`Failure()`) until it is reopened.
+- **Pager** (`storage/pager.h`): one connection's view. Its own buffer pool (`PageIo` interface;
+  frames allocated when first used; `Discard`, `DirtyPages`, `Flush(id)`). Transactions begin by
+  themselves at the first access (`Begin()` reports whether another connection committed since);
+  the first change makes it the writer. Commit writes the dirty pages, re-logs pages a savepoint
+  rolled back over (the "stale" ones), and the header if it changed; the last frame has the commit
+  mark. Savepoints are an undo list (`Undo`: a page's bytes if it was dirty, else its frame).
+- **Database**: a connection. `Begin/Commit/Rollback/Savepoint/RollbackTo/Release`, `Connect()`,
+  `Reload()` (the whole catalog again, after a rollback that undid something or another
+  connection's commit). The destructor commits, as Flush did; the Session rolls back first.
+- **Session**: transaction statements at the top level only; autocommit per top-level statement;
+  a savepoint per statement inside a transaction; TRY runs in a savepoint (`interpreter.cpp`).
+- **Server**: each logged-in client gets `Connect()`'s connection; logins read the shared one
+  after `Begin()`.
+- **Tests**: `tests/sql/transactions.test` (with `connection NAME` lines, a new runner feature);
+  `tests/unit/storage/pager_test.cpp` (crash, sync failure, retry, snapshots, the one writer,
+  savepoints past the cache, and the transactional model test with faults and crashes);
+  `tests/unit/engine/crash_recovery_test.cpp` (the done-when: every I/O point at
+  `MAPSQL_TEST_SCALE=1000`, 100 points by default). `tests/support/fault_injecting_file.h` gained
+  `FailEverything`, `CrashAfter` and `SharedFile` (keeps a file alive past the database).
+- **Bindings, still to do**: Python's `commit()`/`rollback()` (and what `with` does), Go's
+  `Begin`, helpers in C++, Rust and JavaScript. They need a C API function saying whether a
+  transaction is open (`Session::InTransaction()`; the server would send it with each reply, so
+  the protocol changes). Transactions already work through SQL in every binding.
+- **Done when**: met. The workload's 26,456 I/O points all recover to the committed state.
+- Decisions: pending review at the end of `statements.md` (semantics) and `storage.md` (format).
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row (and don't use indexes for the
@@ -613,8 +655,6 @@ indexes.
   materialize.
 - No WITH RECURSIVE (an error says so), no updatable views, no DROP CONSTRAINT, no `DROP TABLE …
   CASCADE`; renaming a column a CHECK uses is refused.
-- No transactions: a statement checks everything before writing, but a crash mid-write (or an
-  I/O error) can still leave a table half-changed (Part 9).
 - The differential test covers queries only; DML is specified by `tests/sql/` but not yet
   compared with SQLite. Extending the generator to INSERT/UPDATE/DELETE (comparing the resulting
   tables) would be a good first task after the review.
@@ -642,13 +682,13 @@ indexes.
 
 ## 9. Reviews for the user
 
-**The review stop for Parts 4 to 8 (and 9) comes after Part 9**, as the user decided on
-2026-12-25. Then ask the user to review, in this order:
+**The review stop for Parts 4 to 9 comes when the user returns** (they asked on 2026-12-26 for
+Part 10 to be pushed for CI first). Then ask the user to review, in this order:
 
 1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
    `functions.md` (Parts 4 and 5; `statements.md` also has Part 8's and the superuser flag's),
    `c-api.md` and `server.md` (Parts 6, 7 and the security fixes), `bindings.md` (Part 7),
-   `layouts.md` (Part 8), and Part 9's.
+   `layouts.md` (Part 8), and Part 9's (`statements.md`, `storage.md`).
 2. The security list in section 11: what was done, and what is still open.
 3. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
    statements do; Part 5 added `scripting`, `routines`, `script_errors`, Part 6 `users`, Part 8
@@ -659,8 +699,10 @@ indexes.
    `secure_channel_test`), the superuser matrix in `tests/unit/engine/session_test.cpp`, Part 7's
    binding tests (`tests/unit/cpp/wrapper_test.cpp`, `bindings/python/tests/`,
    `bindings/node/test/`, `bindings/go/mapsql_test.go`, `bindings/rust/mapsql/tests/api.rs`) with
-   the example suite (`examples/README.md`, `examples/expected.txt`), and Part 8's
-   `tests/unit/index/` (B+tree and hash model tests, keys, index equivalence).
+   the example suite (`examples/README.md`, `examples/expected.txt`), Part 8's
+   `tests/unit/index/` (B+tree and hash model tests, keys, index equivalence), and Part 9's
+   `tests/sql/transactions.test`, `tests/unit/storage/pager_test.cpp` and
+   `tests/unit/engine/crash_recovery_test.cpp`.
 
 Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
 they want changed with its tests), then go on with Part 10.
@@ -689,47 +731,29 @@ each part. Part 9 is next, so its notes are the longest.
   JavaScript, Go and Rust bindings, packages, and an async JavaScript API once statements can run
   concurrently.
 - **Part 8, indexes.** Done (section 7.7); its follow-ups are in section 6.
-- **Part 9, ACID transactions.** `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`; a page-level WAL with
-  commit frames, checkpoints and recovery (SQLite's WAL is the model); one writer with snapshot
-  readers; file locking. Done when a crash injected at every I/O point recovers to exactly the
-  committed transactions. What this codebase means for it:
-  - **Autocommit.** `Session` flushes (two fsyncs) after every changing statement; that becomes
-    the autocommit of a one-statement transaction. `TableStore`'s "refuse changes after a
-    half-done append" goes away once a failed statement rolls back. Catalog changes (CREATE,
-    ALTER, users, `mapsql_settings`) must be transactional too.
-  - **Locks and files.** `fcntl` on POSIX, `LockFileEx` on Windows. Windows already refuses to
-    open a file another handle holds (it broke a Part 6 test), so the file's share modes and the
-    WAL file's need care. `MAPSQL_BUSY` (9) is reserved for lock conflicts, and every binding
-    already maps it (Python: `OperationalError`).
-  - **The server becomes concurrent.** It answers one request at a time on one thread
-    (`server/server.cpp`), with a session per connection; with locking it can take a thread per
-    connection or a pool. That also removes the stall issue in section 11.
-  - **Cursors.** With snapshot reads, `mapsql_step` can stream batches instead of holding whole
-    results (section 6), and the protocol can send results in batches; the C API doesn't change.
-  - **Bindings.** Turn on what each waits for: Python's `commit`/`rollback` (and `with` keeping
-    its close-on-exit or not: a decision), Go's `Begin` (it fails now), the C++ and Rust APIs'
-    transaction helpers, JavaScript's `db.transaction(fn)` if wanted. `docs/reference/bindings.md`
-    says "Part 9" where each changes.
-  - **Tests.** `tests/support/fault_injecting_file.h` fails any read, write, sync or truncate;
-    crash at every I/O point and check recovery. Run them under the sanitizers too.
-  - **What Parts 6 to 8 add to it.** Indexes are ordinary pages through the pager (B+tree and
-    hash pages, zone maps' small table), so a page-level WAL covers them with no special case;
-    but rollback must undo index pages with their table's, which page-level undo does. Every
-    write goes through `Table` (it keeps indexes current) and `ChangeApplier::Write`, the place to
-    begin and end a statement's changes. `PrepareIndexes`/`InstallIndexes` and the
-    "check everything before writing" design of `ChangeApplier` were the workarounds for having no
-    transactions: with rollback, a failure can simply roll back. `Database::Secret` (the server's
-    key and login secret) writes `mapsql_settings` at server start; make that transactional too.
-  - **The server** (`server/server.cpp`) is a single-threaded poll loop over `ServerConnection`s
-    (sans-I/O state machines). Concurrency means either sessions on worker threads with the
-    loop handing them messages, or keeping one thread and running one statement at a time while
-    readers use snapshots. Statements still block the loop while they run (section 11's open
-    items: a long statement holds up everyone).
-  - **Files**: `OpenOsFile` creates files 0600 (POSIX); create the WAL the same way. Windows
-    still uses default ACLs (`CreateFileW` with no security attributes).
-- **Part 10, access control.** Users and roles in the catalog; GRANT/REVOKE on databases, tables
-  and columns; privilege checks in the binder, where every table and column is resolved anyway.
-  Real security only in server mode.
+- **Part 9, ACID transactions.** Done (section 7.8); its follow-ups are in section 6.
+- **Part 10, access control.** Roles, `GRANT` and `REVOKE` on the database, tables and columns,
+  privilege checks in the binder; real security in server mode only. Done when the
+  privilege-matrix tests pass in both modes. What this codebase means for it:
+  - **Grammar**: `CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE` parse already (statements
+    chapter, "Users, roles and privileges"); the session answers them with "roles and privileges
+    arrive in Part 10" (`NotSupported` in `session.cpp`), which `ShellTest` checks.
+  - **Users today**: `mapsql_users` with a `superuser` flag (section 11); only superusers manage
+    users; an embedded session has no user and acts as a superuser. Roles fit the same table or a
+    new `mapsql_roles` plus `mapsql_role_members`; privileges a `mapsql_privileges` table
+    (grantee, object kind, object name, column or empty, privilege). New system tables get root
+    slots 8 and up, and older files get them on open (`Database::Load`, as Part 8 did).
+  - **Checks in the binder**: every table and column is resolved in `binder/binder.cpp`
+    (`QueryScope`, INSERT/UPDATE/DELETE binding) and `ExpressionScope`; record the
+    (table, column, privilege) needs there and check them against the session's user before
+    running. DDL checks go in `session.cpp` (ownership: who created a table may drop or alter it,
+    or superusers only, a decision to make). Views and routines: definer or invoker rights (the
+    procedure decision in statements.md says "caller's rights" until Part 10).
+  - **Everything is transactional now**, so GRANT inside BEGIN rolls back like the rest, and the
+    catalog reload after another connection's commit (`Database::Reload`) brings new privileges
+    to other connections; the server's login path already reads the latest users.
+  - **Tests**: a privilege-matrix test (users × statements × objects → allowed or the exact
+    error), run embedded with `Session::SetUser` and through the server.
 - **Part 11, hardening and v2.0.** Long fuzzing (add a fuzzer that runs statements, not just the
   parser) and differential campaigns, benchmarks across layouts, the docs site (MkDocs Material
   with `mike`, keeping v1's site), and packages.

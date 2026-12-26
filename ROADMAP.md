@@ -262,4 +262,16 @@ The order after Part 4 can change.
   - Done-when criterion met: results match with and without indexes (80,000 differential
     queries compared with SQLite both ways, and 60,000 targeted queries), and the B+tree and
     hash index model tests pass (B+tree: eight seeds of about 500,000 operations per page size).
-- **Next:** Part 9 (transactions), then the review of Parts 4 to 9 and the push.
+- **Part 9: in review** (branch `v2/part_9`).
+  - `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `ROLLBACK TO` and `RELEASE`; autocommit for
+    each top-level statement; a failed statement inside a transaction changes nothing; `TRY`
+    undoes its block before `CATCH`.
+  - A page-level write-ahead log with commit frames, checkpoints and crash recovery
+    ([the storage chapter](docs/internals/storage.md)); one writer with snapshot readers, many
+    connections per process (the server gives each client one), and a file lock against other
+    processes.
+  - Done-when criterion met: a crash injected at every one of a workload's 26,456 I/O points
+    (with random survival of unsynced sectors, and crashes during recovery too) recovers to
+    exactly the committed transactions; the pager's model test does the same with random
+    faults and savepoints.
+- **Next:** Part 10 (access control), then the review of Parts 4 to 10.
