@@ -1,28 +1,31 @@
-# Part 12 benchmarks (in progress, not released)
+# Part 12 benchmarks (not released)
 
-Measured on 2026-12-26 with `mapsql_bench` (release build, files on NVMe, Intel Core i5-13450HX) at
-commit 882ec65b, before the 64 MiB default cache (519a0a1b). Compare with
+Measured on 2026-12-27 with `mapsql_bench` and a customer-load program (release build, files on
+NVMe, Intel Core i5-13450HX, nothing else running) at commit 4196cdf7; the batch fix after it
+(f1307420) changes none of these workloads. Compare with
 [the 2.0.0 numbers](../../docs/results/benchmark-2.0.0.md).
 
 ## Main suite
+
 
 #### 10000 rows
 
 | Workload | MapSQL row | MapSQL column | MapSQL pax | SQLite 3.55.0 |
 |---|---:|---:|---:|---:|
-| bulk load (one transaction) (rows/s) | 47.8k | 63.3k | 47.9k | 809.6k |
-| insert, a commit each (commits/s) | 965.0 | 1.1k | 879.6 | 721.3 |
-| insert, one commit for all (rows/s) | 90.2k | 59.9k | 80.3k | 232.6k |
-| lookup by primary key (queries/s) | 428.5k | 430.9k | 403.6k | 763.8k |
-| lookup, no index (scan) (queries/s) | 3.7k | 15.9k | 13.3k | 4.1k |
-| lookup, with an index (queries/s) | 439.5k | 420.9k | 333.3k | 837.2k |
-| range of 100 keys (queries/s) | 22.3k | 16.8k | 21.4k | 173.9k |
-| update by key (rows/s) | 28.2k | 37.0k | 59.0k | 598.5k |
-| aggregate by group (rows scanned/s) | 6.18M | 17.44M | 16.06M | 4.42M |
-| filtered aggregate (rows scanned/s) | 11.90M | 22.66M | 20.24M | 22.46M |
-| time window, no index (queries/s) | 2.1k | 6.8k | 5.5k | 4.2k |
-| time window, zone map or index (queries/s) | 3.0k | 9.0k | 7.3k | 22.1k |
-| delete a tenth (rows/s) | 67.3k | 30.5k | 8.3k | 7.6k |
+| bulk load (one transaction) (rows/s) | 184.4k | 116.0k | 92.6k | 1.20M |
+| bulk load, batches of 1,000 (MapSQL's batch call) (rows/s) | 133.6k | 63.8k | 106.9k | 1.27M |
+| insert, a commit each (commits/s) | 1.7k | 1.7k | 1.5k | 700.9 |
+| insert, one commit for all (rows/s) | 64.5k | 82.4k | 114.8k | 179.7k |
+| lookup by primary key (queries/s) | 411.8k | 421.1k | 469.1k | 577.1k |
+| lookup, no index (scan) (queries/s) | 3.7k | 16.7k | 13.3k | 4.2k |
+| lookup, with an index (queries/s) | 424.6k | 426.4k | 339.7k | 959.0k |
+| range of 100 keys (queries/s) | 22.3k | 17.0k | 21.6k | 179.2k |
+| update by key (rows/s) | 70.8k | 49.2k | 62.5k | 423.5k |
+| aggregate by group (rows scanned/s) | 10.80M | 17.60M | 15.79M | 4.63M |
+| filtered aggregate (rows scanned/s) | 12.59M | 22.07M | 19.94M | 23.49M |
+| time window, no index (queries/s) | 2.1k | 6.8k | 5.2k | 4.2k |
+| time window, zone map or index (queries/s) | 2.9k | 8.6k | 7.2k | 19.7k |
+| delete a tenth (rows/s) | 101.0k | 91.8k | 102.2k | 147.0k |
 
 Every engine gave the same answers: yes
 
@@ -30,19 +33,20 @@ Every engine gave the same answers: yes
 
 | Workload | MapSQL row | MapSQL column | MapSQL pax | SQLite 3.55.0 |
 |---|---:|---:|---:|---:|
-| bulk load (one transaction) (rows/s) | 105.8k | 54.6k | 94.9k | 608.6k |
-| insert, a commit each (commits/s) | 1.7k | 1.5k | 903.1 | 770.2 |
-| insert, one commit for all (rows/s) | 88.5k | 58.1k | 69.9k | 199.4k |
-| lookup by primary key (queries/s) | 228.7k | 355.5k | 220.2k | 404.8k |
-| lookup, no index (scan) (queries/s) | 155.5 | 1.9k | 215.7 | 318.5 |
-| lookup, with an index (queries/s) | 313.1k | 299.4k | 277.6k | 948.5k |
-| range of 100 keys (queries/s) | 24.4k | 16.4k | 22.8k | 122.8k |
-| update by key (rows/s) | 20.3k | 20.5k | 34.3k | 23.8k |
-| aggregate by group (rows scanned/s) | 7.62M | 18.32M | 10.03M | 3.30M |
-| filtered aggregate (rows scanned/s) | 8.51M | 24.55M | 11.34M | 18.71M |
-| time window, no index (queries/s) | 121.8 | 878.8 | 174.9 | 307.3 |
-| time window, zone map or index (queries/s) | 2.0k | 7.7k | 4.6k | 15.4k |
-| delete a tenth (rows/s) | 116.0k | 96.5k | 64.6k | 263.1k |
+| bulk load (one transaction) (rows/s) | 190.4k | 114.6k | 163.1k | 388.6k |
+| bulk load, batches of 1,000 (MapSQL's batch call) (rows/s) | 432.9k | 240.7k | 232.9k | 516.9k |
+| insert, a commit each (commits/s) | 1.7k | 998.0 | 1.6k | 692.4 |
+| insert, one commit for all (rows/s) | 68.9k | 64.4k | 72.0k | 191.6k |
+| lookup by primary key (queries/s) | 265.2k | 286.6k | 283.0k | 369.2k |
+| lookup, no index (scan) (queries/s) | 323.6 | 1.9k | 1.3k | 308.5 |
+| lookup, with an index (queries/s) | 325.4k | 324.3k | 292.0k | 727.9k |
+| range of 100 keys (queries/s) | 28.8k | 16.5k | 25.3k | 121.7k |
+| update by key (rows/s) | 52.6k | 38.2k | 26.4k | 52.9k |
+| aggregate by group (rows scanned/s) | 10.51M | 18.69M | 14.95M | 3.25M |
+| filtered aggregate (rows scanned/s) | 12.13M | 24.20M | 20.70M | 18.23M |
+| time window, no index (queries/s) | 173.2 | 853.3 | 654.8 | 279.8 |
+| time window, zone map or index (queries/s) | 2.1k | 7.7k | 6.0k | 16.3k |
+| delete a tenth (rows/s) | 147.0k | 114.8k | 161.1k | 96.0k |
 
 Every engine gave the same answers: yes
 
@@ -50,79 +54,94 @@ Every engine gave the same answers: yes
 
 | Workload | MapSQL row | MapSQL column | MapSQL pax | SQLite 3.55.0 |
 |---|---:|---:|---:|---:|
-| bulk load (one transaction) (rows/s) | 98.4k | 57.0k | 87.7k | 1.05M |
-| insert, a commit each (commits/s) | 1.6k | 1.6k | 1.7k | 720.7 |
-| insert, one commit for all (rows/s) | 83.1k | 60.1k | 75.4k | 203.4k |
-| lookup by primary key (queries/s) | 50.9k | 59.5k | 52.9k | 300.3k |
-| lookup, no index (scan) (queries/s) | 15.4 | 115.9 | 21.6 | 25.6 |
-| lookup, with an index (queries/s) | 71.6k | 69.8k | 72.1k | 683.0k |
-| range of 100 keys (queries/s) | 18.5k | 12.5k | 17.1k | 106.4k |
-| update by key (rows/s) | 13.1k | 10.1k | 11.1k | 20.5k |
-| aggregate by group (rows scanned/s) | 7.93M | 16.13M | 10.10M | 2.87M |
-| filtered aggregate (rows scanned/s) | 8.88M | 20.33M | 11.84M | 17.61M |
-| time window, no index (queries/s) | 13.1 | 59.9 | 18.9 | 26.1 |
-| time window, zone map or index (queries/s) | 1.8k | 5.4k | 3.1k | 14.8k |
-| delete a tenth (rows/s) | 77.3k | 75.1k | 82.7k | 158.4k |
+| bulk load (one transaction) (rows/s) | 185.4k | 113.5k | 160.9k | 1.03M |
+| bulk load, batches of 1,000 (MapSQL's batch call) (rows/s) | 420.9k | 247.1k | 320.0k | 1.06M |
+| insert, a commit each (commits/s) | 1.5k | 1.5k | 1.6k | 701.4 |
+| insert, one commit for all (rows/s) | 93.4k | 75.6k | 78.7k | 164.6k |
+| lookup by primary key (queries/s) | 52.5k | 60.9k | 51.8k | 279.0k |
+| lookup, no index (scan) (queries/s) | 14.2 | 179.6 | 19.3 | 24.8 |
+| lookup, with an index (queries/s) | 70.5k | 69.1k | 70.5k | 683.5k |
+| range of 100 keys (queries/s) | 18.8k | 12.8k | 18.0k | 103.5k |
+| update by key (rows/s) | 10.8k | 10.7k | 19.0k | 27.6k |
+| aggregate by group (rows scanned/s) | 7.55M | 18.30M | 9.84M | 2.84M |
+| filtered aggregate (rows scanned/s) | 8.36M | 24.40M | 11.24M | 17.38M |
+| time window, no index (queries/s) | 12.1 | 88.8 | 16.6 | 25.4 |
+| time window, zone map or index (queries/s) | 1.8k | 5.5k | 3.3k | 14.8k |
+| delete a tenth (rows/s) | 83.9k | 89.0k | 99.9k | 142.2k |
 
 Every engine gave the same answers: yes
 
 ## Wide suite (`--suite wide`)
+
+
 #### 100000 rows
 
 | Workload | MapSQL row | MapSQL column | MapSQL hybrid | SQLite 3.55.0 |
 |---|---:|---:|---:|---:|
-| bulk load (one transaction) (rows/s) | 23.7k | 11.9k | 22.0k | 156.6k |
-| fetch an order's hot columns (queries/s) | 88.2k | 78.0k | 102.2k | 404.1k |
-| update an order's status (rows/s) | 16.2k | 5.0k | 12.6k | 65.9k |
-| fetch a whole order (queries/s) | 45.7k | 10.6k | 43.2k | 322.7k |
-| revenue by region (rows scanned/s) | 1.99M | 24.53M | 11.97M | 2.16M |
-| revenue of shipped orders (rows scanned/s) | 1.97M | 26.40M | 12.56M | 3.73M |
+| bulk load (one transaction) (rows/s) | 37.7k | 20.6k | 38.8k | 162.3k |
+| fetch an order's hot columns (queries/s) | 92.6k | 85.4k | 110.2k | 380.7k |
+| update an order's status (rows/s) | 18.3k | 6.0k | 17.8k | 29.5k |
+| fetch a whole order (queries/s) | 43.5k | 12.1k | 43.4k | 306.3k |
+| revenue by region (rows scanned/s) | 1.78M | 23.87M | 13.67M | 2.18M |
+| revenue of shipped orders (rows scanned/s) | 1.76M | 24.83M | 13.99M | 3.62M |
 
 Every engine gave the same answers: yes
-#### 1000000 rows
-
-| Workload | MapSQL row | MapSQL column | MapSQL hybrid | SQLite 3.55.0 |
-|---|---:|---:|---:|---:|
-| bulk load (one transaction) (rows/s) | 21.9k | 11.7k | 22.0k | 179.6k |
-| fetch an order's hot columns (queries/s) | 5.1k | 5.7k | 6.2k | 295.7k |
-| update an order's status (rows/s) | 13.3k | 3.4k | 6.6k | 59.7k |
-| fetch a whole order (queries/s) | 5.7k | 3.9k | 5.6k | 235.0k |
-| revenue by region (rows scanned/s) | 1.73M | 20.65M | 11.12M | 2.26M |
-| revenue of shipped orders (rows scanned/s) | 1.71M | 22.01M | 11.49M | 4.51M |
-
-**Disagreement**: MapSQL row gives 124717637.000000 for shipped revenue, SQLite 124760064.000000
-
-**Disagreement**: MapSQL column gives 124704211.000000 for shipped revenue, SQLite 124760064.000000
-
-**Disagreement**: MapSQL hybrid gives 124712753.000000 for shipped revenue, SQLite 124760064.000000
-
-Every engine gave the same answers: NO
-
 
 #### 1000000 rows
 
 | Workload | MapSQL row | MapSQL column | MapSQL hybrid | SQLite 3.55.0 |
 |---|---:|---:|---:|---:|
-| bulk load (one transaction) (rows/s) | 19.6k | 11.5k | 22.4k | 175.0k |
-| fetch an order's hot columns (queries/s) | 4.9k | 5.8k | 6.2k | 287.3k |
-| update an order's status (rows/s) | 10.1k | 3.2k | 6.7k | 48.9k |
-| fetch a whole order (queries/s) | 5.7k | 3.9k | 5.6k | 235.0k |
-| revenue by region (rows scanned/s) | 1.71M | 21.02M | 11.19M | 2.25M |
-| revenue of shipped orders (rows scanned/s) | 1.73M | 22.20M | 11.35M | 4.16M |
+| bulk load (one transaction) (rows/s) | 37.1k | 20.1k | 37.6k | 172.7k |
+| fetch an order's hot columns (queries/s) | 4.9k | 5.8k | 6.2k | 263.2k |
+| update an order's status (rows/s) | 13.8k | 3.5k | 5.9k | 15.6k |
+| fetch a whole order (queries/s) | 5.6k | 3.7k | 5.5k | 231.6k |
+| revenue by region (rows scanned/s) | 1.59M | 24.25M | 10.87M | 2.35M |
+| revenue of shipped orders (rows scanned/s) | 1.58M | 26.01M | 11.08M | 4.34M |
 
 Every engine gave the same answers: yes
 
 ## Timeseries suite (`--suite timeseries`)
 
+
 #### 1000000 rows
 
 | Workload | MapSQL row | MapSQL column | SQLite 3.55.0 |
 |---|---:|---:|---:|
-| ingest, 1,000 events a commit (rows/s) | 165.8k | 98.8k | 362.8k |
-| average of the last 1% (queries/s) | 1.5k | 3.8k | 2.0k |
-| average and alarms of a quarter (queries/s) | 71.8 | 213.5 | 76.3 |
-| a quarter's events, peak and energy (queries/s) | 2.2k | 3.4k | 59.8 |
-| a quarter's report by sensor (queries/s) | 41.1 | 72.5 | 16.0 |
-| retention: delete the oldest tenth (rows/s) | 3.99M | 2.16M | 2.75M |
+| ingest, 1,000 events a commit (rows/s) | 178.5k | 135.5k | 329.5k |
+| ingest, a batch of 1,000 a commit (MapSQL's batch call) (rows/s) | 565.2k | 354.6k | 413.2k |
+| average of the last 1% (queries/s) | 1.7k | 4.2k | 2.0k |
+| average and alarms of a quarter (queries/s) | 91.3 | 267.2 | 75.2 |
+| a quarter's events, peak and energy (queries/s) | 2.5k | 3.1k | 58.7 |
+| a quarter's report by sensor (queries/s) | 45.8 | 77.4 | 15.8 |
+| retention: delete the oldest tenth (rows/s) | 4.23M | 2.15M | 708.9k |
 
 Every engine gave the same answers: yes
+
+## Loading customers
+
+Ten columns (id primary key, name, email, country, city, segment, signup, orders, lifetime
+value, active). Bulk: one transaction; ingest: a commit every 1,000 rows; batches: MapSQL's
+`mapsql_add_batch`/`mapsql_run_batch`, 1,000 rows a run. Sizes are the files after closing.
+
+```text
+sqlite bulk 1000000 rows: 0.96 s, 1036518 rows/s, 107798528 bytes (file 107798528 + log 0)
+row bulk 1000000 rows: 5.47 s, 182658 rows/s, 181321728 bytes (file 181321728 + log 0)
+row (batches) bulk 1000000 rows: 2.47 s, 404431 rows/s, 181321728 bytes (file 181321728 + log 0)
+column bulk 1000000 rows: 9.31 s, 107447 rows/s, 188452864 bytes (file 188452864 + log 0)
+column (batches) bulk 1000000 rows: 4.73 s, 211196 rows/s, 188452864 bytes (file 188452864 + log 0)
+sqlite ingest 1000000 rows: 3.19 s, 313417 rows/s, 107798528 bytes (file 107798528 + log 0)
+row ingest 1000000 rows: 6.32 s, 158173 rows/s, 181321728 bytes (file 181321728 + log 0)
+row (batches) ingest 1000000 rows: 3.59 s, 278469 rows/s, 181321728 bytes (file 181321728 + log 0)
+column ingest 1000000 rows: 10.59 s, 94411 rows/s, 188452864 bytes (file 188452864 + log 0)
+column (batches) ingest 1000000 rows: 5.56 s, 179828 rows/s, 188452864 bytes (file 188452864 + log 0)
+sqlite bulk 5000000 rows: 4.38 s, 1140637 rows/s, 551751680 bytes (file 551751680 + log 0)
+row bulk 5000000 rows: 28.19 s, 177358 rows/s, 927551488 bytes (file 927551488 + log 0)
+row (batches) bulk 5000000 rows: 14.15 s, 353414 rows/s, 927551488 bytes (file 927551488 + log 0)
+column bulk 5000000 rows: 47.83 s, 104538 rows/s, 950669312 bytes (file 950669312 + log 0)
+column (batches) bulk 5000000 rows: 24.93 s, 200565 rows/s, 950669312 bytes (file 950669312 + log 0)
+sqlite ingest 5000000 rows: 15.51 s, 322338 rows/s, 551751680 bytes (file 551751680 + log 0)
+row ingest 5000000 rows: 32.13 s, 155615 rows/s, 927551488 bytes (file 927551488 + log 0)
+row (batches) ingest 5000000 rows: 18.15 s, 275434 rows/s, 927551488 bytes (file 927551488 + log 0)
+column ingest 5000000 rows: 54.53 s, 91701 rows/s, 950669312 bytes (file 950669312 + log 0)
+column (batches) ingest 5000000 rows: 29.21 s, 171147 rows/s, 950669312 bytes (file 950669312 + log 0)
+```

@@ -1,6 +1,6 @@
 ## Python inventory
 
-Measured with `examples/apps/run_all.sh` on 2026-12-26: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
+Measured with `examples/apps/run_all.sh` on 2026-12-27: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
 local NVMe disk. Your numbers will differ; the ratios are what to look at.
 
 
@@ -8,9 +8,9 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.
 
 | Engine | orders/s | order totals/s | sales report (ms) |
 |---|---:|---:|---:|
-| MapSQL row | 883 | 49138 | 0.91 |
-| MapSQL column | 802 | 54625 | 0.88 |
-| sqlite3 3.55.0 | 1258 | 98126 | 1.57 |
+| MapSQL row | 778 | 28383 | 0.93 |
+| MapSQL column | 773 | 49938 | 0.37 |
+| sqlite3 3.55.0 | 1199 | 86190 | 1.56 |
 
 The same answers everywhere: yes
 
@@ -18,8 +18,8 @@ The same answers everywhere: yes
 
 | Engine | orders/s | order totals/s | sales report (ms) |
 |---|---:|---:|---:|
-| MapSQL row | 1224 | 81650 | 4.77 |
-| MapSQL column | 1172 | 80607 | 4.67 |
-| sqlite3 3.55.0 | 1911 | 162279 | 8.99 |
+| MapSQL row | 1209 | 105682 | 3.07 |
+| MapSQL column | 1230 | 110781 | 1.76 |
+| sqlite3 3.55.0 | 789 | 380243 | 9.07 |
 
 The same answers everywhere: yes
