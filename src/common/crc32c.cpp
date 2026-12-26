@@ -3,6 +3,14 @@
 #include "common/endian.h"
 
 #include <array>
+#include <cstring>
+
+// x86-64 has an instruction for CRC-32C (SSE 4.2), about ten times faster than the tables; it is
+// used when the CPU has it, checked once. Other machines (and MSVC) use the tables.
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#define MAPSQL_CRC32C_SSE42 1
+#include <nmmintrin.h>
+#endif
 
 namespace mapsql
 {
@@ -40,9 +48,47 @@ constexpr Tables MakeTables()
 
 constexpr Tables kTables = MakeTables();
 
+#ifdef MAPSQL_CRC32C_SSE42
+// The CRC of `data` continuing from `crc`, without the final inversions (the caller does them).
+__attribute__((target("sse4.2"))) std::uint32_t HardwareCrc32c(const std::byte *p, std::size_t n,
+                                                               std::uint32_t crc) noexcept
+{
+    std::uint64_t wide = crc;
+    for (; n >= 8; p += 8, n -= 8)
+    {
+        std::uint64_t word = 0;
+        std::memcpy(&word, p, sizeof(word));
+        wide = _mm_crc32_u64(wide, word);
+    }
+    crc = static_cast<std::uint32_t>(wide);
+    for (; n > 0; ++p, --n)
+    {
+        crc = _mm_crc32_u8(crc, std::to_integer<std::uint8_t>(*p));
+    }
+    return crc;
+}
+
+bool HasHardwareCrc32c() noexcept
+{
+    static const bool has = __builtin_cpu_supports("sse4.2");
+    return has;
+}
+#endif
+
 } // namespace
 
 std::uint32_t Crc32c(std::span<const std::byte> data, std::uint32_t crc) noexcept
+{
+#ifdef MAPSQL_CRC32C_SSE42
+    if (HasHardwareCrc32c())
+    {
+        return ~HardwareCrc32c(data.data(), data.size(), ~crc);
+    }
+#endif
+    return Crc32cTables(data, crc);
+}
+
+std::uint32_t Crc32cTables(std::span<const std::byte> data, std::uint32_t crc) noexcept
 {
     crc = ~crc;
     const std::byte *p = data.data();

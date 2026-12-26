@@ -78,6 +78,8 @@ TEST(Crc32cTest, MatchesTheBitwiseVersionAtEveryLengthAndAlignment)
         {
             const std::span<const std::byte> piece = std::span(data).subspan(offset, length);
             ASSERT_EQ(Crc32c(piece), BitwiseCrc32c(piece)) << offset << " " << length;
+            // The tables too, which the CPU's instruction (when it has one) leaves unused.
+            ASSERT_EQ(Crc32cTables(piece), BitwiseCrc32c(piece)) << offset << " " << length;
         }
     }
 }
