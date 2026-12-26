@@ -153,7 +153,29 @@ The order after Part 4 can change.
 - Long fuzzing and differential-testing campaigns.
 - Benchmarks comparing layouts on transactional and analytical workloads.
 - The complete docs site.
-- Packages on PyPI, npm, crates.io and Go modules.
+- Packages on PyPI, npm, crates.io and Go modules (moved to Part 13).
+
+### Part 12: Closing the gap with SQLite, and where MapSQL wins (`v2/part_12`)
+Asked for on 2026-12-26: cut SQLite's lead on single-row work as far as it goes, and find the
+cases where MapSQL wins by a wide margin, the layout map's among them. In the order agreed:
+- A1: keep each prepared statement's plan between runs. **Done.**
+- B1: scan straight into typed vectors; faster filters. **Done** (more possible: a decoder per
+  column group, selection vectors instead of gathering).
+- A2: reuse the operator tree for one-row statements (allocations are ~40% of a lookup).
+- B2: answer aggregates over whole row groups from per-group totals (count, sum, min, max).
+- B3: retention deletes that drop whole row groups.
+- A4: an index applies the equality it finds; counts need no rows. **Done.**
+- A5: bulk loading: array binding in the C API, `executemany` natively, sorted index builds.
+- A6: a bigger default cache.
+- B5: group commit in the server.
+- The wide-table suite (`mapsql_bench --suite wide`) for the layout map's case. **Done**; its
+  first run found that rows of many short values took an overflow page per value (fixed).
+- Done when: the benchmarks and example apps are measured again and published, with the
+  decisions reviewed.
+
+### Part 13: Packages and platforms
+- Packages on PyPI, npm, crates.io and Go modules; the JavaScript, Go and Rust bindings on
+  Windows; release bundles for more platforms.
 
 ## Testing
 
@@ -293,3 +315,16 @@ The order after Part 4 can change.
     five example apps in five languages that measure what each feature buys.
   - The documentation site, built with MkDocs Material and versioned with `mike` beside v1's.
   - [Results](docs/results/index.md) has every number.
+
+- **Part 12: in progress** (branch `v2/part_12`, local until it's done). A1, B1, A4 and the wide
+  suite are done; decisions so far are in the table below.
+
+| Part 12 decision | Alternatives | Why |
+|---|---|---|
+| Plans are kept per connection, per statement text, in the parse cache (64 texts) | One cache for the database | Plans point into a connection's own catalog objects; no locking |
+| A kept plan is dropped when the schema version changes: any DDL, owner change, or catalog reload (another connection's commit, a rollback) | Tracking which tables each plan uses | Simple and safe; the reload already happens. Coarse: another connection's commit of any kind drops every plan |
+| Parameters bind as typed slots; a plan is kept for one set of parameter types. A NULL, or a value a function looks at while binding, isn't kept | Re-planning per value | The common case (same types every run) gets the speed; the rest stays exactly as before |
+| Privileges are checked on every run, on the plan as bound | Checking once | GRANT, REVOKE and SetUser take effect at once |
+| No plan is kept while the session has script variables | Tracking which names a plan used | A variable that later shares a column's name must still be an error |
+| A row-format record may fill a page; only values over a quarter page move to overflow chains | A quarter-page record limit (2.0) | A row of many short values took an overflow page per value |
+| An index applies the equality it finds exactly; the scan doesn't check it again (not for REAL or DOUBLE columns) | Always re-checking | Lets counts and lookups skip reading rows; REAL and DOUBLE keys don't match SQL equality for NaN and -0 |
