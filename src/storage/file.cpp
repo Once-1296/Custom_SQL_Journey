@@ -373,7 +373,13 @@ public:
             return Status::Ok();
         }
 #endif
+#if defined(__linux__)
+        // fdatasync: the data, and the metadata needed to read it back (the size), but not
+        // timestamps, which fsync would also wait for. As durable, and what SQLite does.
+        while (fdatasync(fd_) != 0)
+#else
         while (fsync(fd_) != 0)
+#endif
         {
             if (errno != EINTR)
             {
