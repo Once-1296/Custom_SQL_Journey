@@ -393,6 +393,18 @@ their kind.
 show          = "SHOW" "TABLES" | "SHOW" "COLUMNS" "FROM" name_chain | "SHOW" "LAYOUT" name_chain
               | "SHOW" "INDEXES" [ "FROM" name_chain ] ;
 explain       = "EXPLAIN" statement ;
+vacuum        = "VACUUM" [ name_chain ] ;
+```
+
+`VACUUM` writes a table again (every table, without a name), with its rows, indexes and
+constraints as they were, in the current [record format](../internals/storage.md#records): a file
+from MapSQL 2.0 keeps its tables' wide records until then, and `VACUUM` gives them compact ones,
+about a tenth smaller for rows of short text. The pages it frees go back to the file's free list.
+Only superusers run it.
+
+```sql
+VACUUM;            -- every table
+VACUUM orders;     -- one
 ```
 
 ## Statement keywords
@@ -400,7 +412,7 @@ explain       = "EXPLAIN" statement ;
 A statement is recognized by its first word. These words start statements: `SELECT`, `WITH`,
 `VALUES`, `(`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `CREATE`, `DROP`, `ALTER`, `BEGIN`,
 `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `GRANT`, `REVOKE`, `LET`, `SET`, `IF`, `WHILE`, `FOR`,
-`BREAK`, `CONTINUE`, `RETURN`, `RAISE`, `TRY`, `CALL`, `SHOW` and `EXPLAIN`.
+`BREAK`, `CONTINUE`, `RETURN`, `RAISE`, `TRY`, `CALL`, `SHOW`, `EXPLAIN` and `VACUUM`.
 
 ## Decisions
 

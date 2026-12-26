@@ -20,17 +20,30 @@ namespace mapsql
 //     null bitmap     (n + 7) / 8 bytes; bit i (in byte i / 8, from the low bit) is set when
 //                     column i is NULL
 //     fixed area      each column in order: a fixed-size type takes its size; TEXT, VARCHAR and
-//                     BLOB take 8 bytes, a u32 offset of their bytes in the record and a u32
-//                     length. A set top bit in the length means the bytes are an overflow
-//                     reference. NULLs keep their space, filled with zeros.
+//                     BLOB take an entry: the offset of their bytes in the record and their
+//                     length, whose set top bit means the bytes are an overflow reference.
+//                     Compact records (RecordVersion::kCompact) give each a u16, 4 bytes in all;
+//                     wide ones (MapSQL 2.0's) a u32, 8 bytes. NULLs keep their space, filled
+//                     with zeros.
 //     variable area   the bytes of the variable-size values
 //
 // so any column can be read without decoding the others. See storage/value_codec.h for how each
 // type is stored.
+// How a record's variable-size entries are written. A table keeps its version in its root page
+// (TableStore), so files written by MapSQL 2.0 (wide records) stay readable as they are.
+enum class RecordVersion : std::uint8_t
+{
+    kWide = 0,    // MapSQL 2.0: 8-byte entries
+    kCompact = 1, // 4-byte entries, for records in pages of up to 32 KiB
+};
+
 class RecordFormat
 {
 public:
-    explicit RecordFormat(std::vector<LogicalType> types);
+    explicit RecordFormat(std::vector<LogicalType> types,
+                          RecordVersion version = RecordVersion::kCompact);
+
+    RecordVersion Version() const noexcept { return version_; }
 
     const std::vector<LogicalType> &Types() const noexcept { return types_; }
     std::size_t ColumnCount() const noexcept { return types_.size(); }
@@ -63,6 +76,18 @@ private:
     Status CheckSize(std::span<const std::byte> record) const;
 
     std::vector<LogicalType> types_;
+    // A variable-size column's entry: its bytes' offset, and the length with the overflow flag.
+    void StoreEntry(std::byte *entry, std::size_t offset, std::size_t length,
+                    bool overflow) const noexcept;
+    struct Entry
+    {
+        std::uint32_t offset;
+        std::uint32_t length;
+        bool overflow;
+    };
+    Entry LoadEntry(const std::byte *entry) const noexcept;
+
+    RecordVersion version_;
     std::vector<std::uint32_t> offsets_; // of each column's fixed-area entry
     std::vector<std::uint32_t> sizes_;   // of each fixed-size column's value; 0 if variable
     std::size_t fixed_end_ = 0;

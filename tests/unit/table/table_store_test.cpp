@@ -42,6 +42,13 @@ Rows ScanAll(TableStore &store, std::span<const std::uint32_t> columns)
     return rows;
 }
 
+// Tables are made with MapSQL 2.0's wide records or the compact ones, either of which a file
+// can hold; reopening reads the version back from the table's root page.
+RecordVersion RandomRecordVersion(std::mt19937_64 &rng)
+{
+    return rng() % 2 == 0 ? RecordVersion::kCompact : RecordVersion::kWide;
+}
+
 // The same, read the way scans read: each row group straight into vectors, reused for the next.
 Rows ScanIntoVectors(TableStore &store, std::span<const std::uint32_t> columns,
                      std::span<const LogicalType> types)
@@ -187,6 +194,62 @@ TEST(TableStoreTest, RowsSurviveReopening)
     EXPECT_EQ(id->Value(), 300u);
 }
 
+TEST(TableStoreTest, CompactRecordsTakeLessRoomThanWideOnes)
+{
+    // The same rows with MapSQL 2.0's 8-byte entries for each TEXT and with 4-byte ones.
+    Disk disk(4096);
+    const std::vector<LogicalType> types = {LogicalType::BigInt(), LogicalType::Text(),
+                                            LogicalType::Text(), LogicalType::Text()};
+    const auto pages_for = [&](RecordVersion version)
+    {
+        Pager &pager = disk.Get();
+        const std::uint32_t before = pager.PageCount() - pager.FreePageCount();
+        auto store = TableStore::Create(pager, types, RowLayout(4), version).Value();
+        for (std::int64_t i = 0; i < 5000; ++i)
+        {
+            EXPECT_TRUE(store
+                            ->Append(std::vector<Value>{Value::BigInt(i),
+                                                        Value::Text("name " + std::to_string(i)),
+                                                        Value::Text("Pune"), Value::Text("ok")})
+                            .IsOk());
+        }
+        EXPECT_EQ(store->GetRecordVersion(), version);
+        return pager.PageCount() - pager.FreePageCount() - before;
+    };
+    const std::uint32_t wide = pages_for(RecordVersion::kWide);
+    const std::uint32_t compact = pages_for(RecordVersion::kCompact);
+    // Rows of 1 + 8 + 3 * 8 + 15 bytes or so against 1 + 8 + 3 * 4 + 15: a quarter fewer pages.
+    EXPECT_LT(compact * 100, wide * 80) << compact << " pages against " << wide;
+}
+
+TEST(TableStoreTest, RecordsAsBigAsTheirPageKeepTheirValues)
+{
+    // A compact entry's offsets and lengths reach 32 KiB, so pages up to that use them and
+    // 64 KiB pages keep wide ones. Four values of just under a quarter page fill a record.
+    for (const std::uint32_t page_size : {32768u, 65536u})
+    {
+        SCOPED_TRACE(page_size);
+        Disk disk(page_size);
+        const std::vector<LogicalType> types(4, LogicalType::Text());
+        auto store = TableStore::Create(disk.Get(), types, RowLayout(4)).Value();
+        EXPECT_EQ(store->GetRecordVersion(),
+                  page_size == 32768 ? RecordVersion::kCompact : RecordVersion::kWide);
+        std::vector<Value> row;
+        for (char letter = 'a'; letter < 'e'; ++letter)
+        {
+            row.push_back(Value::Text(std::string(page_size / 4 - 100, letter)));
+        }
+        const std::uint32_t pages = disk.Get().PageCount();
+        const RowId id = store->Append(row).Value();
+        // The row group's page and its row page: no overflow page.
+        EXPECT_LE(disk.Get().PageCount() - pages, 2u);
+        std::vector<Value> read;
+        const std::vector<std::uint32_t> all = {0, 1, 2, 3};
+        ASSERT_TRUE(store->Get(id, all, read).IsOk());
+        EXPECT_EQ(read, row);
+    }
+}
+
 TEST(TableStoreTest, TheDirectoryGrowsPastItsRootPage)
 {
     // 512-byte pages: the root lists 118 row groups, each directory page 122 more.
@@ -232,6 +295,31 @@ TEST(TableStoreTest, TruncateAndDropGiveEveryPageBack)
     ASSERT_TRUE(store->Append(Row(1, "again", false)).IsOk());
     ASSERT_TRUE(store->Drop().IsOk());
     EXPECT_EQ(disk.Get().FreePageCount() + 1, disk.Get().PageCount());
+}
+
+TEST(TableStoreTest, ATablesRecordVersionOutlastsTruncateAndReopening)
+{
+    for (const RecordVersion version : {RecordVersion::kWide, RecordVersion::kCompact})
+    {
+        Disk disk(4096);
+        const std::vector<LogicalType> types = {LogicalType::BigInt(), LogicalType::Text()};
+        PageId root;
+        {
+            auto store = TableStore::Create(disk.Get(), types, RowLayout(2), version).Value();
+            root = store->Root();
+            ASSERT_TRUE(
+                store->Append(std::vector<Value>{Value::BigInt(1), Value::Text("a")}).IsOk());
+            ASSERT_TRUE(store->Truncate().IsOk());
+            ASSERT_TRUE(
+                store->Append(std::vector<Value>{Value::BigInt(2), Value::Text("b")}).IsOk());
+            ASSERT_TRUE(disk.Get().Flush().IsOk());
+        }
+        disk.Reopen();
+        auto store = TableStore::Open(disk.Get(), root, types, RowLayout(2)).Value();
+        EXPECT_EQ(store->GetRecordVersion(), version);
+        EXPECT_EQ(ScanAll(*store, AllColumns(2)),
+                  (Rows{{0, {Value::BigInt(2), Value::Text("b")}}}));
+    }
 }
 
 int CountPages(Pager &pager, PageType type)
@@ -384,7 +472,7 @@ TEST(LayoutEquivalenceTest, EveryLayoutReadsBackTheSameRows)
             PageId root;
             {
                 Result<std::unique_ptr<TableStore>> created =
-                    TableStore::Create(disk.Get(), types, layout);
+                    TableStore::Create(disk.Get(), types, layout, RandomRecordVersion(rng));
                 ASSERT_TRUE(created.IsOk()) << created.GetStatus();
                 std::unique_ptr<TableStore> store = std::move(created).Value();
                 root = store->Root();
@@ -455,7 +543,8 @@ TEST(TableStoreModelTest, RandomOperationsMatchAModel)
             test::RandomHybridLayout(rng, types.size(), static_cast<std::uint32_t>(pick(3, 70)));
         Disk disk(1024, 8);
         PageId root;
-        std::unique_ptr<TableStore> store = TableStore::Create(disk.Get(), types, layout).Value();
+        std::unique_ptr<TableStore> store =
+            TableStore::Create(disk.Get(), types, layout, RandomRecordVersion(rng)).Value();
         root = store->Root();
         Rows model;
         std::uint64_t next_id = 0;

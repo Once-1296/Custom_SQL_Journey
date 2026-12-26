@@ -73,6 +73,7 @@ MAPSQL_NODE(UpdateStmt, "update-stmt")
 MAPSQL_NODE(Assignment, "assignment")
 MAPSQL_NODE(DeleteStmt, "delete-stmt")
 MAPSQL_NODE(TruncateStmt, "truncate-stmt")
+MAPSQL_NODE(VacuumStmt, "vacuum-stmt")
 MAPSQL_NODE(ReturningClause, "returning-clause")
 
 // Tables, indexes and views.

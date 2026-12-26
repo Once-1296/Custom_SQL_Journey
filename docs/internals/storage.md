@@ -31,7 +31,7 @@ Each page starts with 16 bytes:
 | 0 | 4 | Checksum: CRC-32C of the page number (4 bytes) followed by bytes 4 to the end of the page |
 | 4 | 8 | Reserved for an LSN, 0: the log holds whole pages, so pages need none |
 | 12 | 1 | Page type (below) |
-| 13 | 3 | Reserved, 0 |
+| 13 | 3 | Reserved, 0, except in a table root page, where byte 13 is the table's record version (below) |
 
 The checksum covers the page number too, so a page written in the wrong place is caught as well as
 a damaged one. Reading a page whose checksum doesn't match fails with `Corruption`.
@@ -80,7 +80,16 @@ first free page, or adds a page at the end of the file when the list is empty. A
 back zeroed. Freeing a page that is already free is reported as `Corruption`, because it would
 otherwise make the list loop.
 
-The file never shrinks yet; a later `VACUUM` can move pages and truncate it.
+`VACUUM` gives space back. While it runs the pager **compacts**: it keeps the free pages in
+memory and hands out the lowest-numbered one, so each table written again fills the space at the
+front of the file that the old rows left. Only the first copy has to go past the old end, so that
+table is written once more, into the space freed since, and then the catalog's own tables, whose
+rows changed as the tables moved. At the end the free pages at the end of the file are dropped
+from it (the header's page count goes down) and the rest are linked again, lowest first. The
+checkpoint that writes the new header then truncates the database file, after syncing it, so a
+crash in between leaves a file longer than its header says, which opening accepts. Rolling back
+ends compacting with everything else, and a commit while compacting is refused, since the free
+list in the file isn't kept up to date until it ends.
 
 ## The write-ahead log
 
@@ -244,24 +253,40 @@ A record holds one row's values for a fixed list of column types:
 1. **Null bitmap**: (*n* + 7) / 8 bytes. Bit *i* (in byte *i* / 8, counting from the low bit) is set
    when column *i* is `NULL`.
 2. **Fixed area**: each column in order. A fixed-size type takes its size; a variable-size type
-   takes 8 bytes, a u32 offset of its bytes within the record and a u32 length. When the length's
-   top bit is set, the bytes are an overflow reference. A `NULL` keeps its space, filled with
-   zeros.
+   takes an **entry**, the offset of its bytes within the record and their length. When the
+   length's top bit is set, the bytes are an overflow reference. A `NULL` keeps its space, filled
+   with zeros.
 3. **Variable area**: the bytes of the variable-size values.
 
 Every column starts at a known offset, so one column can be read without decoding the others. When
 a record would be bigger than its page allows, its largest variable-size values move to overflow
 chains, one at a time, until it fits.
 
-For example, `(INTEGER 5, TEXT 'ab', BIGINT NULL)` is 23 bytes:
+Records come in two versions, which differ only in their entries:
+
+| Version | Entry | Used by |
+|---|---|---|
+| 1, compact | 4 bytes: a u16 offset and a u16 length | Tables made since MapSQL 2.1 in files whose pages are 32 KiB or smaller |
+| 0, wide | 8 bytes: a u32 offset and a u32 length | Tables MapSQL 2.0 made, and tables in files of 64 KiB pages |
+
+A u16's top bit is the overflow flag, so a compact entry reaches 32,767 bytes, which is enough for
+any record in a page of up to 32 KiB. Each table keeps its version in byte 13 of its root page,
+where MapSQL 2.0 wrote 0: a file from 2.0 opens, reads and changes as it is, its tables still
+writing wide records. `VACUUM` (or `ALTER TABLE ... SET LAYOUT`) writes a table again, with
+compact records. The four bytes saved for each variable-size value of each row are about a tenth of
+a typical row of short text.
+
+For example, `(INTEGER 5, TEXT 'ab', BIGINT NULL)` is 19 bytes as a compact record:
 
 ```text
 04                          null bitmap: column 2 is NULL
 05 00 00 00                 INTEGER 5
-15 00 00 00  02 00 00 00    TEXT: offset 21, length 2
+11 00  02 00                TEXT: offset 17, length 2
 00 00 00 00 00 00 00 00     the NULL BIGINT's space
 61 62                       'ab'
 ```
+
+and 23 as a wide one, whose entry is `15 00 00 00  02 00 00 00` (offset 21, length 2).
 
 ## Tables
 

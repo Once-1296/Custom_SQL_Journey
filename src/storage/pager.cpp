@@ -165,6 +165,7 @@ Status Pager::EnsureWriting()
 
 void Pager::EndTransaction()
 {
+    compacting_.reset();
     logged_.clear();
     undo_.clear();
     last_undo_.clear();
@@ -189,6 +190,11 @@ Status Pager::Commit()
         return Status::Ok();
     }
     assert(pool_.PinnedFrameCount() == 0 && "a page guard is held across a commit");
+    if (compacting_)
+    {
+        // The header's free list is out of date until EndCompacting.
+        return Status(ErrorCode::kInternal, "a commit while the file is being compacted");
+    }
     const std::vector<PageId> dirty = pool_.DirtyPages();
     // Pages whose newest frame isn't their current version (a savepoint rolled back over it):
     // they are logged again, so that their last frame before the commit mark is right.
@@ -359,6 +365,7 @@ Result<bool> Pager::RollbackTo(std::size_t number)
     header_ = state.header;
     header_changed_ = state.header_changed;
     savepoints_.resize(number + 1);
+    compacting_.reset(); // its free pages are the undone state's no more
     return changed;
 }
 
@@ -435,7 +442,19 @@ Status Pager::WritePage(PageId id, std::span<std::byte> page)
 Result<WriteGuard> Pager::Allocate(PageType type)
 {
     MAPSQL_RETURN_IF_ERROR(EnsureWriting());
-    if (header_.free_list_head.IsValid())
+    if (compacting_ && !compacting_->empty())
+    {
+        const PageId id(*compacting_->begin());
+        MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, Write(id, PageType::kFree));
+        compacting_->erase(compacting_->begin());
+        --header_.free_page_count;
+        header_changed_ = true;
+        const std::span<std::byte> page = guard.Data();
+        std::ranges::fill(page, std::byte{0});
+        SetPageType(page, type);
+        return guard;
+    }
+    if (!compacting_ && header_.free_list_head.IsValid())
     {
         const PageId id = header_.free_list_head;
         MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, Write(id, PageType::kFree));
@@ -479,9 +498,70 @@ Status Pager::Free(PageId id)
     }
     std::ranges::fill(page, std::byte{0});
     SetPageType(page, PageType::kFree);
+    ++header_.free_page_count;
+    header_changed_ = true;
+    if (compacting_)
+    {
+        compacting_->insert(id.Value()); // linked into the list by EndCompacting
+        return Status::Ok();
+    }
     StorePageId(page.data() + kPageHeaderSize, header_.free_list_head);
     header_.free_list_head = id;
-    ++header_.free_page_count;
+    return Status::Ok();
+}
+
+Status Pager::BeginCompacting()
+{
+    MAPSQL_RETURN_IF_ERROR(EnsureWriting());
+    assert(!compacting_);
+    std::set<std::uint32_t> free;
+    for (PageId id = header_.free_list_head; id.IsValid();)
+    {
+        MAPSQL_RETURN_IF_ERROR(CheckPageId(id));
+        if (free.size() >= header_.free_page_count || !free.insert(id.Value()).second)
+        {
+            return Status(ErrorCode::kCorruption, "the database file is damaged: the free list "
+                                                  "is inconsistent");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, Read(id, PageType::kFree));
+        id = LoadPageId(page.Data().data() + kPageHeaderSize);
+    }
+    if (free.size() != header_.free_page_count)
+    {
+        return Status(ErrorCode::kCorruption, "the database file is damaged: the free list "
+                                              "is inconsistent");
+    }
+    compacting_ = std::move(free);
+    return Status::Ok();
+}
+
+Status Pager::EndCompacting()
+{
+    if (!compacting_)
+    {
+        return Status(ErrorCode::kInternal, "the file isn't being compacted");
+    }
+    std::set<std::uint32_t> free = std::move(*compacting_);
+    compacting_.reset();
+    // The free pages at the end of the file go: the file ends after its last page in use. Their
+    // changes in the cache are dropped, so that the commit doesn't log them.
+    while (header_.page_count > 1 && free.contains(header_.page_count - 1))
+    {
+        --header_.page_count;
+        free.erase(header_.page_count);
+        pool_.Discard(PageId(header_.page_count));
+    }
+    header_.free_page_count = static_cast<std::uint32_t>(free.size());
+    // The rest, linked lowest first: that is the order Allocate takes them in.
+    PageId next = PageId::Invalid();
+    for (auto page = free.rbegin(); page != free.rend(); ++page)
+    {
+        const PageId id(*page);
+        MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, Write(id, PageType::kFree));
+        StorePageId(guard.Data().data() + kPageHeaderSize, next);
+        next = id;
+    }
+    header_.free_list_head = next;
     header_changed_ = true;
     return Status::Ok();
 }

@@ -482,6 +482,15 @@ public:
     std::optional<NameChain> Table() const;
 };
 
+// VACUUM [table]
+class VacuumStmt : public Node
+{
+public:
+    MAPSQL_AST_VIEW(VacuumStmt)
+    // The table named, or none for every table.
+    std::optional<NameChain> Table() const;
+};
+
 class ExplainStmt : public Node
 {
 public:

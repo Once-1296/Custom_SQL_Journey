@@ -727,6 +727,7 @@ bool IsStatement(NodeKind kind) noexcept
     case NodeKind::kUpdateStmt:
     case NodeKind::kDeleteStmt:
     case NodeKind::kTruncateStmt:
+    case NodeKind::kVacuumStmt:
     case NodeKind::kCreateTableStmt:
     case NodeKind::kDropTableStmt:
     case NodeKind::kAlterTableStmt:
@@ -1021,6 +1022,11 @@ std::vector<SelectItem> DeleteStmt::Returning() const
 }
 
 std::optional<NameChain> TruncateStmt::Table() const
+{
+    return ViewOfKind<NameChain>(syntax_, NodeKind::kNameChain);
+}
+
+std::optional<NameChain> VacuumStmt::Table() const
 {
     return ViewOfKind<NameChain>(syntax_, NodeKind::kNameChain);
 }

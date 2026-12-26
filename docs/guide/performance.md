@@ -22,10 +22,18 @@ or `PAX`. Lookups and updates of whole rows: `row`. Both: `hybrid`. See
 **Index what you look up.** A B+tree for keys and ranges, hash for exact keys, a zone map for
 columns that grow in order. Every index costs on every write, so index what queries need.
 
-**Keep the cache big enough.** Each connection caches up to 2,048 pages (8 MiB at the default
-4 KiB pages; `DatabaseOptions::cache_pages`). A transaction bigger than the cache still works: its
-pages go to the log early.
+**Keep the cache big enough.** Each connection caches up to 16,384 pages (64 MiB at the default
+4 KiB pages); `?cache_pages=N` in the URI (or `DatabaseOptions::cache_pages`) changes it. Lookups
+slow down once a table is several times bigger than the cache. A transaction bigger than the
+cache still works: its pages go to the log early.
 
-**Mind what's young.** MapSQL's single-row path (parse, bind, plan, execute) costs several
-microseconds; SQLite's costs well under one. For many tiny statements SQLite is faster;
-MapSQL's vectorized executor wins on scans and aggregates.
+**Give space back with `VACUUM`.** Deleted rows leave free pages that new rows reuse, but the file
+doesn't shrink by itself. `VACUUM` writes the tables again at the front of the file and cuts off
+the free end; it also gives tables made by MapSQL 2.0 the smaller records of 2.1. It rewrites
+every row, so run it when the database is quiet.
+
+**Mind what's young.** A prepared statement's run costs about as much as SQLite's on a small
+table, but a lookup in a table of a million rows is still several times slower, and SQLite loads
+data two to three times faster. MapSQL's vectorized executor, layouts, zone maps and per-group
+totals win on scans, aggregates and time ranges; [Case studies](../results/case-studies.md)
+compares the two application by application.

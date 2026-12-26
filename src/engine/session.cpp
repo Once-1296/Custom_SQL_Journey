@@ -1898,6 +1898,64 @@ Result<StatementResult> GrantOrRevoke(Database &database, const SyntaxNode *stat
     return StatementResult{{}, {}, {}, std::nullopt, word};
 }
 
+// VACUUM [table]: writes every table (or the one named) again in the current record format,
+// with its rows, indexes and constraints as they were, and gives the file's unused end back. A
+// file MapSQL 2.0 made keeps its tables' wide records until then. Superusers only.
+Result<StatementResult> Vacuum(Database &database, const ast::VacuumStmt &statement)
+{
+    if (!database.IsSuperuser(database.User()))
+    {
+        return PermissionDenied(database.User(), "VACUUM");
+    }
+    std::vector<std::string> names;
+    if (statement.Table())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(std::string name, TableName(statement.Table()));
+        if (database.FindTable(name) == nullptr)
+        {
+            return Status(ErrorCode::kNotFound, "there is no table " + name);
+        }
+        names.push_back(std::move(name));
+    }
+    else
+    {
+        for (const Table *table : database.Tables())
+        {
+            names.push_back(table->Name());
+        }
+    }
+    // While compacting, new pages are the lowest free ones, so a table's copy fills the space
+    // its old rows and those of the tables before it leave. Only a copy that had to grow the file
+    // ends up past the old end; written once more, it moves into the space freed since, and the
+    // free end of the file goes. (A failure rolls the statement back, which ends compacting.)
+    Pager &pager = database.GetPager();
+    MAPSQL_RETURN_IF_ERROR(pager.BeginCompacting());
+    const auto rewrite = [&](const std::string &name) -> Result<bool>
+    {
+        const std::uint32_t pages = pager.PageCount();
+        MAPSQL_RETURN_IF_ERROR(database.ChangeLayout(name, database.FindTable(name)->GetLayout()));
+        return pager.PageCount() > pages;
+    };
+    std::vector<std::string> grew;
+    for (const std::string &name : names)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const bool grown, rewrite(name));
+        if (grown)
+        {
+            grew.push_back(name);
+        }
+    }
+    for (const std::string &name : grew)
+    {
+        MAPSQL_RETURN_IF_ERROR(rewrite(name).GetStatus());
+    }
+    // The catalog's rows changed as the tables moved, maybe on pages past the old end: they move
+    // last.
+    MAPSQL_RETURN_IF_ERROR(database.RewriteCatalog());
+    MAPSQL_RETURN_IF_ERROR(pager.EndCompacting());
+    return StatementResult{{}, {}, {}, std::nullopt, "VACUUM " + std::to_string(names.size())};
+}
+
 Result<StatementResult> Truncate(Database &database, const ast::TruncateStmt &statement)
 {
     MAPSQL_ASSIGN_OR_RETURN(const std::string name, TableName(statement.Table()));
@@ -2044,6 +2102,8 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
             return RunPlanned(database_, statement, names, call, OptimizeOptions{use_indexes_});
         case NodeKind::kTruncateStmt:
             return Truncate(database_, ast::TruncateStmt(statement));
+        case NodeKind::kVacuumStmt:
+            return Vacuum(database_, ast::VacuumStmt(statement));
         case NodeKind::kExplainStmt:
             return Explain(database_, ast::ExplainStmt(statement), names,
                            OptimizeOptions{use_indexes_});

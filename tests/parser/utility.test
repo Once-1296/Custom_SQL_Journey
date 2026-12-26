@@ -54,3 +54,16 @@ EXPLAIN
 script
   explain-stmt EXPLAIN
 ! 1:8 expected a statement, found end of input
+
+=== VACUUM with and without a table
+VACUUM; VACUUM orders;
+---
+script
+  vacuum-stmt
+    VACUUM
+    ;
+  vacuum-stmt
+    VACUUM
+    name-chain
+      name orders
+    ;

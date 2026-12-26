@@ -453,6 +453,11 @@ public:
     // The same as Commit(), for code written before transactions.
     Status Flush() { return Commit(); }
     Pager &GetPager() noexcept { return *pager_; }
+    // Writes the catalog's own tables again and loads the catalog from them: while the pager is
+    // compacting (VACUUM), that moves them to the front of the file.
+    Status RewriteCatalog();
+    // A setting in mapsql_settings (catalog_version, password_iterations), if it is there.
+    std::optional<std::string> GetSetting(std::string_view name) const;
 
 private:
     Database() = default;

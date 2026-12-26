@@ -69,8 +69,15 @@ class TableStore
 {
 public:
     // Starts empty storage for rows of `types`, stored as `layout` says.
-    static Result<std::unique_ptr<TableStore>> Create(Pager &pager, std::vector<LogicalType> types,
-                                                      Layout layout);
+    // New stores write compact records where the page size allows (RecordVersionFor); `version`
+    // chooses otherwise (tests make MapSQL 2.0's wide records with it).
+    static Result<std::unique_ptr<TableStore>>
+    Create(Pager &pager, std::vector<LogicalType> types, Layout layout,
+           std::optional<RecordVersion> version = std::nullopt);
+    static RecordVersion RecordVersionFor(std::uint32_t page_size) noexcept;
+    // How this table's row-format records are written: kWide for a table MapSQL 2.0 made, until
+    // VACUUM (or ALTER TABLE ... SET LAYOUT) writes it again.
+    RecordVersion GetRecordVersion() const noexcept { return record_version_; }
     // Opens the storage whose root page is `root`.
     static Result<std::unique_ptr<TableStore>> Open(Pager &pager, PageId root,
                                                     std::vector<LogicalType> types, Layout layout);
@@ -136,7 +143,7 @@ private:
         std::vector<PageId> last;
     };
 
-    TableStore(Pager &pager, std::vector<LogicalType> types, Layout layout);
+    TableStore(Pager &pager, std::vector<LogicalType> types, Layout layout, RecordVersion version);
 
     Result<RowGroupInfo> ReadInfo(PageId page);
     Status WriteInfo(PageId page, const RowGroupInfo &info);
@@ -175,6 +182,7 @@ private:
     Layout layout_;
     std::vector<Place> places_;                // per table column
     std::vector<RecordFormat> record_formats_; // per column group
+    RecordVersion record_version_;
     std::vector<std::vector<LogicalType>> group_types_;
     std::vector<std::vector<Encoding>> group_encodings_;
 

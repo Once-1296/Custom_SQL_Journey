@@ -3,6 +3,7 @@
 #include "storage/overflow.h"
 #include "storage/value_codec.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <string>
@@ -13,8 +14,15 @@ namespace mapsql
 namespace
 {
 
-constexpr std::uint32_t kRecordOverflowFlag = 0x8000'0000;
-constexpr std::size_t kVariableEntrySize = 8;
+constexpr std::uint32_t kWideOverflowFlag = 0x8000'0000;
+constexpr std::uint16_t kCompactOverflowFlag = 0x8000;
+// A compact entry's u16 reaches this far, less its overflow bit.
+constexpr std::size_t kLargestCompactRecord = 0x7FFF;
+
+std::size_t EntrySize(RecordVersion version) noexcept
+{
+    return version == RecordVersion::kCompact ? 4 : 8;
+}
 
 bool IsNullAt(std::span<const std::byte> record, std::size_t column)
 {
@@ -23,7 +31,8 @@ bool IsNullAt(std::span<const std::byte> record, std::size_t column)
 
 } // namespace
 
-RecordFormat::RecordFormat(std::vector<LogicalType> types) : types_(std::move(types))
+RecordFormat::RecordFormat(std::vector<LogicalType> types, RecordVersion version)
+    : types_(std::move(types)), version_(version)
 {
     std::size_t offset = (types_.size() + 7) / 8;
     for (const LogicalType &type : types_)
@@ -33,7 +42,7 @@ RecordFormat::RecordFormat(std::vector<LogicalType> types) : types_(std::move(ty
         if (type.IsVariableSize())
         {
             sizes_.push_back(0);
-            offset += kVariableEntrySize;
+            offset += EntrySize(version_);
             variable_reserve_ += kOverflowRefSize;
         }
         else
@@ -45,11 +54,44 @@ RecordFormat::RecordFormat(std::vector<LogicalType> types) : types_(std::move(ty
     fixed_end_ = offset;
 }
 
+void RecordFormat::StoreEntry(std::byte *entry, std::size_t offset, std::size_t length,
+                              bool overflow) const noexcept
+{
+    if (version_ == RecordVersion::kCompact)
+    {
+        assert(offset < kCompactOverflowFlag && length < kCompactOverflowFlag);
+        StoreLe(entry, static_cast<std::uint16_t>(offset));
+        StoreLe(entry + 2,
+                static_cast<std::uint16_t>(length | (overflow ? kCompactOverflowFlag : 0)));
+        return;
+    }
+    StoreLe(entry, static_cast<std::uint32_t>(offset));
+    StoreLe(entry + 4, static_cast<std::uint32_t>(length | (overflow ? kWideOverflowFlag : 0)));
+}
+
+RecordFormat::Entry RecordFormat::LoadEntry(const std::byte *entry) const noexcept
+{
+    if (version_ == RecordVersion::kCompact)
+    {
+        const std::uint16_t length = LoadLe<std::uint16_t>(entry + 2);
+        return {LoadLe<std::uint16_t>(entry),
+                static_cast<std::uint32_t>(length & ~kCompactOverflowFlag),
+                (length & kCompactOverflowFlag) != 0};
+    }
+    const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
+    return {LoadLe<std::uint32_t>(entry), length & ~kWideOverflowFlag,
+            (length & kWideOverflowFlag) != 0};
+}
+
 Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> values, Pager &pager,
                                                     std::size_t max_size,
                                                     std::size_t largest_inline) const
 {
     assert(values.size() == types_.size());
+    if (version_ == RecordVersion::kCompact)
+    {
+        max_size = std::min(max_size, kLargestCompactRecord);
+    }
     assert(max_size >= MinimumSize());
     std::vector<bool> spill(types_.size(), false);
     std::size_t size = fixed_end_;
@@ -98,7 +140,7 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
             continue;
         }
         const std::span<const std::byte> bytes = ValueBytes(values[i]);
-        std::uint32_t length = static_cast<std::uint32_t>(bytes.size());
+        std::size_t length = bytes.size();
         if (spill[i])
         {
             Result<PageId> first = WriteOverflow(pager, bytes);
@@ -112,15 +154,14 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
             }
             chains.push_back(*first);
             StoreOverflowRef({*first, bytes.size()}, record.data() + variable_offset);
-            length = static_cast<std::uint32_t>(kOverflowRefSize) | kRecordOverflowFlag;
+            length = kOverflowRefSize;
         }
         else if (!bytes.empty())
         {
             std::memcpy(record.data() + variable_offset, bytes.data(), bytes.size());
         }
-        StoreLe(entry, static_cast<std::uint32_t>(variable_offset));
-        StoreLe(entry + 4, length);
-        variable_offset += length & ~kRecordOverflowFlag;
+        StoreEntry(entry, variable_offset, length, spill[i]);
+        variable_offset += length;
     }
     assert(variable_offset == size);
     return record;
@@ -149,10 +190,7 @@ Result<StoredField> RecordFormat::FieldAt(std::span<const std::byte> record,
     {
         return StoredField{.null = false, .overflow = false, .bytes = {entry, sizes_[column]}};
     }
-    const std::uint32_t offset = LoadLe<std::uint32_t>(entry);
-    const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
-    const std::uint32_t stored = length & ~kRecordOverflowFlag;
-    const bool overflow = (length & kRecordOverflowFlag) != 0;
+    const auto [offset, stored, overflow] = LoadEntry(entry);
     if (offset < fixed_end_ || std::size_t{offset} + stored > record.size() ||
         (overflow && stored != kOverflowRefSize))
     {
@@ -224,10 +262,9 @@ Status RecordFormat::FreeOverflow(std::span<const std::byte> record, Pager &page
         {
             continue;
         }
-        const std::byte *entry = record.data() + offsets_[column];
-        const std::uint32_t offset = LoadLe<std::uint32_t>(entry);
-        const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
-        if ((length & kRecordOverflowFlag) == 0)
+        const auto [offset, length, overflow] = LoadEntry(record.data() + offsets_[column]);
+        static_cast<void>(length);
+        if (!overflow)
         {
             continue;
         }

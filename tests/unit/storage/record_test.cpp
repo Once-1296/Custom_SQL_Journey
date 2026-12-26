@@ -36,6 +36,9 @@ protected:
         return out;
     }
 
+    void LargestValuesMoveOut(const RecordFormat &format, std::size_t entry);
+    void DamageIsReported(const RecordFormat &format, std::size_t length_at);
+
     std::unique_ptr<Pager> pager_;
 };
 
@@ -91,9 +94,34 @@ TEST_F(RecordTest, NullsRoundTrip)
     EXPECT_EQ(RoundTrip(format, values), values);
 }
 
-TEST_F(RecordTest, TheBytesFollowTheDocumentedLayout)
+TEST_F(RecordTest, CompactRecordsFollowTheDocumentedLayout)
 {
     const RecordFormat format({LogicalType::Integer(), LogicalType::Text(), LogicalType::BigInt()});
+    const std::vector<Value> values = {Value::Integer(5), Value::Text("ab"),
+                                       Value::Null(LogicalType::BigInt())};
+    Result<std::vector<std::byte>> record = format.Encode(values, *pager_, 1000);
+    ASSERT_TRUE(record.IsOk());
+    const std::vector<int> expected = {
+        0x04,                               // null bitmap: column 2 is NULL
+        0x05, 0x00, 0x00, 0x00,             // INTEGER 5
+        0x11, 0x00,                         // the TEXT's bytes start at offset 17
+        0x02, 0x00,                         // and are 2 long
+        0,    0,    0,    0,    0, 0, 0, 0, // the NULL BIGINT keeps its space
+        'a',  'b',                          // the variable area
+    };
+    std::vector<int> actual;
+    for (const std::byte byte : *record)
+    {
+        actual.push_back(std::to_integer<int>(byte));
+    }
+    EXPECT_EQ(actual, expected);
+}
+
+TEST_F(RecordTest, WideRecordsFollowTheDocumentedLayout)
+{
+    // MapSQL 2.0's records, which the tables it made keep.
+    const RecordFormat format({LogicalType::Integer(), LogicalType::Text(), LogicalType::BigInt()},
+                              RecordVersion::kWide);
     const std::vector<Value> values = {Value::Integer(5), Value::Text("ab"),
                                        Value::Null(LogicalType::BigInt())};
     Result<std::vector<std::byte>> record = format.Encode(values, *pager_, 1000);
@@ -130,14 +158,25 @@ TEST_F(RecordTest, ChosenColumnsAreDecodedInTheOrderAsked)
 
 TEST_F(RecordTest, TheLargestValuesMoveToOverflowChains)
 {
-    const RecordFormat format({LogicalType::Text(), LogicalType::Text(), LogicalType::Blob()});
+    for (const auto [version, entry] :
+         {std::pair{RecordVersion::kCompact, 4}, std::pair{RecordVersion::kWide, 8}})
+    {
+        SCOPED_TRACE(entry);
+        LargestValuesMoveOut(
+            RecordFormat({LogicalType::Text(), LogicalType::Text(), LogicalType::Blob()}, version),
+            static_cast<std::size_t>(entry));
+    }
+}
+
+void RecordTest::LargestValuesMoveOut(const RecordFormat &format, std::size_t entry)
+{
     const std::vector<Value> values = {Value::Text(std::string(300, 'a')),
                                        Value::Text(std::string(50, 'b')),
                                        Value::Blob(std::string(2000, 'c'))};
     Result<std::vector<std::byte>> record = format.Encode(values, *pager_, 200);
     ASSERT_TRUE(record.IsOk());
     // The blob and the long text moved out; the 50-byte text fits.
-    EXPECT_EQ(record->size(), 1 + 3 * 8 + 12 + 50 + 12);
+    EXPECT_EQ(record->size(), 1 + 3 * entry + 12 + 50 + 12);
     std::vector<Value> out;
     ASSERT_TRUE(format.DecodeAll(*record, *pager_, out).IsOk());
     EXPECT_EQ(out, values);
@@ -170,20 +209,51 @@ TEST_F(RecordTest, ShortValuesStayInlineAndOnlyLongOnesMoveOut)
     EXPECT_EQ(pager_->PageCount() - pages, 1u);
 }
 
+TEST_F(RecordTest, ACompactRecordStaysWithinWhatItsEntriesReach)
+{
+    // Room for 60,000 bytes, but a compact entry's offset and length stop at 32,767: the longest
+    // value moves out instead.
+    const RecordFormat format({LogicalType::Text(), LogicalType::Text()});
+    const std::vector<Value> values = {Value::Text(std::string(30000, 'a')),
+                                       Value::Text(std::string(20000, 'b'))};
+    Result<std::vector<std::byte>> record = format.Encode(values, *pager_, 60000);
+    ASSERT_TRUE(record.IsOk());
+    EXPECT_EQ(record->size(), 1 + 2 * 4 + 12 + 20000u);
+    std::vector<Value> out;
+    ASSERT_TRUE(format.DecodeAll(*record, *pager_, out).IsOk());
+    EXPECT_EQ(out, values);
+}
+
 TEST_F(RecordTest, MinimumSizeIsWhatTheSmallestRecordTakes)
 {
-    const RecordFormat format({LogicalType::BigInt(), LogicalType::Text(), LogicalType::Text()});
-    EXPECT_EQ(format.MinimumSize(), 1 + 8 + 2 * 8 + 2 * 12);
-    const std::vector<Value> values = {Value::BigInt(1), Value::Text(std::string(100, 'x')),
-                                       Value::Text(std::string(100, 'y'))};
-    Result<std::vector<std::byte>> record = format.Encode(values, *pager_, format.MinimumSize());
-    ASSERT_TRUE(record.IsOk());
-    EXPECT_EQ(record->size(), format.MinimumSize());
+    for (const auto [version, entry] :
+         {std::pair{RecordVersion::kCompact, 4}, std::pair{RecordVersion::kWide, 8}})
+    {
+        const RecordFormat format({LogicalType::BigInt(), LogicalType::Text(), LogicalType::Text()},
+                                  version);
+        EXPECT_EQ(format.MinimumSize(), static_cast<std::size_t>(1 + 8 + 2 * entry + 2 * 12));
+        const std::vector<Value> values = {Value::BigInt(1), Value::Text(std::string(100, 'x')),
+                                           Value::Text(std::string(100, 'y'))};
+        Result<std::vector<std::byte>> record =
+            format.Encode(values, *pager_, format.MinimumSize());
+        ASSERT_TRUE(record.IsOk());
+        EXPECT_EQ(record->size(), format.MinimumSize());
+    }
 }
 
 TEST_F(RecordTest, DamagedRecordsAreReported)
 {
-    const RecordFormat format({LogicalType::Boolean(), LogicalType::Text()});
+    for (const auto [version, length_at] :
+         {std::pair{RecordVersion::kCompact, 4}, std::pair{RecordVersion::kWide, 6}})
+    {
+        SCOPED_TRACE(length_at);
+        DamageIsReported(RecordFormat({LogicalType::Boolean(), LogicalType::Text()}, version),
+                         static_cast<std::size_t>(length_at));
+    }
+}
+
+void RecordTest::DamageIsReported(const RecordFormat &format, std::size_t length_at)
+{
     Result<std::vector<std::byte>> record =
         format.Encode(std::vector<Value>{Value::Boolean(true), Value::Text("abc")}, *pager_, 100);
     ASSERT_TRUE(record.IsOk());
@@ -195,7 +265,7 @@ TEST_F(RecordTest, DamagedRecordsAreReported)
     EXPECT_EQ(format.DecodeColumn(bad_boolean, *pager_, 0).GetStatus().Code(),
               ErrorCode::kCorruption);
     std::vector<std::byte> bad_length = *record;
-    bad_length[6] = std::byte{200};
+    bad_length[length_at] = std::byte{200}; // the TEXT's length, past the record
     EXPECT_EQ(format.DecodeColumn(bad_length, *pager_, 1).GetStatus().Code(),
               ErrorCode::kCorruption);
 }
@@ -265,7 +335,8 @@ TEST_F(RecordTest, RandomRowsRoundTripAndFreeEverything)
             columns.push_back(
                 types[std::uniform_int_distribution<std::size_t>(0, types.size() - 1)(rng)]);
         }
-        const RecordFormat format(columns);
+        const RecordFormat format(columns,
+                                  round % 2 == 0 ? RecordVersion::kCompact : RecordVersion::kWide);
         std::vector<Value> values;
         for (const LogicalType &type : columns)
         {

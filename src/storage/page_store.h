@@ -125,6 +125,8 @@ private:
     std::uint64_t FrameAt(PageId id, std::uint64_t version) const;
     Status CheckpointLocked();
     void EndReadLocked(Snapshot snapshot);
+    // Truncates `file` to `page_count` pages if it is longer.
+    static Status ShrinkTo(PageFile &file, std::uint32_t page_count);
     Status RestartLog();
     void RememberCommit(std::uint64_t version, std::vector<PageId> pages);
 

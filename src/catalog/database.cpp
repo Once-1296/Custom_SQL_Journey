@@ -29,7 +29,9 @@ constexpr std::size_t kSettingsSlot = 6;
 constexpr std::string_view kPasswordIterationsSetting = "password_iterations";
 constexpr std::string_view kCatalogVersionSetting = "catalog_version";
 // 2: mapsql_users has a superuser column.
-constexpr std::uint32_t kCatalogVersion = 2;
+// 3: tables other than the catalog's may have compact records (TableStore); the catalog's own
+//    keep wide ones, so that MapSQL 2.0 can still read them and refuse the file as newer.
+constexpr std::uint32_t kCatalogVersion = 3;
 constexpr std::size_t kUserFields = 6;
 constexpr std::size_t kVersionOneUserFields = 5;
 constexpr std::size_t kIndexesSlot = 7;
@@ -854,30 +856,74 @@ Status Database::Reload()
     return Load();
 }
 
+Status Database::RewriteCatalog()
+{
+    SchemaChanged();
+    const std::pair<std::size_t, TableStore *> stores[] = {
+        {kTablesSlot, tables_.get()},
+        {kColumnsSlot, columns_.get()},
+        {kConstraintsSlot, constraints_.get()},
+        {kViewsSlot, views_.get()},
+        {kRoutinesSlot, routines_.get()},
+        {kUsersSlot, users_.get()},
+        {kSettingsSlot, settings_.get()},
+        {kIndexesSlot, index_store_.get()},
+        {kRolesSlot, roles_.get()},
+        {kMembersSlot, members_.get()},
+        {kGrantsSlot, grants_.get()},
+        {kOwnersSlot, owners_.get()},
+    };
+    for (const auto &[slot, store] : stores)
+    {
+        if (store == nullptr)
+        {
+            continue;
+        }
+        MAPSQL_ASSIGN_OR_RETURN(
+            std::unique_ptr<TableStore> copy,
+            TableStore::Create(*pager_, store->Types(), store->GetLayout(), RecordVersion::kWide));
+        MAPSQL_RETURN_IF_ERROR(store->Scan(AllColumns(store->Types().size()),
+                                           [&](RowId, std::span<const Value> row)
+                                           { return copy->Append(row).GetStatus(); }));
+        MAPSQL_RETURN_IF_ERROR(store->Drop());
+        pager_->SetRoot(slot, copy->Root());
+    }
+    // The rows have new IDs, which the catalog in memory keeps.
+    return Reload();
+}
+
 Status Database::Bootstrap()
 {
-    MAPSQL_ASSIGN_OR_RETURN(tables_, TableStore::Create(*pager_, TablesTypes(), RowLayout(4)));
-    MAPSQL_ASSIGN_OR_RETURN(columns_, TableStore::Create(*pager_, ColumnsTypes(), RowLayout(6)));
-    MAPSQL_ASSIGN_OR_RETURN(constraints_, TableStore::Create(*pager_, ConstraintsTypes(),
-                                                             RowLayout(kConstraintFields)));
+    MAPSQL_ASSIGN_OR_RETURN(
+        tables_, TableStore::Create(*pager_, TablesTypes(), RowLayout(4), RecordVersion::kWide));
+    MAPSQL_ASSIGN_OR_RETURN(
+        columns_, TableStore::Create(*pager_, ColumnsTypes(), RowLayout(6), RecordVersion::kWide));
+    MAPSQL_ASSIGN_OR_RETURN(constraints_,
+                            TableStore::Create(*pager_, ConstraintsTypes(),
+                                               RowLayout(kConstraintFields), RecordVersion::kWide));
     pager_->SetRoot(kTablesSlot, tables_->Root());
     pager_->SetRoot(kColumnsSlot, columns_->Root());
     pager_->SetRoot(kConstraintsSlot, constraints_->Root());
-    MAPSQL_ASSIGN_OR_RETURN(views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3)));
+    MAPSQL_ASSIGN_OR_RETURN(
+        views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3), RecordVersion::kWide));
     pager_->SetRoot(kViewsSlot, views_->Root());
-    MAPSQL_ASSIGN_OR_RETURN(routines_, TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
+    MAPSQL_ASSIGN_OR_RETURN(routines_, TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5),
+                                                          RecordVersion::kWide));
     pager_->SetRoot(kRoutinesSlot, routines_->Root());
-    MAPSQL_ASSIGN_OR_RETURN(users_,
-                            TableStore::Create(*pager_, UsersTypes(), RowLayout(kUserFields)));
+    MAPSQL_ASSIGN_OR_RETURN(
+        users_,
+        TableStore::Create(*pager_, UsersTypes(), RowLayout(kUserFields), RecordVersion::kWide));
     pager_->SetRoot(kUsersSlot, users_->Root());
-    MAPSQL_ASSIGN_OR_RETURN(settings_, TableStore::Create(*pager_, SettingsTypes(), RowLayout(2)));
+    MAPSQL_ASSIGN_OR_RETURN(settings_, TableStore::Create(*pager_, SettingsTypes(), RowLayout(2),
+                                                          RecordVersion::kWide));
     pager_->SetRoot(kSettingsSlot, settings_->Root());
     MAPSQL_RETURN_IF_ERROR(
         SetSetting(std::string(kPasswordIterationsSetting), std::to_string(password_iterations_)));
     MAPSQL_RETURN_IF_ERROR(
         SetSetting(std::string(kCatalogVersionSetting), std::to_string(kCatalogVersion)));
-    MAPSQL_ASSIGN_OR_RETURN(index_store_,
-                            TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields)));
+    MAPSQL_ASSIGN_OR_RETURN(
+        index_store_,
+        TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields), RecordVersion::kWide));
     pager_->SetRoot(kIndexesSlot, index_store_->Root());
     MAPSQL_RETURN_IF_ERROR(LoadAccess());
     return pager_->Flush();
@@ -936,7 +982,8 @@ Status Database::Load()
     {
         // A file from before constraints: add their system table.
         MAPSQL_ASSIGN_OR_RETURN(constraints_, TableStore::Create(*pager_, ConstraintsTypes(),
-                                                                 RowLayout(kConstraintFields)));
+                                                                 RowLayout(kConstraintFields),
+                                                                 RecordVersion::kWide));
         pager_->SetRoot(kConstraintsSlot, constraints_->Root());
     }
 
@@ -974,7 +1021,8 @@ Status Database::Load()
     }
     else
     {
-        MAPSQL_ASSIGN_OR_RETURN(views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3)));
+        MAPSQL_ASSIGN_OR_RETURN(
+            views_, TableStore::Create(*pager_, ViewsTypes(), RowLayout(3), RecordVersion::kWide));
         pager_->SetRoot(kViewsSlot, views_->Root());
     }
     if (const PageId routines_root = pager_->Root(kRoutinesSlot); routines_root.IsValid())
@@ -1030,8 +1078,8 @@ Status Database::Load()
     }
     else
     {
-        MAPSQL_ASSIGN_OR_RETURN(routines_,
-                                TableStore::Create(*pager_, RoutinesTypes(), RowLayout(5)));
+        MAPSQL_ASSIGN_OR_RETURN(routines_, TableStore::Create(*pager_, RoutinesTypes(),
+                                                              RowLayout(5), RecordVersion::kWide));
         pager_->SetRoot(kRoutinesSlot, routines_->Root());
     }
     if (const PageId settings_root = pager_->Root(kSettingsSlot); settings_root.IsValid())
@@ -1068,8 +1116,8 @@ Status Database::Load()
     }
     else
     {
-        MAPSQL_ASSIGN_OR_RETURN(settings_,
-                                TableStore::Create(*pager_, SettingsTypes(), RowLayout(2)));
+        MAPSQL_ASSIGN_OR_RETURN(settings_, TableStore::Create(*pager_, SettingsTypes(),
+                                                              RowLayout(2), RecordVersion::kWide));
         pager_->SetRoot(kSettingsSlot, settings_->Root());
         MAPSQL_RETURN_IF_ERROR(SetSetting(std::string(kPasswordIterationsSetting),
                                           std::to_string(password_iterations_)));
@@ -1125,7 +1173,8 @@ Status Database::Load()
     if (users_ == nullptr)
     {
         MAPSQL_ASSIGN_OR_RETURN(users_,
-                                TableStore::Create(*pager_, UsersTypes(), RowLayout(kUserFields)));
+                                TableStore::Create(*pager_, UsersTypes(), RowLayout(kUserFields),
+                                                   RecordVersion::kWide));
         pager_->SetRoot(kUsersSlot, users_->Root());
         for (UserSchema &user : old_users)
         {
@@ -2084,6 +2133,16 @@ Result<std::string> Database::Secret(std::string_view name, std::size_t size)
     return bytes;
 }
 
+std::optional<std::string> Database::GetSetting(std::string_view name) const
+{
+    const auto setting = settings_by_name_.find(name);
+    if (setting == settings_by_name_.end())
+    {
+        return std::nullopt;
+    }
+    return setting->second.first;
+}
+
 Status Database::SetSetting(const std::string &name, std::string value)
 {
     const std::vector<Value> values = {Value::Text(name), Value::Text(value)};
@@ -2193,8 +2252,9 @@ Status Database::LoadIndexes()
     }
     else
     {
-        MAPSQL_ASSIGN_OR_RETURN(
-            index_store_, TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields)));
+        MAPSQL_ASSIGN_OR_RETURN(index_store_,
+                                TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields),
+                                                   RecordVersion::kWide));
         pager_->SetRoot(kIndexesSlot, index_store_->Root());
     }
     // A file from before Part 8 has no indexes for its keys yet: build them now.
@@ -2586,8 +2646,9 @@ Result<std::unique_ptr<TableStore>> OpenSystemTable(Pager &pager, std::size_t sl
     {
         return TableStore::Open(pager, root, std::move(types), RowLayout(width));
     }
-    MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<TableStore> store,
-                            TableStore::Create(pager, std::move(types), RowLayout(width)));
+    MAPSQL_ASSIGN_OR_RETURN(
+        std::unique_ptr<TableStore> store,
+        TableStore::Create(pager, std::move(types), RowLayout(width), RecordVersion::kWide));
     pager.SetRoot(slot, store->Root());
     return store;
 }

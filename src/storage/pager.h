@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -100,6 +101,16 @@ public:
     // Puts a page on the free list. Nothing may hold a guard on it.
     Status Free(PageId id);
 
+    // ----- Compacting, for VACUUM ---------------------------------------------------------
+    // Until EndCompacting, Allocate takes the lowest-numbered free page, so that whatever is
+    // written again moves towards the front of the file. EndCompacting gives back the free pages
+    // at the end of the file (it shrinks at the next checkpoint) and writes the free list again,
+    // lowest page first. Rolling back ends compacting too, with everything else since; a commit
+    // while compacting is refused.
+    Status BeginCompacting();
+    Status EndCompacting();
+    bool Compacting() const noexcept { return compacting_.has_value(); }
+
     // A page in the file. IDs come from pages, so a bad one means a damaged file: kCorruption.
     Result<ReadGuard> Read(PageId id);
     Result<WriteGuard> Write(PageId id);
@@ -176,6 +187,9 @@ private:
         bool header_changed;
     };
     std::vector<SavepointState> savepoints_;
+
+    // While compacting, the free pages: the free list in the file isn't kept until it ends.
+    std::optional<std::set<std::uint32_t>> compacting_;
 };
 
 } // namespace mapsql

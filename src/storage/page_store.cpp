@@ -140,6 +140,10 @@ Result<std::shared_ptr<PageStore>> PageStore::Open(std::unique_ptr<File> file,
     {
         return DamagedFile("it is truncated");
     }
+    if (!recovered.frames.empty())
+    {
+        MAPSQL_RETURN_IF_ERROR(ShrinkTo(*page_file, header.page_count));
+    }
     return std::shared_ptr<PageStore>(new PageStore(std::move(page_file), std::move(log), options));
 }
 
@@ -437,14 +441,24 @@ Status PageStore::CheckpointLocked()
         std::sort(pages.begin(), pages.end());
         pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
         std::vector<std::byte> page(page_size_);
+        std::optional<std::uint32_t> page_count; // the header's, if it changed
         for (const PageId id : pages)
         {
             const std::uint64_t frame = FrameAt(id, target);
             assert(frame != 0);
             MAPSQL_RETURN_IF_ERROR(wal_->Read(FrameIndex(frame), id, page));
             MAPSQL_RETURN_IF_ERROR(file_->WritePage(id, page));
+            if (id.Value() == 0)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(const FileHeader header, DecodeFileHeader(page));
+                page_count = header.page_count;
+            }
         }
         MAPSQL_RETURN_IF_ERROR(file_->Sync());
+        if (page_count)
+        {
+            MAPSQL_RETURN_IF_ERROR(ShrinkTo(*file_, *page_count));
+        }
         checkpointed_ = target;
     }
     // Everything is in the database file, and no snapshot needs an older version than the
@@ -455,6 +469,20 @@ Status PageStore::CheckpointLocked()
         MAPSQL_RETURN_IF_ERROR(RestartLog());
     }
     return Status::Ok();
+}
+
+Status PageStore::ShrinkTo(PageFile &file, std::uint32_t page_count)
+{
+    // After a VACUUM the file ends sooner. Its header is synced first, so a crash before the
+    // truncation leaves a longer file than the header says, which opening accepts.
+    const std::uint64_t end = std::uint64_t{page_count} * file.PageSize();
+    MAPSQL_ASSIGN_OR_RETURN(const std::uint64_t size, file.GetFile().Size());
+    if (size <= end)
+    {
+        return Status::Ok();
+    }
+    MAPSQL_RETURN_IF_ERROR(file.GetFile().Truncate(end));
+    return file.Sync();
 }
 
 Status PageStore::RestartLog()

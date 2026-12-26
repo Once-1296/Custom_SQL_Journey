@@ -24,6 +24,9 @@ constexpr std::size_t kCountOffset = 20;
 constexpr std::size_t kRowGroupCountOffset = 24; // root only
 constexpr std::size_t kLastDirectoryOffset = 28; // root only
 constexpr std::size_t kLiveRowsOffset = 32;      // root only
+// The root page's header keeps the table's RecordVersion in its first reserved byte, 0 (wide,
+// as MapSQL 2.0 left it) in older files.
+constexpr std::size_t kRecordVersionOffset = 13;
 constexpr std::size_t kRootEntries = 40;
 constexpr std::size_t kDirectoryEntries = 24;
 
@@ -54,8 +57,16 @@ bool BitAt(std::span<const std::byte> bits, std::size_t i)
 
 } // namespace
 
-TableStore::TableStore(Pager &pager, std::vector<LogicalType> types, Layout layout)
-    : pager_(pager), types_(std::move(types)), layout_(std::move(layout)), places_(types_.size())
+RecordVersion TableStore::RecordVersionFor(std::uint32_t page_size) noexcept
+{
+    // A compact entry's u16 offset and length (less its overflow bit) reach 32 KiB.
+    return page_size <= 32768 ? RecordVersion::kCompact : RecordVersion::kWide;
+}
+
+TableStore::TableStore(Pager &pager, std::vector<LogicalType> types, Layout layout,
+                       RecordVersion version)
+    : pager_(pager), types_(std::move(types)), layout_(std::move(layout)), places_(types_.size()),
+      record_version_(version)
 {
     for (std::uint32_t g = 0; g < layout_.groups.size(); ++g)
     {
@@ -68,7 +79,7 @@ TableStore::TableStore(Pager &pager, std::vector<LogicalType> types, Layout layo
             group_types.push_back(types_[columns[i]]);
             group_encodings.push_back(layout_.encodings[columns[i]]);
         }
-        record_formats_.emplace_back(group_types);
+        record_formats_.emplace_back(group_types, version);
         group_types_.push_back(std::move(group_types));
         group_encodings_.push_back(std::move(group_encodings));
     }
@@ -95,9 +106,10 @@ Status TableStore::CheckLayoutFits(std::span<const LogicalType> types, const Lay
             group_types.push_back(types[column]);
             encodings.push_back(layout.encodings[column]);
         }
-        const std::size_t need = layout.groups[g].format == GroupFormat::kRow
-                                     ? RecordFormat(group_types).MinimumSize()
-                                     : ColumnPage::OneRowSize(group_types, encodings);
+        const std::size_t need =
+            layout.groups[g].format == GroupFormat::kRow
+                ? RecordFormat(group_types, RecordVersionFor(page_size)).MinimumSize()
+                : ColumnPage::OneRowSize(group_types, encodings);
         const std::size_t room = layout.groups[g].format == GroupFormat::kRow
                                      ? SlottedPageView::MaxCellSize(page_size)
                                      : page_size;
@@ -114,12 +126,16 @@ Status TableStore::CheckLayoutFits(std::span<const LogicalType> types, const Lay
 }
 
 Result<std::unique_ptr<TableStore>> TableStore::Create(Pager &pager, std::vector<LogicalType> types,
-                                                       Layout layout)
+                                                       Layout layout,
+                                                       std::optional<RecordVersion> version)
 {
     MAPSQL_RETURN_IF_ERROR(CheckLayoutFits(types, layout, pager.PageSize()));
-    std::unique_ptr<TableStore> store(new TableStore(pager, std::move(types), std::move(layout)));
+    const RecordVersion chosen = version.value_or(RecordVersionFor(pager.PageSize()));
+    std::unique_ptr<TableStore> store(
+        new TableStore(pager, std::move(types), std::move(layout), chosen));
     MAPSQL_ASSIGN_OR_RETURN(WriteGuard root, pager.Allocate(PageType::kTableRoot));
     std::byte *data = root.Data().data();
+    data[kRecordVersionOffset] = static_cast<std::byte>(chosen);
     StorePageId(data + kTablePageNextOffset, PageId::Invalid());
     StorePageId(data + kLastDirectoryOffset, root.Id());
     store->root_ = root.Id();
@@ -130,7 +146,19 @@ Result<std::unique_ptr<TableStore>> TableStore::Create(Pager &pager, std::vector
 Result<std::unique_ptr<TableStore>> TableStore::Open(Pager &pager, PageId root,
                                                      std::vector<LogicalType> types, Layout layout)
 {
-    std::unique_ptr<TableStore> store(new TableStore(pager, std::move(types), std::move(layout)));
+    RecordVersion version = RecordVersion::kWide;
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager.Read(root, PageType::kTableRoot));
+        const auto stored = std::to_integer<std::uint8_t>(page.Data()[kRecordVersionOffset]);
+        if (stored > static_cast<std::uint8_t>(RecordVersion::kCompact))
+        {
+            return DamagedFile("a table's records have an unknown version " +
+                               std::to_string(stored));
+        }
+        version = static_cast<RecordVersion>(stored);
+    }
+    std::unique_ptr<TableStore> store(
+        new TableStore(pager, std::move(types), std::move(layout), version));
     store->root_ = root;
     std::uint32_t expected = 0;
     PageId last_directory;

@@ -174,10 +174,12 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   `executemany`, C++'s `AddBatch`/`RunBatch`), appends to the B+tree's last leaf, in-order
   splits that keep nodes three quarters full, in-place appends to column pages, one row check
   per row. A million customers: 10.1 s -> 2.6 s (batches; SQLite 0.9 s), 200 MB -> 181 MB.
-  Left: Go, Rust and JavaScript batches; a batch message in the protocol; smaller records (a
-  file-format change).
-- A6: a bigger default cache.
-- B5: group commit in the server.
+  Then smaller records: 4-byte entries instead of 8 for new tables (181 -> 162 MB), kept per
+  table so that 2.0's files open as they are, and `VACUUM`, which moves a table to them and
+  gives the file's free end back (a million 2.0 customers: 200 -> 162 MB in 4.6 s).
+  Left: Go, Rust and JavaScript batches; a batch message in the protocol.
+- A6: a bigger default cache. **Done** (64 MiB, and `?cache_pages=` in the URI).
+- B5: group commit in the server. Not done: the server still answers one request at a time.
 - The wide-table suite (`mapsql_bench --suite wide`) for the layout map's case. **Done**; its
   first run found that rows of many short values took an overflow page per value (fixed).
 - Done when: the benchmarks and example apps are measured again and published, with the
@@ -326,8 +328,10 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   - The documentation site, built with MkDocs Material and versioned with `mike` beside v1's.
   - [Results](docs/results/index.md) has every number.
 
-- **Part 12: in progress** (branch `v2/part_12`, local until it's done). A1, A2, A4, A5, A6, B1,
-  B2, B3, the wide and timeseries suites are done; decisions so far are in the table below.
+- **Part 12: done** (branch `v2/part_12`, pushed 2026-12-27; not released). A1, A2, A4, A5, A6,
+  B1, B2, B3, compact records with `VACUUM`, and the wide and timeseries suites; B5 is left. The
+  benchmarks and example apps were measured again, and [Case studies](docs/results/case-studies.md)
+  says where MapSQL fits. The decisions below await review.
 
 | Part 12 decision | Alternatives | Why |
 |---|---|---|
@@ -346,3 +350,8 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
 | Python's `executemany` runs batches of a thousand rows; a failed batch changes nothing, earlier ones stay in the transaction, and `changes` is then the last batch's | One batch for everything; per-row statements as before | Memory stays bounded, and it behaves as sqlite3's does on errors |
 | A node split by a key past its end keeps three quarters of its bytes (two thirds of an internal node) | SQLite's one-key new node; always halving | Keeps every node at least a quarter full, which erases and `Check` rely on, while in-order loads fill nodes three quarters |
 | The B+tree remembers its last leaf to append keys in order, checking the page's entry count each time and forgetting it on any other change | A descent per insert | Most bulk loads and logs bring keys in order; the check means a stale memory is never used |
+| Records get a version: compact (4-byte entries, a u16 offset and length) for new tables in pages up to 32 KiB; wide (2.0's 8-byte entries) for 2.0's tables and 64 KiB pages | Changing every file at once; one width for all page sizes | Rows of short text are a tenth smaller (a million customers: 181 -> 162 MB) and 2.0's files open as they are; a u16 can't reach past 32 KiB |
+| Each table keeps its record version in its root page's header (the first reserved byte, 0 in 2.0's files) | A file-wide flag; a catalog column | 2.0 wrote 0 there, so old tables read as wide with no migration step, and a file can hold both while it is moved over |
+| Opening a 2.0 file marks its catalog as version 3, and the catalog's own tables keep wide records | Bumping the catalog version only when the first compact table appears | 2.0 then reads the catalog and refuses the file as "from a newer MapSQL" instead of misreading a compact record; the upgrade on open is how 1 -> 2 worked |
+| `VACUUM [table]` moves tables to compact records, superusers only, and gives back the space it frees | Converting on open; a separate migration tool | Converting is a full rewrite, so it runs when asked; the same statement reclaims deleted rows' space, which nothing did before |
+| VACUUM compacts in place: the pager hands out the lowest free page, a table whose copy grew the file is written once more, then the catalog, and the free end of the file is cut off at the next checkpoint | Copying the database into a new file (SQLite's VACUUM); moving pages with pointer maps | Needs no second file and no page-level pointer tracking; a million 2.0 customers: 200 MB -> 162 MB in 4.6 s |

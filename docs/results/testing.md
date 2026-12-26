@@ -10,7 +10,7 @@ released code repeated each kind of run.
 
 | Where | What |
 |---|---|
-| Linux GCC, Linux GCC + ASan + UBSan, Linux Clang + ASan + UBSan, macOS Clang, Windows MSVC | the whole suite, about 920 tests, warnings as errors |
+| Linux GCC, Linux GCC + ASan + UBSan, Linux Clang + ASan + UBSan, macOS Clang, Windows MSVC | the whole suite, about 970 tests, warnings as errors |
 | `tests/sql/*.test` (18 files) | what statements do, in sqllogictest format, each run under the row, column and PAX layouts |
 | `tests/expressions/*.test`, `tests/parser/*.test`, `tests/lexer/*.test` | what expressions compute, how statements parse, how text splits into tokens |
 | `tests/capi/capi_test.c` | the C API, four ways: the library and the amalgamation, embedded and through a server |
@@ -38,8 +38,9 @@ MAPSQL_TEST_SEED=1000 MAPSQL_TEST_SCALE=250 build/release/tests/mapsql_unit_test
 
 ## Crash recovery at every I/O point
 
-A workload of fourteen transactions (DDL, indexes, a loop, savepoints, `TRY`, `ALTER TABLE`,
-users, a drop) does 26,456 I/O operations on the database file and its log. For each one, the
+A workload of eighteen transactions (DDL, indexes, a loop, savepoints, `TRY`, `ALTER TABLE`,
+users, a drop, and since Part 12 three `VACUUM`s, one of them rolled back) does 30,160 I/O
+operations on the database file and its log (26,456 before the `VACUUM`s). For each one, the
 workload runs on a fresh database that loses power at that operation: everything after it fails,
 and every sector written since its file's last sync keeps or loses its change at random. A fifth
 of the runs lose power again during recovery. Reopening must give exactly the state after the
@@ -51,6 +52,7 @@ tables.
 | Part 9 (the done-when), seed 20261224 | 26,456 | 0 |
 | 2.0 campaign, seeds 7 and 8 (other sectors survive) | 52,912 | 0 |
 | 2.0 final round, on the released code, seed 9 | 26,477 | 0 |
+| Part 12, with `VACUUM` shrinking the file, seed 20261224 | 30,160 | 0 |
 
 ```bash
 MAPSQL_TEST_SEED=7 MAPSQL_TEST_SCALE=1000 build/release/tests/mapsql_unit_tests \

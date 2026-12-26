@@ -48,7 +48,11 @@ const std::vector<std::string> kWorkload = {
     "END TRY; COMMIT",
     "CREATE USER visitor",
     "DROP TABLE notes",
+    "VACUUM", // moves what is left to the front, and the file shrinks at the checkpoint
     "UPDATE items SET stock = id WHERE id > 150",
+    "BEGIN; DELETE FROM items WHERE id > 100; VACUUM; ROLLBACK",
+    "BEGIN; DELETE FROM items WHERE id > 250; VACUUM items; COMMIT",
+    "INSERT INTO items VALUES (1000, 'after the vacuum', 1, 1)",
 };
 
 DatabaseOptions Options()

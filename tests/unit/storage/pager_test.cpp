@@ -407,6 +407,92 @@ TEST(PagerTest, ClosingCopiesTheLogIntoTheDatabaseFile)
     EXPECT_EQ(Marker(*Pager::Open(std::make_unique<MemoryFile>(disk.db)).Value(), PageId(1)), 5);
 }
 
+TEST(PagerTest, CompactingTakesTheLowestFreePagesAndTheFileEndsAfterTheLastUsedOne)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    for (std::uint8_t i = 1; i <= 8; ++i)
+    {
+        AllocateMarked(*pager, i);
+    }
+    ASSERT_TRUE(pager->Free(PageId(2)).IsOk());
+    ASSERT_TRUE(pager->Free(PageId(5)).IsOk());
+    ASSERT_TRUE(pager->Free(PageId(7)).IsOk());
+    ASSERT_TRUE(pager->Commit().IsOk());
+    // The free list would give 7 first; compacting gives the lowest page.
+    ASSERT_TRUE(pager->BeginCompacting().IsOk());
+    EXPECT_EQ(AllocateMarked(*pager, 20), PageId(2));
+    ASSERT_TRUE(pager->Free(PageId(8)).IsOk());
+    ASSERT_TRUE(pager->Free(PageId(6)).IsOk());
+    EXPECT_EQ(AllocateMarked(*pager, 21), PageId(5));
+    // Pages 6, 7 and 8, all free, were the end of the file: they go.
+    ASSERT_TRUE(pager->EndCompacting().IsOk());
+    EXPECT_EQ(pager->PageCount(), 6u);
+    EXPECT_EQ(pager->FreePageCount(), 0u);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    // The checkpoint shortens the database file to match.
+    ASSERT_TRUE(pager->Store()->Checkpoint().IsOk());
+    EXPECT_EQ(disk.db->size(), 6u * pager->PageSize());
+    EXPECT_EQ(AllocateMarked(*pager, 22), PageId(6));
+    ASSERT_TRUE(pager->Commit().IsOk());
+    pager.reset();
+    pager = Pager::Open(std::make_unique<MemoryFile>(disk.db)).Value();
+    const std::vector<int> markers = {Marker(*pager, PageId(1)), Marker(*pager, PageId(2)),
+                                      Marker(*pager, PageId(3)), Marker(*pager, PageId(4)),
+                                      Marker(*pager, PageId(5)), Marker(*pager, PageId(6))};
+    EXPECT_EQ(markers, (std::vector<int>{1, 20, 3, 4, 21, 22}));
+}
+
+TEST(PagerTest, AfterCompactingTheFreePagesAreReusedLowestFirst)
+{
+    const Bytes bytes = NewBytes();
+    const std::unique_ptr<Pager> pager = MustCreate(bytes);
+    for (std::uint8_t i = 1; i <= 6; ++i)
+    {
+        AllocateMarked(*pager, i);
+    }
+    ASSERT_TRUE(pager->BeginCompacting().IsOk());
+    for (const std::uint32_t page : {4u, 2u, 3u})
+    {
+        ASSERT_TRUE(pager->Free(PageId(page)).IsOk());
+    }
+    ASSERT_TRUE(pager->EndCompacting().IsOk());
+    EXPECT_EQ(pager->PageCount(), 7u); // page 6 is still in use
+    ASSERT_TRUE(pager->Commit().IsOk());
+    EXPECT_EQ(AllocateMarked(*pager, 9), PageId(2));
+    EXPECT_EQ(AllocateMarked(*pager, 9), PageId(3));
+    EXPECT_EQ(AllocateMarked(*pager, 9), PageId(4));
+    EXPECT_EQ(AllocateMarked(*pager, 9), PageId(7));
+}
+
+TEST(PagerTest, RollingBackEndsCompactingAndACommitWaitsForItsEnd)
+{
+    const Bytes bytes = NewBytes();
+    const std::unique_ptr<Pager> pager = MustCreate(bytes);
+    for (std::uint8_t i = 1; i <= 4; ++i)
+    {
+        AllocateMarked(*pager, i);
+    }
+    ASSERT_TRUE(pager->Commit().IsOk());
+    const std::size_t savepoint = pager->Savepoint().Value();
+    ASSERT_TRUE(pager->BeginCompacting().IsOk());
+    ASSERT_TRUE(pager->Free(PageId(4)).IsOk());
+    ASSERT_TRUE(pager->Free(PageId(3)).IsOk());
+    ASSERT_TRUE(pager->RollbackTo(savepoint).IsOk());
+    EXPECT_FALSE(pager->Compacting());
+    EXPECT_EQ(pager->FreePageCount(), 0u);
+    EXPECT_EQ(Marker(*pager, PageId(4)), 4);
+    EXPECT_EQ(pager->EndCompacting().Code(), ErrorCode::kInternal);
+    // The free list isn't written until compacting ends, so a commit before then is refused.
+    ASSERT_TRUE(pager->BeginCompacting().IsOk());
+    ASSERT_TRUE(pager->Free(PageId(2)).IsOk());
+    EXPECT_EQ(pager->Commit().Code(), ErrorCode::kInternal);
+    ASSERT_TRUE(pager->EndCompacting().IsOk());
+    ASSERT_TRUE(pager->Commit().IsOk());
+    EXPECT_EQ(pager->FreePageCount(), 1u);
+    EXPECT_EQ(pager->PageCount(), 5u);
+}
+
 TEST(PagerTest, ALogFromAnotherDatabaseIsIgnored)
 {
     Disk disk;

@@ -403,6 +403,7 @@ private:
         using Handler = void (Parser::*)(bool);
         static constexpr std::pair<std::string_view, Handler> kWordStatements[] = {
             {"truncate", &Parser::ParseTruncate},
+            {"vacuum", &Parser::ParseVacuum},
             {"begin", &Parser::ParseBegin},
             {"commit", &Parser::ParseCommit},
             {"rollback", &Parser::ParseRollback},
@@ -1061,6 +1062,19 @@ private:
         Bump(); // TRUNCATE
         Eat(TokenKind::kKwTable);
         ParseNameChain();
+        ParseStatementEnd(top_level);
+        FinishNode();
+    }
+
+    // VACUUM [table]
+    void ParseVacuum(bool top_level)
+    {
+        StartNode(NodeKind::kVacuumStmt);
+        Bump(); // VACUUM
+        if (NthIsName(0))
+        {
+            ParseNameChain();
+        }
         ParseStatementEnd(top_level);
         FinishNode();
     }
