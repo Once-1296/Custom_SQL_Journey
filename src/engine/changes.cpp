@@ -210,7 +210,8 @@ public:
             }
             for (const Row &row : changes.inserted)
             {
-                MAPSQL_RETURN_IF_ERROR(table->Insert(row).GetStatus());
+                // CheckTable checked it, with every new row.
+                MAPSQL_RETURN_IF_ERROR(table->InsertChecked(row).GetStatus());
             }
         }
         return Status::Ok();

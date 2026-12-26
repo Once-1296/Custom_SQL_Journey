@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cassert>
 #include <charconv>
+#include <cstring>
 #include <set>
 #include <utility>
 
@@ -480,8 +481,23 @@ Status Table::CheckRow(std::span<const Value> row) const
             }
             if (column.type.IsText())
             {
-                std::size_t characters = 0;
-                for (std::size_t at = 0; at < bytes.size(); ++characters)
+                // ASCII, most text, is valid UTF-8 with a character a byte: checked eight bytes
+                // at a time, the rest decoded.
+                std::size_t ascii = 0;
+                for (std::uint64_t word = 0; ascii + 8 <= bytes.size(); ascii += 8)
+                {
+                    std::memcpy(&word, bytes.data() + ascii, sizeof(word));
+                    if ((word & 0x8080'8080'8080'8080) != 0)
+                    {
+                        break;
+                    }
+                }
+                while (ascii < bytes.size() && static_cast<unsigned char>(bytes[ascii]) < 0x80)
+                {
+                    ++ascii;
+                }
+                std::size_t characters = ascii;
+                for (std::size_t at = ascii; at < bytes.size(); ++characters)
                 {
                     const Utf8Char c = DecodeUtf8(bytes, at);
                     if (!c.valid)
@@ -546,6 +562,11 @@ Status Table::CheckKeys(std::span<const Value> row) const
 Result<RowId> Table::Insert(std::span<const Value> row)
 {
     MAPSQL_RETURN_IF_ERROR(CheckRow(row));
+    return InsertChecked(row);
+}
+
+Result<RowId> Table::InsertChecked(std::span<const Value> row)
+{
     MAPSQL_RETURN_IF_ERROR(CheckKeys(row));
     MAPSQL_ASSIGN_OR_RETURN(const RowId id, store_->Append(row));
     for (const std::unique_ptr<TableIndex> &index : indexes_)

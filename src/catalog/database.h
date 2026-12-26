@@ -194,6 +194,8 @@ public:
     Status CheckRow(std::span<const Value> row) const;
 
     Result<RowId> Insert(std::span<const Value> row);
+    // The same for a row CheckRow has passed (the statement's constraint checks did).
+    Result<RowId> InsertChecked(std::span<const Value> row);
     Status Delete(RowId id);
     // Deletes these live rows, as Delete one by one would, reading their values only for the
     // indexes that need them (a zone map doesn't).

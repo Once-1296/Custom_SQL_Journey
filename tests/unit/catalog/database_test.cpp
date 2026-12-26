@@ -338,6 +338,12 @@ TEST_F(DatabaseTest, RowsAreCheckedAgainstTheColumns)
     EXPECT_TRUE(orders.Insert(Order(1, "\xC3\xA9t\xC3\xA9", 1)).IsOk()); // characters, not bytes
     EXPECT_EQ(orders.Insert(Order(1, "\xFF", 1)).GetStatus().Message(),
               "the column orders.status: text must be valid UTF-8");
+    // After eight bytes of ASCII too, which are checked a word at a time.
+    EXPECT_TRUE(orders.Insert(Order(1, "abcdefg\xC3\xA9", 1)).IsOk()); // 8 characters
+    EXPECT_EQ(orders.Insert(Order(1, "abcdefgh\xC3\xA9", 1)).GetStatus().Message(),
+              "the column orders.status is VARCHAR(8), but the value has 9 characters");
+    EXPECT_EQ(orders.Insert(Order(1, "abcdefgh\xFF", 1)).GetStatus().Message(),
+              "the column orders.status: text must be valid UTF-8");
     EXPECT_EQ(orders.Insert(Order(1, "new", 1'000'000)).GetStatus().Message(),
               "the column orders.amount is DECIMAL(6, 2), too small for 10000.00");
     EXPECT_TRUE(orders.Insert(Order(1, "new", -999'999)).IsOk());
