@@ -163,7 +163,10 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   column group, selection vectors instead of gathering).
 - A2: reuse the operator tree for one-row statements (allocations are ~40% of a lookup).
 - B2: answer aggregates over whole row groups from per-group totals (count, sum, min, max).
-- B3: retention deletes that drop whole row groups.
+  **Done** (`mapsql_bench --suite timeseries`: a quarter's count, peak and energy over a million
+  events 55× faster than SQLite).
+- B3: retention deletes that drop whole row groups. **Done** as batched deletes (a bitmap write
+  per row group): 2–8× SQLite's rate on the timeseries suite.
 - A4: an index applies the equality it finds; counts need no rows. **Done.**
 - A5: bulk loading: array binding in the C API, `executemany` natively, sorted index builds.
 - A6: a bigger default cache.
@@ -316,8 +319,8 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   - The documentation site, built with MkDocs Material and versioned with `mike` beside v1's.
   - [Results](docs/results/index.md) has every number.
 
-- **Part 12: in progress** (branch `v2/part_12`, local until it's done). A1, B1, A4 and the wide
-  suite are done; decisions so far are in the table below.
+- **Part 12: in progress** (branch `v2/part_12`, local until it's done). A1, B1, B2, B3, A4, the
+  wide and timeseries suites are done; decisions so far are in the table below.
 
 | Part 12 decision | Alternatives | Why |
 |---|---|---|
@@ -328,3 +331,6 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
 | No plan is kept while the session has script variables | Tracking which names a plan used | A variable that later shares a column's name must still be an error |
 | A row-format record may fill a page; only values over a quarter page move to overflow chains | A quarter-page record limit (2.0) | A row of many short values took an overflow page per value |
 | An index applies the equality it finds exactly; the scan doesn't check it again (not for REAL or DOUBLE columns) | Always re-checking | Lets counts and lookups skip reading rows; REAL and DOUBLE keys don't match SQL equality for NaN and -0 |
+| Row-group totals are kept in memory per table store, made on first use and dropped when the group gains or loses a row | Stored in the file with the zone map | No format change, and always exact; the first query over a group reads it once |
+| Totals answer count, min, max, and sums and averages of integers and DECIMALs only; REAL and DOUBLE sums, and integer averages, read the rows | Summing floats per group too | A float sum depends on the order of additions; answers must not depend on how a table is stored |
+| A batched DELETE that meets a row that isn't live keeps the rows before it deleted and fails, as row by row | All or nothing within the batch | The statement's savepoint undoes it either way; the same result as before |
