@@ -324,16 +324,35 @@ class Cursor:
         for number, value in enumerate(values, start=1):
             statement.bind(number, value)
 
+    _BATCH_ROWS = 1000
+
     def executemany(self, sql, seq_of_parameters):
-        """Runs `sql` once for each set of parameters; rowcount is the total changed."""
+        """Runs `sql` once for each set of parameters, in batches of a thousand
+        (mapsql_run_batch): an INSERT ... VALUES (?, ...) takes each batch in one run. A batch
+        that fails changes nothing; those before it stay, in the transaction. rowcount is the
+        total changed."""
+        self._check()
+        self.connection._begin_for(sql)
+        if sql != self._sql or self._statement is None:
+            self._close_statement()
+            self._statement = self.connection._open().prepare(sql)
+            self._sql = sql
+        else:
+            self._statement.reset()
+        self._pending = None
+        self.description = None
         total = 0
-        changed = False
+        rows = 0
         for parameters in seq_of_parameters:
-            self.execute(sql, parameters)
-            if self.rowcount >= 0:
-                total += self.rowcount
-                changed = True
-        self.rowcount = total if changed else -1
+            self._statement.clear_bindings()
+            self._bind(parameters)
+            self._statement.add_batch()
+            rows += 1
+            if rows % self._BATCH_ROWS == 0:
+                total += max(self._statement.run_batch(), 0)
+        if rows % self._BATCH_ROWS != 0:
+            total += max(self._statement.run_batch(), 0)
+        self.rowcount = total if self._statement.changes >= 0 else -1
         return self
 
     def fetchone(self):

@@ -548,6 +548,31 @@ static PyObject *StatementParameterNames(Statement *self, void *unused)
     return names;
 }
 
+static PyObject *StatementAddBatch(Statement *self, PyObject *unused)
+{
+    (void)unused;
+    return StatementIsOpen(self) ? Bound(self, mapsql_add_batch(self->stmt)) : NULL;
+}
+
+/* Runs the batch: the rows changed in all. */
+static PyObject *StatementRunBatch(Statement *self, PyObject *unused)
+{
+    (void)unused;
+    int code;
+    if (!StatementIsOpen(self))
+    {
+        return NULL;
+    }
+    Py_BEGIN_ALLOW_THREADS
+    code = mapsql_run_batch(self->stmt);
+    Py_END_ALLOW_THREADS
+    if (code != MAPSQL_DONE)
+    {
+        return RaiseFromDb(self->connection->db, code);
+    }
+    return PyLong_FromLongLong(mapsql_stmt_changes(self->stmt));
+}
+
 static PyObject *StatementChanges(Statement *self, void *unused)
 {
     (void)unused;
@@ -560,6 +585,10 @@ static PyMethodDef StatementMethods[] = {
      "Sets every parameter to NULL."},
     {"reset", (PyCFunction)StatementReset, METH_NOARGS, "Makes it ready to run again."},
     {"step", (PyCFunction)StatementStep, METH_NOARGS, "The next row as a tuple, or None."},
+    {"add_batch", (PyCFunction)StatementAddBatch, METH_NOARGS,
+     "Adds the values bound now to the batch, as one more row."},
+    {"run_batch", (PyCFunction)StatementRunBatch, METH_NOARGS,
+     "Runs the statement for every row of the batch, as one statement; the rows changed."},
     {"columns", (PyCFunction)StatementColumns, METH_NOARGS, "[(name, type), ...]."},
     {"close", (PyCFunction)StatementClose, METH_NOARGS, "Frees the statement."},
     {NULL, NULL, 0, NULL},

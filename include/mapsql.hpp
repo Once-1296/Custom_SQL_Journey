@@ -231,6 +231,16 @@ public:
     }
     Statement &Reset() { return Done(mapsql_reset(stmt_)); }
 
+    // Batches (mapsql_add_batch): adds the values bound now as one more row.
+    Statement &AddBatch() { return Done(mapsql_add_batch(stmt_)); }
+    // Runs the statement for every row added, as one statement (all of them or none), and
+    // returns the rows changed in all; Step then gives the rows the runs returned, if any.
+    std::int64_t RunBatch()
+    {
+        Check(mapsql_run_batch(stmt_));
+        return mapsql_stmt_changes(stmt_);
+    }
+
     // ----- The current row's columns, counted from 0 -----
 
     int ColumnCount() const noexcept { return mapsql_column_count(stmt_); }

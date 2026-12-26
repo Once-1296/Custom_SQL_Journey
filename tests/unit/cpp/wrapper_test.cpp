@@ -39,6 +39,23 @@ TEST(CppWrapperTest, BindsRunsAndReadsRows)
     EXPECT_EQ(rows.ColumnDeclType(2), "DECIMAL(8, 2)");
 }
 
+TEST(CppWrapperTest, ABatchRunsAsOneStatement)
+{
+    Database db = Shop();
+    Statement insert = db.Prepare("INSERT INTO items VALUES (?, ?, ?)");
+    for (int id = 1; id <= 100; ++id)
+    {
+        insert.BindAll(id, "item", Typed{MAPSQL_TYPE_DECIMAL, "1.50"}).AddBatch();
+    }
+    EXPECT_EQ(insert.RunBatch(), 100);
+    insert.BindAll(101, "new", nullptr).AddBatch().BindAll(1, "again", nullptr).AddBatch();
+    EXPECT_THROW(insert.RunBatch(), Error);
+    Statement count = db.Prepare("SELECT count(*), sum(price) FROM items");
+    ASSERT_TRUE(count.Step());
+    EXPECT_EQ(count.Int64(0), 100);
+    EXPECT_EQ(count.Text(1), "150.00");
+}
+
 TEST(CppWrapperTest, NamedParametersAndTextWithZeroBytes)
 {
     Database db = Shop();

@@ -143,7 +143,25 @@ class CursorTest(unittest.TestCase):
         cursor = db.cursor()
         cursor.executemany("INSERT INTO other VALUES (?)", [(1,), (2,), (3,)])
         self.assertEqual(cursor.rowcount, 3)
-        self.assertEqual(db.changes, 1)
+        self.assertEqual(db.changes, 3)  # the batch is one statement
+
+    def test_executemany_runs_in_batches(self):
+        db = shop()
+        db.execute("CREATE TABLE readings (id BIGINT PRIMARY KEY, value DOUBLE)")
+        cursor = db.cursor()
+        cursor.executemany("INSERT INTO readings VALUES (?, ?)",
+                           ((i, i / 2) for i in range(2500)))
+        self.assertEqual(cursor.rowcount, 2500)
+        self.assertEqual(db.execute("SELECT count(*), sum(value) FROM readings").fetchone(),
+                         (2500, 1561875.0))
+        db.commit()
+        # A failing batch changes nothing; the batches before it stay, until a rollback.
+        rows = [(i, 0.0) for i in range(2500, 4000)] + [(7, 0.0)]
+        with self.assertRaises(mapsql.IntegrityError):
+            cursor.executemany("INSERT INTO readings VALUES (?, ?)", rows)
+        self.assertEqual(db.execute("SELECT count(*) FROM readings").fetchone(), (3500,))
+        db.rollback()
+        self.assertEqual(db.execute("SELECT count(*) FROM readings").fetchone(), (2500,))
 
     def test_a_cursor_runs_the_same_statement_again(self):
         db = shop()
