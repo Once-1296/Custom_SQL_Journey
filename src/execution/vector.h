@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mapsql
@@ -78,6 +79,13 @@ public:
         assert(physical_ == PhysicalType::kFloat);
         nulls_[row] = 0;
         floats_[row] = value;
+    }
+    // The same from bytes, reusing the row's string memory from the batch before.
+    void AssignString(std::size_t row, std::string_view value)
+    {
+        assert(physical_ == PhysicalType::kString);
+        nulls_[row] = 0;
+        strings_[row].assign(value);
     }
     void SetString(std::size_t row, std::string value)
     {

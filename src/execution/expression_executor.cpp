@@ -60,6 +60,9 @@ struct ExpressionEvaluator::Node
     std::vector<std::unique_ptr<Node>> children;
     Vector result;
     std::size_t column = kNoColumn; // where a depth-0 column reference finds its column
+    // A constant or parameter: how many rows of `result` already hold its value, which is the
+    // same for every row of every batch, so each row is written once.
+    std::size_t filled = 0;
     LikeCache like;
     SubqueryResult subquery;
 };
@@ -201,6 +204,92 @@ bool ComparisonHolds(BinaryOp op, int order) noexcept
     default:
         return false;
     }
+}
+
+// A comparison's loop for one type and one operator: `holds` turns CompareRows' order into the
+// answer.
+template <typename Get, typename Holds>
+void CompareLoop(const Vector &left, const Vector &right, const Selection &rows, Vector &out,
+                 Get get, Holds holds)
+{
+    rows.ForEach(
+        [&](std::size_t row)
+        {
+            if (left.IsNull(row) || right.IsNull(row))
+            {
+                out.SetNull(row);
+                return;
+            }
+            const auto x = get(left, row);
+            const auto y = get(right, row);
+            out.SetInteger(row, holds(x < y ? -1 : y < x ? 1 : 0) ? 1 : 0);
+        });
+}
+
+template <typename Get>
+void CompareLoopFor(BinaryOp op, const Vector &left, const Vector &right, const Selection &rows,
+                    Vector &out, Get get)
+{
+    switch (op)
+    {
+    case BinaryOp::kEqual:
+        return CompareLoop(left, right, rows, out, get, [](int order) { return order == 0; });
+    case BinaryOp::kNotEqual:
+        return CompareLoop(left, right, rows, out, get, [](int order) { return order != 0; });
+    case BinaryOp::kLess:
+        return CompareLoop(left, right, rows, out, get, [](int order) { return order < 0; });
+    case BinaryOp::kLessEqual:
+        return CompareLoop(left, right, rows, out, get, [](int order) { return order <= 0; });
+    case BinaryOp::kGreater:
+        return CompareLoop(left, right, rows, out, get, [](int order) { return order > 0; });
+    default:
+        return CompareLoop(left, right, rows, out, get, [](int order) { return order >= 0; });
+    }
+}
+
+// A comparison of two vectors stored alike (one physical type and, for numbers stored as
+// integers, one scale), in one loop with no per-row dispatch: what CompareValues would give.
+// False if the vectors aren't alike or `op` isn't a comparison.
+bool CompareAlike(BinaryOp op, const Vector &left, const Vector &right, const Selection &rows,
+                  Vector &out)
+{
+    switch (op)
+    {
+    case BinaryOp::kEqual:
+    case BinaryOp::kNotEqual:
+    case BinaryOp::kLess:
+    case BinaryOp::kLessEqual:
+    case BinaryOp::kGreater:
+    case BinaryOp::kGreaterEqual:
+        break;
+    default:
+        return false;
+    }
+    if (left.Physical() != right.Physical())
+    {
+        return false;
+    }
+    switch (left.Physical())
+    {
+    case PhysicalType::kInteger:
+        if (ScaleOf(left.Type()) != ScaleOf(right.Type()))
+        {
+            return false;
+        }
+        CompareLoopFor(op, left, right, rows, out,
+                       [](const Vector &v, std::size_t row) { return v.GetInteger(row); });
+        return true;
+    case PhysicalType::kFloat:
+        CompareLoopFor(op, left, right, rows, out,
+                       [](const Vector &v, std::size_t row) { return v.GetFloat(row); });
+        return true;
+    case PhysicalType::kString:
+        CompareLoopFor(op, left, right, rows, out,
+                       [](const Vector &v, std::size_t row) -> std::string_view
+                       { return v.GetString(row); });
+        return true;
+    }
+    return false;
 }
 
 // ----- Arithmetic -----------------------------------------------------------------------------
@@ -678,19 +767,26 @@ private:
         return Status(ErrorCode::kInternal, "an aggregate evaluated as an expression");
     }
 
-    Result<const Vector *> Constant(Node &node, const Selection &rows)
+    Result<const Vector *> Constant(Node &node, const Selection &)
     {
-        const Value &value = cast<BoundConstant>(node.expr)->GetValue();
-        Vector &out = node.result;
-        rows.ForEach([&](std::size_t row) { out.SetValue(row, value); });
-        return &out;
+        return Fill(node, cast<BoundConstant>(node.expr)->GetValue());
     }
 
-    Result<const Vector *> Parameter(Node &node, const Selection &rows)
+    Result<const Vector *> Parameter(Node &node, const Selection &)
     {
-        const Value &value = context_.Parameter(*cast<BoundParameter>(node.expr));
+        return Fill(node, context_.Parameter(*cast<BoundParameter>(node.expr)));
+    }
+
+    // Every row of a constant's vector holds its value; only rows a bigger batch adds are new.
+    const Vector *Fill(Node &node, const Value &value)
+    {
         Vector &out = node.result;
-        rows.ForEach([&](std::size_t row) { out.SetValue(row, value); });
+        node.filled = std::min(node.filled, out.Size());
+        for (std::size_t row = node.filled; row < out.Size(); ++row)
+        {
+            out.SetValue(row, value);
+        }
+        node.filled = out.Size();
         return &out;
     }
 
@@ -805,6 +901,10 @@ private:
                                           : CompareValues(*left, row, *right, row) == 0;
                     out.SetInteger(row, same == (op == BinaryOp::kIsNotDistinctFrom) ? 1 : 0);
                 });
+            return &out;
+        }
+        if (CompareAlike(op, *left, *right, rows, out))
+        {
             return &out;
         }
         MAPSQL_RETURN_IF_ERROR(ForEachRow(rows,

@@ -2,6 +2,7 @@
 
 #include "common/status.h"
 #include "storage/pager.h"
+#include "storage/value_codec.h"
 #include "types/type.h"
 #include "types/value.h"
 
@@ -52,6 +53,8 @@ public:
                      std::vector<Value> &out) const;
     Result<Value> DecodeColumn(std::span<const std::byte> record, Pager &pager,
                                std::uint32_t column) const;
+    // A column's stored bytes, undecoded, for readers that copy them into vectors.
+    Result<StoredField> FieldAt(std::span<const std::byte> record, std::uint32_t column) const;
 
     // Frees the overflow chains that `record` refers to.
     Status FreeOverflow(std::span<const std::byte> record, Pager &pager) const;
@@ -61,6 +64,7 @@ private:
 
     std::vector<LogicalType> types_;
     std::vector<std::uint32_t> offsets_; // of each column's fixed-area entry
+    std::vector<std::uint32_t> sizes_;   // of each fixed-size column's value; 0 if variable
     std::size_t fixed_end_ = 0;
     std::size_t variable_reserve_ = 0; // 12 bytes per variable-size column
 };

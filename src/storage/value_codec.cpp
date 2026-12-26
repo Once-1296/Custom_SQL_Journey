@@ -82,6 +82,36 @@ Result<Value> LoadFixedValue(const LogicalType &type, const std::byte *in)
     return Status(ErrorCode::kInternal, "not a fixed-size type");
 }
 
+Result<std::int64_t> LoadFixedInteger(const LogicalType &type, const std::byte *in)
+{
+    switch (type.Id())
+    {
+    case TypeId::kBoolean:
+        if (std::to_integer<int>(in[0]) > 1)
+        {
+            return Status(ErrorCode::kCorruption,
+                          "the database file is damaged: a BOOLEAN is neither 0 nor 1");
+        }
+        return std::to_integer<std::int64_t>(in[0]);
+    case TypeId::kSmallInt:
+        return static_cast<std::int16_t>(LoadLe<std::uint16_t>(in));
+    case TypeId::kInteger:
+    case TypeId::kDate:
+        return static_cast<std::int32_t>(LoadLe<std::uint32_t>(in));
+    default:
+        return LoadLeI64(in); // BIGINT, DECIMAL, TIME, TIMESTAMP
+    }
+}
+
+double LoadFixedFloat(const LogicalType &type, const std::byte *in) noexcept
+{
+    if (type.Id() == TypeId::kReal)
+    {
+        return std::bit_cast<float>(LoadLe<std::uint32_t>(in));
+    }
+    return std::bit_cast<double>(LoadLe<std::uint64_t>(in));
+}
+
 Value MakeVariableValue(const LogicalType &type, std::span<const std::byte> bytes)
 {
     std::string text(reinterpret_cast<const char *>(bytes.data()), bytes.size());

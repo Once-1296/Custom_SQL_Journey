@@ -2,6 +2,7 @@
 
 #include "common/status.h"
 #include "common/strong_id.h"
+#include "execution/vector.h"
 #include "layout/layout.h"
 #include "storage/pager.h"
 #include "storage/record.h"
@@ -81,6 +82,11 @@ public:
     Status Get(RowId id, std::span<const std::uint32_t> columns, std::vector<Value> &out);
     // The listed columns of the live rows of row group `index`.
     Status ReadRowGroup(std::uint32_t index, std::span<const std::uint32_t> columns, RowBatch &out);
+    // The same, straight into vectors: `out[k]` (a vector of column `columns[k]`'s type) gets
+    // that column of the live rows, and `row_ids` their IDs. This is how scans read: no Value
+    // is made for a cell.
+    Status ReadRowGroupInto(std::uint32_t index, std::span<const std::uint32_t> columns,
+                            std::span<Vector *const> out, std::vector<RowId> &row_ids);
     // Calls `visit` with each live row's ID and listed columns, in ID order, stopping at the
     // first error it returns.
     Status Scan(std::span<const std::uint32_t> columns,

@@ -32,11 +32,13 @@ RecordFormat::RecordFormat(std::vector<LogicalType> types) : types_(std::move(ty
         offsets_.push_back(static_cast<std::uint32_t>(offset));
         if (type.IsVariableSize())
         {
+            sizes_.push_back(0);
             offset += kVariableEntrySize;
             variable_reserve_ += kOverflowRefSize;
         }
         else
         {
+            sizes_.push_back(static_cast<std::uint32_t>(type.FixedSize()));
             offset += type.FixedSize();
         }
     }
@@ -133,34 +135,51 @@ Status RecordFormat::CheckSize(std::span<const std::byte> record) const
     return Status::Ok();
 }
 
-Result<Value> RecordFormat::DecodeColumn(std::span<const std::byte> record, Pager &pager,
-                                         std::uint32_t column) const
+Result<StoredField> RecordFormat::FieldAt(std::span<const std::byte> record,
+                                          std::uint32_t column) const
 {
     assert(column < types_.size());
     MAPSQL_RETURN_IF_ERROR(CheckSize(record));
-    const LogicalType &type = types_[column];
     if (IsNullAt(record, column))
     {
-        return Value::Null(type);
+        return StoredField{.null = true, .overflow = false, .bytes = {}};
     }
     const std::byte *entry = record.data() + offsets_[column];
-    if (!type.IsVariableSize())
+    if (sizes_[column] != 0)
     {
-        return LoadFixedValue(type, entry);
+        return StoredField{.null = false, .overflow = false, .bytes = {entry, sizes_[column]}};
     }
     const std::uint32_t offset = LoadLe<std::uint32_t>(entry);
     const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
     const std::uint32_t stored = length & ~kRecordOverflowFlag;
+    const bool overflow = (length & kRecordOverflowFlag) != 0;
     if (offset < fixed_end_ || std::size_t{offset} + stored > record.size() ||
-        ((length & kRecordOverflowFlag) != 0 && stored != kOverflowRefSize))
+        (overflow && stored != kOverflowRefSize))
     {
         return DamagedFile("a record's value lies outside it");
     }
-    if ((length & kRecordOverflowFlag) == 0)
+    return StoredField{
+        .null = false, .overflow = overflow, .bytes = record.subspan(offset, stored)};
+}
+
+Result<Value> RecordFormat::DecodeColumn(std::span<const std::byte> record, Pager &pager,
+                                         std::uint32_t column) const
+{
+    MAPSQL_ASSIGN_OR_RETURN(const StoredField field, FieldAt(record, column));
+    const LogicalType &type = types_[column];
+    if (field.null)
     {
-        return MakeVariableValue(type, record.subspan(offset, stored));
+        return Value::Null(type);
     }
-    const OverflowRef ref = LoadOverflowRef(record.data() + offset);
+    if (!type.IsVariableSize())
+    {
+        return LoadFixedValue(type, field.bytes.data());
+    }
+    if (!field.overflow)
+    {
+        return MakeVariableValue(type, field.bytes);
+    }
+    const OverflowRef ref = LoadOverflowRef(field.bytes.data());
     if (ref.length > kMaxValueSize)
     {
         return DamagedFile("a value is larger than any MapSQL stores");

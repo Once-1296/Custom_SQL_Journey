@@ -42,6 +42,38 @@ Rows ScanAll(TableStore &store, std::span<const std::uint32_t> columns)
     return rows;
 }
 
+// The same, read the way scans read: each row group straight into vectors, reused for the next.
+Rows ScanIntoVectors(TableStore &store, std::span<const std::uint32_t> columns,
+                     std::span<const LogicalType> types)
+{
+    std::vector<Vector> vectors;
+    for (const std::uint32_t column : columns)
+    {
+        vectors.emplace_back(types[column]);
+    }
+    std::vector<Vector *> out;
+    for (Vector &vector : vectors)
+    {
+        out.push_back(&vector);
+    }
+    Rows rows;
+    std::vector<RowId> ids;
+    for (std::uint32_t group = 0; group < store.RowGroupCount(); ++group)
+    {
+        const Status status = store.ReadRowGroupInto(group, columns, out, ids);
+        EXPECT_TRUE(status.IsOk()) << status;
+        for (std::size_t r = 0; r < ids.size(); ++r)
+        {
+            std::vector<Value> &row = rows[ids[r].Value()];
+            for (const Vector &vector : vectors)
+            {
+                row.push_back(vector.GetValue(r));
+            }
+        }
+    }
+    return rows;
+}
+
 // A pager over an in-memory file that can be closed and opened again.
 class Disk
 {
@@ -372,7 +404,9 @@ TEST(LayoutEquivalenceTest, EveryLayoutReadsBackTheSameRows)
                 TableStore::Open(disk.Get(), root, types, layout).Value();
             ASSERT_EQ(store->LiveRowCount(), expected.size());
             ASSERT_EQ(ScanAll(*store, AllColumns(types.size())), expected);
+            ASSERT_EQ(ScanIntoVectors(*store, AllColumns(types.size()), types), expected);
             const Rows projected = ScanAll(*store, projection);
+            ASSERT_EQ(ScanIntoVectors(*store, projection, types), projected);
             ASSERT_EQ(projected.size(), expected.size());
             for (const auto &[id, values] : projected)
             {

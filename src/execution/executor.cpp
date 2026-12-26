@@ -153,33 +153,37 @@ public:
                 ++group_;
                 continue;
             }
-            MAPSQL_RETURN_IF_ERROR(store.ReadRowGroup(group_++, stored_columns_, batch_));
-            const std::size_t count = batch_.row_ids.size();
+            // Straight into the batch's vectors, which keep their memory from batch to batch.
+            if (!HasColumnsOf(out))
+            {
+                out.Initialize(Types());
+            }
+            targets_.clear();
+            for (std::size_t c = 0; c < plan_.Columns().size(); ++c)
+            {
+                if (plan_.Columns()[c] != kRowIdColumn)
+                {
+                    targets_.push_back(&out.columns[c]);
+                }
+            }
+            MAPSQL_RETURN_IF_ERROR(
+                store.ReadRowGroupInto(group_++, stored_columns_, targets_, row_ids_));
+            const std::size_t count = row_ids_.size();
             if (count == 0)
             {
                 continue;
             }
-            out.columns.clear();
-            std::size_t stored = 0;
             for (std::size_t c = 0; c < plan_.Columns().size(); ++c)
             {
-                Vector column(Types()[c], count);
                 if (plan_.Columns()[c] == kRowIdColumn)
                 {
+                    Vector &column = out.columns[c];
+                    column.Reset(count);
                     for (std::size_t i = 0; i < count; ++i)
                     {
-                        column.SetInteger(i, static_cast<std::int64_t>(batch_.row_ids[i].Value()));
+                        column.SetInteger(i, static_cast<std::int64_t>(row_ids_[i].Value()));
                     }
                 }
-                else
-                {
-                    const std::vector<Value> &values = batch_.columns[stored++];
-                    for (std::size_t i = 0; i < count; ++i)
-                    {
-                        column.SetValue(i, values[i]);
-                    }
-                }
-                out.columns.push_back(std::move(column));
             }
             out.size = count;
             MAPSQL_ASSIGN_OR_RETURN(const bool any, KeepMatching(out));
@@ -193,6 +197,23 @@ public:
 
 private:
     static constexpr std::size_t kFoundBatch = 1024;
+
+    // Whether `out` has a vector of the right type for each of the scan's columns.
+    bool HasColumnsOf(const DataChunk &out) const
+    {
+        if (out.columns.size() != Types().size())
+        {
+            return false;
+        }
+        for (std::size_t c = 0; c < Types().size(); ++c)
+        {
+            if (out.columns[c].Type() != Types()[c])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     // A zone map condition, its bounds evaluated.
     struct Zone
@@ -358,7 +379,8 @@ private:
     std::vector<std::uint32_t> stored_columns_;
     std::vector<ExpressionEvaluator> filters_;
     std::uint32_t group_ = 0;
-    RowBatch batch_;
+    std::vector<Vector *> targets_; // the batch's vectors of the stored columns
+    std::vector<RowId> row_ids_;
     std::optional<std::vector<RowId>> found_; // the rows an index found
     std::size_t next_found_ = 0;
     const ZoneMapIndex *zone_map_ = nullptr;

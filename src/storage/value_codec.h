@@ -28,6 +28,20 @@ void StoreFixedValue(const Value &value, std::byte *out) noexcept;
 Result<Value> LoadFixedValue(const LogicalType &type, const std::byte *in);
 // A value of a variable-size type from its bytes.
 Value MakeVariableValue(const LogicalType &type, std::span<const std::byte> bytes);
+// What a vector holds for a fixed-size value (execution/vector.h): BOOLEAN as 0 or 1, the
+// integer types, dates and times as their numbers, DECIMAL as its unscaled number; REAL and
+// DOUBLE as a double. kCorruption for a BOOLEAN byte other than 0 or 1.
+Result<std::int64_t> LoadFixedInteger(const LogicalType &type, const std::byte *in);
+double LoadFixedFloat(const LogicalType &type, const std::byte *in) noexcept;
+
+// A stored value before it is decoded: NULL, a fixed-size value's FixedSize() bytes, a
+// variable-size value's bytes, or (with `overflow`) the reference to its overflow chain.
+struct StoredField
+{
+    bool null = false;
+    bool overflow = false;
+    std::span<const std::byte> bytes;
+};
 
 inline constexpr std::size_t kOverflowRefSize = 12;
 

@@ -4,6 +4,7 @@
 #include "storage/overflow.h"
 #include "storage/slotted_page.h"
 #include "storage/value_codec.h"
+#include "table/stored_field.h"
 
 #include <algorithm>
 #include <cassert>
@@ -726,6 +727,136 @@ Status TableStore::ReadRowGroup(std::uint32_t index, std::span<const std::uint32
                                                      std::move(values[j]));
                                              }
                                          }));
+    }
+    return Status::Ok();
+}
+
+Status TableStore::ReadRowGroupInto(std::uint32_t index, std::span<const std::uint32_t> columns,
+                                    std::span<Vector *const> out, std::vector<RowId> &row_ids)
+{
+    assert(index < row_groups_.size() && out.size() == columns.size());
+    MAPSQL_ASSIGN_OR_RETURN(const RowGroupInfo info, ReadInfo(row_groups_[index]));
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<bool> deleted, ReadDeleted(info));
+    row_ids.clear();
+    const std::uint64_t base = std::uint64_t{index} * layout_.row_group_size;
+    for (std::uint32_t row = 0; row < info.rows; ++row)
+    {
+        if (!deleted[row])
+        {
+            row_ids.emplace_back(base + row);
+        }
+    }
+    for (Vector *vector : out)
+    {
+        vector->Reset(row_ids.size());
+    }
+    std::vector<std::size_t> targets; // positions in `columns`
+    std::vector<StoredKind> kinds;    // of each target's column
+    for (std::uint32_t g = 0; g < layout_.groups.size(); ++g)
+    {
+        targets.clear();
+        for (std::size_t k = 0; k < columns.size(); ++k)
+        {
+            assert(columns[k] < types_.size());
+            if (places_[columns[k]].group == g)
+            {
+                targets.push_back(k);
+            }
+        }
+        if (targets.empty())
+        {
+            continue;
+        }
+        const bool row_format = layout_.groups[g].format == GroupFormat::kRow;
+        kinds.clear();
+        for (const std::size_t k : targets)
+        {
+            kinds.push_back(StoredKindOf(types_[columns[k]]));
+        }
+        std::uint32_t row = 0;   // the row group's row the next page starts at
+        std::size_t written = 0; // the live rows written so far
+        PageId id = info.first[g];
+        for (std::uint32_t pages = 0; id.IsValid(); ++pages)
+        {
+            if (pages >= pager_.PageCount())
+            {
+                return DamagedFile("a block's page chain loops");
+            }
+            MAPSQL_ASSIGN_OR_RETURN(
+                const ReadGuard page,
+                pager_.Read(id, row_format ? PageType::kRowBlock : PageType::kColumnBlock));
+            if (row_format)
+            {
+                const SlottedPageView view(page.Data());
+                for (std::uint16_t slot = 0; slot < view.SlotCount(); ++slot, ++row)
+                {
+                    if (row >= info.rows)
+                    {
+                        return DamagedFile("a block holds more rows than its row group");
+                    }
+                    if (deleted[row])
+                    {
+                        continue;
+                    }
+                    MAPSQL_ASSIGN_OR_RETURN(const std::span<const std::byte> record,
+                                            view.Get(slot));
+                    for (std::size_t t = 0; t < targets.size(); ++t)
+                    {
+                        const std::size_t k = targets[t];
+                        MAPSQL_ASSIGN_OR_RETURN(
+                            const StoredField field,
+                            record_formats_[g].FieldAt(record, places_[columns[k]].index));
+                        Vector &vector = *out[k];
+                        if (field.null)
+                        {
+                            vector.SetNull(written);
+                        }
+                        else if (kinds[t] != StoredKind::kBytes)
+                        {
+                            MAPSQL_RETURN_IF_ERROR(
+                                PutFixed(vector, written, kinds[t], field.bytes.data()));
+                        }
+                        else if (!field.overflow)
+                        {
+                            vector.AssignString(
+                                written,
+                                std::string_view(reinterpret_cast<const char *>(field.bytes.data()),
+                                                 field.bytes.size()));
+                        }
+                        else
+                        {
+                            MAPSQL_RETURN_IF_ERROR(
+                                PutStored(vector, written, types_[columns[k]], field, pager_));
+                        }
+                    }
+                    ++written;
+                }
+                id = view.NextPage();
+                continue;
+            }
+            const std::uint32_t page_rows =
+                LoadLe<std::uint32_t>(page.Data().data() + kColumnRowsOffset);
+            if (page_rows == 0 || row + std::uint64_t{page_rows} > info.rows)
+            {
+                return DamagedFile(page_rows == 0 ? "a column page has no rows"
+                                                  : "a block holds more rows than its row group");
+            }
+            std::size_t next = written;
+            for (const std::size_t k : targets)
+            {
+                next = written;
+                MAPSQL_RETURN_IF_ERROR(ColumnPage::ReadColumnInto(page.Data(), group_types_[g],
+                                                                  places_[columns[k]].index, pager_,
+                                                                  deleted, row, *out[k], next));
+            }
+            written = next;
+            row += page_rows;
+            id = LoadPageId(page.Data().data() + kColumnNextOffset);
+        }
+        if (row != info.rows)
+        {
+            return DamagedFile("a block holds fewer rows than its row group");
+        }
     }
     return Status::Ok();
 }

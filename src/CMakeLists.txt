@@ -64,6 +64,7 @@ add_library(mapsql_objects OBJECT
     storage/value_codec.cpp
     storage/wal.cpp
     table/column_page.cpp
+    table/stored_field.cpp
     table/table_store.cpp
     types/datetime.cpp
     types/number.cpp

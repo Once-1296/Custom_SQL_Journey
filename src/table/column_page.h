@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/status.h"
+#include "execution/vector.h"
 #include "layout/layout.h"
 #include "storage/pager.h"
 #include "types/type.h"
@@ -87,6 +88,13 @@ public:
     // Appends column `column`'s value in every row to `out`.
     static Status ReadColumn(std::span<const std::byte> page, std::span<const LogicalType> types,
                              std::uint32_t column, Pager &pager, std::vector<Value> &out);
+    // The same, straight into `out` (a vector of the column's type): the page's rows that
+    // `deleted` (the row group's, its row `first` being the page's first) doesn't mark go to rows
+    // `next`, `next + 1`, ... of `out`, and `next` moves past them.
+    static Status ReadColumnInto(std::span<const std::byte> page,
+                                 std::span<const LogicalType> types, std::uint32_t column,
+                                 Pager &pager, const std::vector<bool> &deleted,
+                                 std::uint32_t first, Vector &out, std::size_t &next);
     // The value of column `column` in row `row`.
     static Result<Value> ReadValue(std::span<const std::byte> page,
                                    std::span<const LogicalType> types, std::uint32_t column,
