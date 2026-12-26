@@ -211,7 +211,8 @@ Poly1305Tag Poly1305::Finish() noexcept
     {
         // A short last block gets a 1 byte after it instead of the 2^128 bit.
         buffer_[buffered_] = 1;
-        std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffered_) + 1, buffer_.end(), 0);
+        std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffered_) + 1, buffer_.end(),
+                  std::uint8_t{0});
         Block(buffer_.data(), 0);
         buffered_ = 0;
     }
