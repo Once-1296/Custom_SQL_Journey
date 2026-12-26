@@ -185,7 +185,9 @@ SCRAM bound to it, and a long-term server key clients can pin), over TLS through
 would have been the core library's first dependency. They also chose a superuser flag now
 (only superusers manage other users), with table privileges left for Part 10.
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 6.
 

@@ -1,6 +1,6 @@
 # Functions
 
-> **Status: v0, written in Part 4**, with every decision pending review (the table at the end).
+> **Status: v0, written in Part 4**, with its decisions accepted on 2026-12-26 (the table at the end).
 > `tests/expressions/numeric_functions.test`, `text.test` and `null.test` and
 > `tests/sql/aggregates.test` pin down what is described here.
 
@@ -69,7 +69,9 @@ keeps them accurate when terms cancel: the `sum` of 1e16, 1 and -1e16 is 1.
 Without `GROUP BY`, an aggregate query gives exactly one row, even for no input rows: `count` is
 then 0 and the others `NULL`.
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 4.
 

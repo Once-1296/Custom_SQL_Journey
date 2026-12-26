@@ -215,7 +215,9 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | Unknown keys are errors | Ignore them | A typo such as `row_groupsize` is caught instead of silently ignored |
 | The page size belongs to the database, not the layout | A page size per table | One buffer pool and one free list for the whole file |
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 8.
 

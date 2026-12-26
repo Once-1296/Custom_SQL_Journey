@@ -1,6 +1,6 @@
 # Storage format
 
-> **Status: v0, accepted on 2026-12-24**, with later parts' decisions pending review at the end.
+> **Status: v0, accepted on 2026-12-24**, with later parts' decisions (accepted on 2026-12-26) at the end.
 > This chapter describes the file format as Parts 2, 3 and 8 build it, and the write-ahead log
 > that Part 9 adds, which makes every transaction atomic and durable.
 
@@ -392,7 +392,9 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | NULLs keep their space in a record | Leave them out | Any column can be found without decoding the ones before it |
 | An updated row gets a new ID, and IDs never appear in SQL | Stable IDs, through in-place updates or a map from ID to location | Works the same in every layout, even when a value's size changes. Because IDs stay internal, stable IDs can be added later without changing any query. The cost: an update must change every index (Part 8), and an update must find all its rows before changing any (the Halloween problem) |
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 9.
 

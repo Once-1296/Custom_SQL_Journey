@@ -1,6 +1,6 @@
 # Types and values
 
-> **Status: v0, accepted on 2026-12-24**, with later decisions pending review at the end. Part 2
+> **Status: v0, accepted on 2026-12-24**, with later decisions (accepted on 2026-12-26) at the end. Part 2
 > stores values exactly as described here, and Part 4's binder and executor implement the rules for
 > operators, conversions and NULL; `tests/expressions/` pins them down, one expression per line.
 > The functions are in their own chapter, [Functions](functions.md).
@@ -178,7 +178,9 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | No infinities or NaN | IEEE special values | Every stored number can be compared and printed |
 | `NULL` sorts as the smallest value | `NULL` as the largest (PostgreSQL, Oracle) | What SQLite, MySQL and SQL Server do. Either way some query surprises someone, and matching SQLite suits a project whose C API and test oracle are SQLite's |
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 4.
 

@@ -1,6 +1,6 @@
 # Statements
 
-> **Status: v0, accepted on 2026-12-24**, with later decisions pending review at the end. The
+> **Status: v0, accepted on 2026-12-24**, with later decisions (accepted on 2026-12-26) at the end. The
 > parser accepts exactly this grammar (`tests/parser/` pins it down). Since Part 4, queries,
 > INSERT/UPDATE/DELETE/TRUNCATE, CREATE/DROP/ALTER TABLE with constraints, views and EXPLAIN run
 > (`tests/sql/` specifies what they do); scripting arrived in Part 5, indexes in Part 8,
@@ -422,7 +422,9 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | Functions may read but not change data; procedures may do anything (chosen 2026-12-25) | Functions may change data (PostgreSQL) | A function evaluated per row can't change the table being scanned |
 | Every query a script runs shows its result, at any depth (chosen 2026-12-25) | Only top-level results | Easy to follow and to debug, as in T-SQL and psql |
 
-## Decisions pending review
+## Later decisions
+
+Reviewed and accepted on 2026-12-26.
 
 Made while building Part 4.
 
