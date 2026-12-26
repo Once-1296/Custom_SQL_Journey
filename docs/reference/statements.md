@@ -3,8 +3,8 @@
 > **Status: v0, accepted on 2026-12-24**, with later decisions pending review at the end. The
 > parser accepts exactly this grammar (`tests/parser/` pins it down). Since Part 4, queries,
 > INSERT/UPDATE/DELETE/TRUNCATE, CREATE/DROP/ALTER TABLE with constraints, views and EXPLAIN run
-> (`tests/sql/` specifies what they do); scripting arrived in Part 5, indexes in Part 8 and
-> transactions in Part 9; roles and privileges arrive in Part 10.
+> (`tests/sql/` specifies what they do); scripting arrived in Part 5, indexes in Part 8,
+> transactions in Part 9, and roles and privileges in Part 10.
 
 A MapSQL script is a sequence of statements separated by `;`. At the top level the final `;` may
 be left out; inside a block (the body of `IF`, `WHILE`, `FOR`, `TRY` or a function) every statement
@@ -242,26 +242,71 @@ user_option   = "PASSWORD" string | "SUPERUSER" | "NOSUPERUSER" ;
 drop_user     = "DROP" "USER" [ "IF" "EXISTS" ] name ;
 create_role   = "CREATE" "ROLE" [ "IF" "NOT" "EXISTS" ] name ;
 drop_role     = "DROP" "ROLE" [ "IF" "EXISTS" ] name ;
-grant         = "GRANT" privileges "ON" [ "TABLE" ] name_chain { "," name_chain }
-                "TO" name { "," name } [ "WITH" "GRANT" "OPTION" ]
+grant         = "GRANT" privileges "ON" object "TO" name { "," name } [ "WITH" "GRANT" "OPTION" ]
               | "GRANT" name { "," name } "TO" name { "," name } ;
-revoke        = "REVOKE" privileges "ON" [ "TABLE" ] name_chain { "," name_chain }
-                "FROM" name { "," name }
+revoke        = "REVOKE" privileges "ON" object "FROM" name { "," name }
               | "REVOKE" name { "," name } "FROM" name { "," name } ;
+object        = [ "TABLE" ] name_chain { "," name_chain } | "DATABASE" ;
 privileges    = "ALL" [ "PRIVILEGES" ] | privilege { "," privilege } ;
-privilege     = "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "CREATE" | "ALTER" | "DROP"
-              | "REFERENCES" | "TRUNCATE" ;
+privilege     = ( "SELECT" | "INSERT" | "UPDATE" | "REFERENCES" ) [ "(" name { "," name } ")" ]
+              | "DELETE" | "CREATE" | "ALTER" | "DROP" | "TRUNCATE" ;
 ```
 
 The second forms of `GRANT` and `REVOKE` give or take away membership of roles: `GRANT analyst TO
-ada`.
+ada`. Part 10 added `ON DATABASE` and the column lists.
 
 A user is a **superuser** or not (`NOSUPERUSER`, the default for a new user). Each option can be
 given once; `ALTER USER` changes only the options it names, so `ALTER USER ada WITH SUPERUSER`
-keeps her password. On a [server](server.md), only a superuser may create or drop users, change
-another user, or make or unmake a superuser; anyone may change their own password. A session in
-this process (embedded) acts as a superuser, since whoever opens the file has it all anyway.
-Privileges on tables (`GRANT`, `REVOKE`) arrive in Part 10.
+keeps the password. Only a superuser may create or drop users, change another user, or make or
+unmake a superuser; anyone may change their own password.
+
+**Who may do what.** A session in this process (embedded) has no user and may do anything, since
+whoever opens the file has all of it anyway: privileges are real security on a
+[server](server.md), where each session is its user's. A superuser may do anything. Everyone else
+needs privileges, which come from three places:
+
+- **Ownership.** Whoever creates a table, a view, a function or a procedure owns it, has every
+  privilege on it, and may grant them. Objects made by a session without a user (or before Part
+  10) have no owner, and only superusers have rights to them until they grant some.
+- **Grants.** `GRANT SELECT, INSERT ON orders TO ada` gives the user or role `ada` those
+  privileges on `orders`, adding to what it had. `WITH GRANT OPTION` lets the grantee grant them
+  on. `REVOKE` takes them away (with columns, those columns of a grant limited to columns).
+- **Roles.** A role is a name to hang privileges on: `CREATE ROLE analyst`, `GRANT SELECT ON
+  orders TO analyst`, `GRANT analyst TO ada`. A user has the privileges of every role it belongs
+  to, directly or through other roles (a cycle of roles is refused). Users and roles share one
+  namespace, and a role can't log in. Only superusers create, drop, grant and revoke roles.
+
+| Privilege | On | Lets its holder |
+|---|---|---|
+| `SELECT` | a table or view, or some of a table's columns | read it, anywhere in a statement |
+| `INSERT` | a table, or some columns | insert rows (the columns left out take their defaults) |
+| `UPDATE` | a table, or some columns | change those columns |
+| `DELETE` | a table | delete rows |
+| `TRUNCATE` | a table | truncate it |
+| `REFERENCES` | a table, or some columns | make a foreign key that refers to them |
+| `ALTER` | a table | `ALTER TABLE`, and make or drop its indexes |
+| `DROP` | a table or view | drop it |
+| `CREATE` | the database | make tables, views, functions and procedures |
+
+**What a statement needs.** A query needs `SELECT` on every column it reads (in its select list,
+`WHERE`, joins, subqueries, `RETURNING`, ...) and on at least one column of every table it reads,
+so `count(*)` needs it too. A view is read with its owner's privileges: reading a view needs
+`SELECT` on the view, and its own query is checked against the view's owner. `INSERT`, `UPDATE`
+and `DELETE` need their privilege on the target table (for the columns given values, when it is
+limited to columns), plus `SELECT` on what their expressions read. Functions and procedures run
+with their caller's privileges; dropping one is for its owner or a superuser. `GRANT` and
+`REVOKE` of privileges are for the object's owner, superusers, and holders of the privilege `WITH
+GRANT OPTION`.
+
+**Errors.** A statement that lacks a privilege fails with `PermissionDenied` before it changes
+anything (or, for a foreign key, is undone): "ada may not SELECT the column salary of staff", "ada
+may not DELETE from orders", "ada may not CREATE in this database", "only a superuser can create
+roles". `tests/sql/privileges.test` specifies them, and `tests/unit/engine/privilege_matrix_test.cpp`
+runs a matrix of users and statements both in this process and through a server.
+
+**Dropping and renaming.** Dropping a table, view or routine drops its grants and its owner;
+renaming one keeps them, and renaming or dropping a column carries its column grants along.
+Dropping a user or role drops its grants and memberships; what it owned then has no owner.
 
 ## Scripting
 
@@ -445,4 +490,21 @@ Made while building Part 9 (transactions).
 | Writing on an out-of-date snapshot fails with `Busy` | Let it write (snapshot isolation, with write skew) | Together with one writer at a time this makes every schedule serializable, the isolation the roadmap promises |
 | A database file is used by one process at a time; another gets `Busy` | Share the log between processes through shared memory (SQLite's `-shm` file) | Many connections in one process (a server, a program) cover the uses MapSQL has; sharing memory between processes is a big feature of its own |
 | Closing a connection (or a session) rolls back its transaction | Commit it | What every database does: only COMMIT commits |
+
+Made while building Part 10 (access control).
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| Whoever creates a table, view, function or procedure owns it and has every privilege on it | Only grants; a separate `ALTER … OWNER` | PostgreSQL's model: people can share what they make without asking a superuser |
+| `CREATE` is a privilege on the database (`GRANT CREATE ON DATABASE TO ada`) | Anyone may create; a privilege per kind of object | One switch for "may make things", as PostgreSQL's schema `CREATE` is |
+| Views run with their owner's privileges; reading one needs `SELECT` on it | The reader's privileges all the way down | Then a view can show some of a table to people who can't read the table, which is what views are for in access control |
+| Functions and procedures run with their caller's privileges | Their owner's (`SECURITY DEFINER`) | The safe default, and what the procedure decision of the security fixes said; definer rights can come later |
+| A query needs `SELECT` on at least one column of every table it reads | Only on the columns it names | Otherwise `SELECT count(*) FROM t` would count rows of a table its user can't read at all |
+| UPDATE and DELETE need `SELECT` only on the columns their `WHERE` and expressions read | `SELECT` on the whole table | The SQL standard's rule, and PostgreSQL's |
+| Users and roles share one namespace, and roles can't log in | Roles are users without passwords (PostgreSQL) | Keeps the users table as Part 6 made it; a name still means one thing |
+| Only superusers manage roles and their members | Role admins (`WITH ADMIN OPTION`) | Simple, and roles are rare enough; admin options can come later |
+| Objects without an owner (made embedded, or before Part 10) belong to superusers | Give them to the first user | Nobody gets rights nobody gave them |
+| A foreign key needs `REFERENCES` on the columns it refers to, checked after CREATE or ALTER TABLE works them out | Check while parsing | The statement knows the referenced columns only once it has resolved them; a failure undoes the statement anyway |
+| `OR REPLACE` (views, functions, procedures) needs the right to drop the old one (DROP on a view; owning a routine); the new one belongs to whoever made it, without the old grants | Keep the owner and grants | Replacing is dropping and making again; keeping grants on a different query could expose what the old one didn't |
+| `SHOW` statements stay open to everyone | Hide objects the user can't read | Names aren't secret in MapSQL yet; hiding them is a feature of its own |
 

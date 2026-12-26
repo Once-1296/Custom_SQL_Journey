@@ -274,4 +274,13 @@ The order after Part 4 can change.
     (with random survival of unsynced sectors, and crashes during recovery too) recovers to
     exactly the committed transactions; the pager's model test does the same with random
     faults and savepoints.
-- **Next:** Part 10 (access control), then the review of Parts 4 to 10.
+- **Part 10: in review** (branch `v2/part_10`).
+  - Roles (`CREATE ROLE`, `GRANT role TO user`, nested), `GRANT` and `REVOKE` of `SELECT`,
+    `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `ALTER` and `DROP` on tables and views
+    (`SELECT`, `INSERT`, `UPDATE` and `REFERENCES` also per column), `CREATE ON DATABASE`, and
+    `WITH GRANT OPTION`; owners for what users create; views read with their owner's privileges.
+  - Checks on every statement: queries and changes from their bound plans (each column read, each
+    table scanned), definitions by kind; superusers and sessions without a user skip them.
+  - Done-when criterion met: the privilege matrix (`tests/unit/engine/privilege_matrix_test.cpp`,
+    six users by seventeen statements) passes in this process and through a server.
+- **Next:** the review of Parts 4 to 10, then Part 11.

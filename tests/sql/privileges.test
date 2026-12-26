@@ -1,0 +1,162 @@
+# Users, roles and privileges (docs/reference/statements.md, "Users, roles and privileges").
+# `user NAME` runs the records after it as that user, on a connection of its own; `user` alone
+# goes back to the first connection, which has no user and may do anything (like an embedded
+# session).
+
+statement ok
+CREATE USER ada WITH PASSWORD 'a';
+CREATE USER bob WITH PASSWORD 'b';
+CREATE USER root WITH PASSWORD 'r' SUPERUSER;
+CREATE TABLE staff (id INTEGER PRIMARY KEY, name TEXT, salary INTEGER);
+INSERT INTO staff VALUES (1, 'ada', 100), (2, 'bob', 90)
+
+# ----- Nothing without a grant ----------------------------------------------------------------
+
+user ada
+
+statement error ada may not SELECT from staff
+SELECT count(*) FROM staff
+
+statement error ada may not INSERT into staff
+INSERT INTO staff VALUES (3, 'cy', 1)
+
+statement error ada may not CREATE in this database
+CREATE TABLE mine (x INTEGER)
+
+# ----- Table and column grants ----------------------------------------------------------------
+
+user
+
+statement ok
+GRANT SELECT (id, name) ON staff TO ada;
+GRANT CREATE ON DATABASE TO ada
+
+user ada
+
+query IT rowsort
+SELECT id, name FROM staff
+----
+1	ada
+2	bob
+
+statement error ada may not SELECT the column salary of staff
+SELECT * FROM staff
+
+statement error ada may not SELECT the column salary of staff
+SELECT id FROM staff WHERE salary > 95
+
+# What ada creates, ada owns, and may grant.
+statement ok
+CREATE TABLE mine (x INTEGER);
+INSERT INTO mine VALUES (1);
+GRANT SELECT ON mine TO bob
+
+user bob
+
+query I
+SELECT x FROM mine
+----
+1
+
+statement error bob may not DELETE from mine
+DELETE FROM mine
+
+statement error bob may not grant SELECT on mine
+GRANT SELECT ON mine TO root
+
+# ----- Roles ----------------------------------------------------------------------------------
+
+user
+
+statement ok
+CREATE ROLE payroll;
+GRANT SELECT, UPDATE (salary) ON staff TO payroll;
+GRANT payroll TO bob
+
+user bob
+
+statement ok
+UPDATE staff SET salary = salary + 10 WHERE id = 2
+
+statement error bob may not UPDATE the column name of staff
+UPDATE staff SET name = 'robert'
+
+user
+
+statement ok
+REVOKE payroll FROM bob
+
+user bob
+
+statement error bob may not SELECT from staff
+SELECT * FROM staff
+
+# ----- Views run with their owner's rights ----------------------------------------------------
+
+user
+
+statement ok
+CREATE VIEW names AS SELECT id, name FROM staff;
+GRANT SELECT ON names TO bob
+
+user bob
+
+query IT rowsort
+SELECT * FROM names
+----
+1	ada
+2	bob
+
+# Without a grant on the view, its owner's rights don't help.
+user ada
+
+statement error ada may not SELECT from names
+SELECT id FROM names
+
+# Replacing a view or a function drops it, which isn't for just anyone.
+statement error ada may not DROP names
+CREATE OR REPLACE VIEW names AS SELECT 1 AS id
+
+user
+
+statement ok
+CREATE FUNCTION bonus(x INTEGER) RETURNS INTEGER AS BEGIN RETURN x + 1; END
+
+user ada
+
+statement error ada may not replace the function bonus
+CREATE OR REPLACE FUNCTION bonus(x INTEGER) RETURNS INTEGER AS BEGIN RETURN 0; END
+
+statement error ada may not DROP the function bonus
+DROP FUNCTION bonus
+
+# ----- Only superusers manage roles -----------------------------------------------------------
+
+user ada
+
+statement error only a superuser can create roles
+CREATE ROLE clerks
+
+user root
+
+statement ok
+CREATE ROLE clerks;
+DROP ROLE clerks
+
+# ----- Foreign keys need REFERENCES ------------------------------------------------------------
+
+user ada
+
+statement error ada may not REFERENCE the column id of staff
+CREATE TABLE badges (staff_id INTEGER REFERENCES staff (id))
+
+user
+
+statement ok
+GRANT REFERENCES (id) ON staff TO ada
+
+user ada
+
+statement ok
+CREATE TABLE badges (staff_id INTEGER REFERENCES staff (id))
+

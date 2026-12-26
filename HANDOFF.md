@@ -1,11 +1,11 @@
-# Handoff: MapSQL v2, Parts 4 to 9 built and in review; Part 10 next
+# Handoff: MapSQL v2, Parts 4 to 10 built and in review; the review, then Part 11
 
 This guide is for an agent resuming work with no memory of earlier sessions: **Parts 4 (the query
-engine), 5 (scripting), 6 (C API, wire protocol, server), 7 (language bindings), 8 (indexes) and
-9 (transactions) are built and wait for the user's review**, the security list (section 11) is
-fixed, and **Part 10 (access control) comes next**. Read it in full before touching code: it
+engine), 5 (scripting), 6 (C API, wire protocol, server), 7 (language bindings), 8 (indexes), 9
+(transactions) and 10 (access control) are built and wait for the user's review**, the security
+list (section 11) is fixed, and the review comes next, then Part 11. Read it in full before touching code: it
 covers who you work with and how, what exists, how it fits together, how to build and test it,
-the design so far, and what comes next (section 10 has the notes for Part 10).
+the design so far, and what comes next (section 10).
 
 Written 2026-12-24 and updated through 2026-12-26: after Part 7 (branch `v2/part_7`), the
 security fixes on that branch, Part 8 (`v2/part_8`) and Part 9 (`v2/part_9`). On 2026-12-26 the
@@ -22,8 +22,8 @@ that passes, stop.
    (about 925 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
    `tools/verify.sh` before every commit (about ten minutes).
-3. Part 10 goes on `v2/part_10` (from `v2/part_9`): section 10 has the notes. Spec first, as every
-   part has: GRANT/REVOKE are in the statements chapter's grammar already.
+3. Part 10 is on `v2/part_10` (from `v2/part_9`), section 7.9. The user asked to stop once its CI
+   passes: ask for the review stop (section 9) before Part 11.
 4. The bindings' own transaction helpers are still to do (section 7.8): the C API needs a way to
    ask whether a transaction is open, over the wire protocol too.
 
@@ -129,7 +129,8 @@ value conversions, all-or-nothing changes, constraints, views, ALTER TABLE). Add
 | 7. Language bindings | `v2/part_7` (from `v2/part_6`) | **Built, in review**; done-when met on Linux and macOS (Windows builds C, C++ and Python only). Plus six local security commits (section 11) |
 | 8. Indexes | `v2/part_8` (from `v2/part_7`) | **Built, in review**; done-when met (section 7.7) |
 | 9. Transactions | `v2/part_9` (from `v2/part_8`) | **Built, in review**; done-when met (section 7.8) |
-| 10–11 | | See `ROADMAP.md` and section 10 |
+| 10. Access control | `v2/part_10` (from `v2/part_9`) | **Built, in review**; done-when met (section 7.9) |
+| 11 | | See `ROADMAP.md` and section 10 |
 
 **About 910 tests** pass on `v2/part_8` with no warnings in Debug (`-Werror`), ASan + UBSan (GCC
 and Clang) and Release. The six security commits on `v2/part_7` (`fcd5df8a`..`a4732843`) are
@@ -648,6 +649,35 @@ transaction statements, connections and the server's per-client connections; the
 - **Done when**: met. The workload's 26,456 I/O points all recover to the committed state.
 - Decisions: pending review at the end of `statements.md` (semantics) and `storage.md` (format).
 
+### 7.9 Part 10 (access control), done
+
+One commit on `v2/part_10`. Everything is in the statements chapter ("Users, roles and
+privileges"), with its decisions pending review at the end.
+
+- **Catalog**: `mapsql_roles` (slot 8), `mapsql_role_members` (9), `mapsql_grants` (10:
+  grantee, object, privilege, columns, grantable) and `mapsql_owners` (11: kind, name, owner);
+  older files get them on open (`OpenSystemTable` in `database.cpp`). `Database` has
+  `CreateRole`/`DropRole`/`GrantRole`/`RevokeRole`/`RolesOf`, `Grant`/`Revoke` (grants merge per
+  grantee, object and privilege), `SetOwner`/`Owner`, `Allowed`/`AllowedSomewhere`, and the
+  connection's user (`SetUser`, set by `Session::SetUser`). Drops and renames carry grants and
+  owners (`ForgetObject`, `RenameObject`, `RenameGrantColumns` in `RewriteTable`).
+- **Parser**: column lists after SELECT/INSERT/UPDATE/REFERENCES and `ON DATABASE`.
+- **Checks**: `engine/privileges.h` walks a bound plan before it is optimized: each column
+  reference is a read (except UPDATE/DELETE copying the target's own columns: `BoundQuery`'s
+  `target_scan` and `written`), each scanned table needs SELECT somewhere, a view's projection
+  (`ProjectPlan::View`) needs SELECT on the view and switches to the owner's rights. The session
+  checks definitions by kind (`CheckDefinition`), records owners (`RecordOwner`), and checks new
+  foreign keys' REFERENCES after CREATE/ALTER TABLE (`CheckNewReferences`); the interpreter checks
+  expressions' subqueries and routine CREATE/DROP.
+- **Tests**: `tests/sql/privileges.test` (a new `user NAME` runner line), and the done-when,
+  `tests/unit/engine/privilege_matrix_test.cpp`, embedded and through a server. The C suite's and
+  the server tests' `ada` now gets `GRANT CREATE ON DATABASE`; the example runner adds its user
+  as a superuser.
+- **Found on the way** (fixed on `v2/part_9`): a rollback that reloaded the catalog left a read
+  snapshot open, so a connection's next statement could see stale rows.
+- **Not yet**: `SHOW GRANTS`; role admin options; `SECURITY DEFINER` routines; ownership
+  changes (`ALTER … OWNER TO`); column grants on views.
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row (and don't use indexes for the
@@ -682,13 +712,14 @@ transaction statements, connections and the server's per-client connections; the
 
 ## 9. Reviews for the user
 
-**The review stop for Parts 4 to 9 comes when the user returns** (they asked on 2026-12-26 for
-Part 10 to be pushed for CI first). Then ask the user to review, in this order:
+**The review stop for Parts 4 to 10 comes now**: the user asked on 2026-12-26 to stop once Part
+10's CI passes. Then ask the user to review, in this order:
 
 1. The "Decisions pending review" tables: `docs/reference/types.md`, `statements.md` and
    `functions.md` (Parts 4 and 5; `statements.md` also has Part 8's and the superuser flag's),
    `c-api.md` and `server.md` (Parts 6, 7 and the security fixes), `bindings.md` (Part 7),
-   `layouts.md` (Part 8), and Part 9's (`statements.md`, `storage.md`).
+   `layouts.md` (Part 8), Part 9's (`statements.md`, `storage.md`) and Part 10's
+   (`statements.md`).
 2. The security list in section 11: what was done, and what is still open.
 3. The spec files: `tests/expressions/*.test` (what expressions compute), `tests/sql/*.test` (what
    statements do; Part 5 added `scripting`, `routines`, `script_errors`, Part 6 `users`, Part 8
@@ -702,7 +733,8 @@ Part 10 to be pushed for CI first). Then ask the user to review, in this order:
    the example suite (`examples/README.md`, `examples/expected.txt`), Part 8's
    `tests/unit/index/` (B+tree and hash model tests, keys, index equivalence), and Part 9's
    `tests/sql/transactions.test`, `tests/unit/storage/pager_test.cpp` and
-   `tests/unit/engine/crash_recovery_test.cpp`.
+   `tests/unit/engine/crash_recovery_test.cpp`, and Part 10's `tests/sql/privileges.test` and
+   `tests/unit/engine/privilege_matrix_test.cpp`.
 
 Apply their answers (move accepted decisions into each chapter's "Decisions" table, change what
 they want changed with its tests), then go on with Part 10.
@@ -732,28 +764,7 @@ each part. Part 9 is next, so its notes are the longest.
   concurrently.
 - **Part 8, indexes.** Done (section 7.7); its follow-ups are in section 6.
 - **Part 9, ACID transactions.** Done (section 7.8); its follow-ups are in section 6.
-- **Part 10, access control.** Roles, `GRANT` and `REVOKE` on the database, tables and columns,
-  privilege checks in the binder; real security in server mode only. Done when the
-  privilege-matrix tests pass in both modes. What this codebase means for it:
-  - **Grammar**: `CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE` parse already (statements
-    chapter, "Users, roles and privileges"); the session answers them with "roles and privileges
-    arrive in Part 10" (`NotSupported` in `session.cpp`), which `ShellTest` checks.
-  - **Users today**: `mapsql_users` with a `superuser` flag (section 11); only superusers manage
-    users; an embedded session has no user and acts as a superuser. Roles fit the same table or a
-    new `mapsql_roles` plus `mapsql_role_members`; privileges a `mapsql_privileges` table
-    (grantee, object kind, object name, column or empty, privilege). New system tables get root
-    slots 8 and up, and older files get them on open (`Database::Load`, as Part 8 did).
-  - **Checks in the binder**: every table and column is resolved in `binder/binder.cpp`
-    (`QueryScope`, INSERT/UPDATE/DELETE binding) and `ExpressionScope`; record the
-    (table, column, privilege) needs there and check them against the session's user before
-    running. DDL checks go in `session.cpp` (ownership: who created a table may drop or alter it,
-    or superusers only, a decision to make). Views and routines: definer or invoker rights (the
-    procedure decision in statements.md says "caller's rights" until Part 10).
-  - **Everything is transactional now**, so GRANT inside BEGIN rolls back like the rest, and the
-    catalog reload after another connection's commit (`Database::Reload`) brings new privileges
-    to other connections; the server's login path already reads the latest users.
-  - **Tests**: a privilege-matrix test (users × statements × objects → allowed or the exact
-    error), run embedded with `Session::SetUser` and through the server.
+- **Part 10, access control.** Done (section 7.9).
 - **Part 11, hardening and v2.0.** Long fuzzing (add a fuzzer that runs statements, not just the
   parser) and differential campaigns, benchmarks across layouts, the docs site (MkDocs Material
   with `mike`, keeping v1's site), and packages.

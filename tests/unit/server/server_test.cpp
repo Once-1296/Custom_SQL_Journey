@@ -19,8 +19,8 @@ namespace
 
 using std::chrono::milliseconds;
 
-// A server on a free local port, serving a new file with the users ada (password hunter2), bob
-// (swordfish, a superuser) and nopassword.
+// A server on a free local port, serving a new file with the users ada (password hunter2, who
+// may create tables), bob (swordfish, a superuser) and nopassword.
 class ServerTest : public ::testing::Test
 {
 protected:
@@ -39,6 +39,7 @@ protected:
                 database->CreateUser({"bob", MakeScramCredentials("swordfish", 1000).Value(), true})
                     .IsOk());
             ASSERT_TRUE(database->CreateUser({"nopassword", std::nullopt}).IsOk());
+            ASSERT_TRUE(database->Grant({"ada", "", Privilege::kCreate}).IsOk());
             ASSERT_TRUE(database->Flush().IsOk());
         }
         Restart();

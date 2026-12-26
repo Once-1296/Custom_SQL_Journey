@@ -170,9 +170,10 @@ password (`ALTER USER me WITH PASSWORD '...'`). Make the first superuser with `m
 --add-user NAME --superuser`. Users in a file from before superusers existed (Part 7) are not
 superusers until one is made this way.
 
-Until Part 10, that is the only privilege: any user who logs in can read and change every table.
-Privileges on tables (`GRANT`, `REVOKE`) arrive then; until then, give server accounts only to
-people you would trust with the whole database.
+Everyone else gets what they are granted: a new user can log in but read and change nothing until
+a superuser grants it privileges (`GRANT SELECT ON orders TO ada`, `GRANT CREATE ON DATABASE TO
+ada` to let it make tables, which it then owns), directly or through roles. The statements chapter
+("Users, roles and privileges") has the rules.
 
 ## Decisions
 

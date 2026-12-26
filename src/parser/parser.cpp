@@ -1722,6 +1722,10 @@ private:
             else if (AtPrivilegeKeyword())
             {
                 Bump();
+                if (At(TokenKind::kLeftParen))
+                {
+                    ParseColumnList(); // SELECT (a, b): some columns only
+                }
             }
             else
             {
@@ -1732,12 +1736,18 @@ private:
         FinishNode();
         if (Eat(TokenKind::kKwOn))
         {
-            Eat(TokenKind::kKwTable);
+            if (!AtWord("database"))
+            {
+                Eat(TokenKind::kKwTable);
+            }
             StartNode(NodeKind::kObjectList);
-            ParseNameChain();
-            while (Eat(TokenKind::kComma))
+            if (!EatWord("database"))
             {
                 ParseNameChain();
+                while (Eat(TokenKind::kComma))
+                {
+                    ParseNameChain();
+                }
             }
             FinishNode();
         }

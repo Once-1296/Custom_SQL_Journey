@@ -32,6 +32,10 @@ constexpr std::uint32_t kCatalogVersion = 2;
 constexpr std::size_t kUserFields = 6;
 constexpr std::size_t kVersionOneUserFields = 5;
 constexpr std::size_t kIndexesSlot = 7;
+constexpr std::size_t kRolesSlot = 8;
+constexpr std::size_t kMembersSlot = 9;
+constexpr std::size_t kGrantsSlot = 10;
+constexpr std::size_t kOwnersSlot = 11;
 constexpr std::size_t kIndexFields = 8;
 
 std::vector<LogicalType> IndexesTypes()
@@ -833,6 +837,7 @@ Status Database::Bootstrap()
     MAPSQL_ASSIGN_OR_RETURN(index_store_,
                             TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields)));
     pager_->SetRoot(kIndexesSlot, index_store_->Root());
+    MAPSQL_RETURN_IF_ERROR(LoadAccess());
     return pager_->Flush();
 }
 
@@ -1175,7 +1180,8 @@ Status Database::Load()
             by_name_.emplace(std::move(name), std::move(table));
             return Status::Ok();
         }));
-    return LoadIndexes();
+    MAPSQL_RETURN_IF_ERROR(LoadIndexes());
+    return LoadAccess();
 }
 
 Result<std::unique_ptr<Table>> Database::LoadTable(std::uint64_t id, std::string name, PageId root,
@@ -1442,6 +1448,7 @@ Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
 
 Status Database::DropTable(std::string_view name)
 {
+    MAPSQL_RETURN_IF_ERROR(ForgetObject(OwnedKind::kTable, name));
     const auto it = by_name_.find(name);
     if (it == by_name_.end())
     {
@@ -1619,6 +1626,19 @@ Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> c
                               std::vector<ConstraintSchema> constraints,
                               std::vector<ColumnSource> sources, const Converter &convert)
 {
+    // Column grants follow renamed columns and lose dropped ones.
+    if (const Table *table = FindTable(name); table != nullptr)
+    {
+        std::map<std::string, std::string, std::less<>> renamed;
+        for (std::size_t i = 0; i < sources.size() && i < columns.size(); ++i)
+        {
+            if (sources[i].from && *sources[i].from < table->Columns().size())
+            {
+                renamed[table->Columns()[*sources[i].from].name] = columns[i].name;
+            }
+        }
+        MAPSQL_RETURN_IF_ERROR(RenameGrantColumns(name, renamed));
+    }
     Table *table = FindTable(name);
     if (table == nullptr)
     {
@@ -1778,6 +1798,7 @@ Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> c
 
 Status Database::RenameTable(std::string_view name, std::string new_name)
 {
+    MAPSQL_RETURN_IF_ERROR(RenameObject(name, new_name));
     const auto it = by_name_.find(name);
     if (it == by_name_.end())
     {
@@ -1843,6 +1864,7 @@ Status Database::CreateView(ViewSchema view)
 
 Status Database::DropView(std::string_view name)
 {
+    MAPSQL_RETURN_IF_ERROR(ForgetObject(OwnedKind::kTable, name));
     const auto it = views_by_name_.find(name);
     if (it == views_by_name_.end())
     {
@@ -1892,6 +1914,7 @@ Status Database::CreateRoutine(RoutineSchema routine)
 
 Status Database::DropRoutine(std::string_view name)
 {
+    MAPSQL_RETURN_IF_ERROR(ForgetObject(OwnedKind::kRoutine, name));
     const auto it = routines_by_name_.find(name);
     if (it == routines_by_name_.end())
     {
@@ -1929,6 +1952,10 @@ Status Database::CreateUser(UserSchema user)
     {
         return Status(ErrorCode::kAlreadyExists, "the user " + user.name + " already exists");
     }
+    if (IsRole(user.name))
+    {
+        return Status(ErrorCode::kAlreadyExists, "a role is called " + user.name);
+    }
     MAPSQL_ASSIGN_OR_RETURN(const RowId row, users_->Append(UserRow(user)));
     std::string name = user.name;
     users_by_name_.emplace(std::move(name), StoredUser{std::move(user), row});
@@ -1950,6 +1977,7 @@ Status Database::ReplaceUser(UserSchema user)
 
 Status Database::DropUser(std::string_view name)
 {
+    MAPSQL_RETURN_IF_ERROR(ForgetGrantee(name));
     const auto it = users_by_name_.find(name);
     if (it == users_by_name_.end())
     {
@@ -2419,6 +2447,607 @@ std::string Database::FreeIndexName(const std::string &base) const
             return name;
         }
     }
+}
+
+// ----- Access control ------------------------------------------------------------------------
+
+namespace
+{
+
+constexpr std::size_t kGrantFields = 5;
+
+std::vector<LogicalType> TextTypes(std::size_t count)
+{
+    return std::vector<LogicalType>(count, LogicalType::Text());
+}
+
+std::vector<LogicalType> GrantTypes()
+{
+    return {LogicalType::Text(), LogicalType::Text(), LogicalType::Text(), LogicalType::Text(),
+            LogicalType::Boolean()};
+}
+
+std::optional<Privilege> PrivilegeFromName(std::string_view name)
+{
+    for (int i = 0; i <= static_cast<int>(Privilege::kCreate); ++i)
+    {
+        const auto privilege = static_cast<Privilege>(i);
+        if (PrivilegeName(privilege) == name)
+        {
+            return privilege;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string_view OwnedKindName(OwnedKind kind) noexcept
+{
+    switch (kind)
+    {
+    case OwnedKind::kTable:
+        return "table";
+    case OwnedKind::kRoutine:
+        return "routine";
+    }
+    return "table";
+}
+
+std::string JoinNames(const std::vector<std::string> &names)
+{
+    std::string joined;
+    for (const std::string &name : names)
+    {
+        joined += (joined.empty() ? "" : std::string(1, kNameSeparator)) + name;
+    }
+    return joined;
+}
+
+std::vector<std::string> SplitNames(std::string_view joined)
+{
+    std::vector<std::string> names;
+    for (std::size_t start = 0; start < joined.size();)
+    {
+        const std::size_t end = std::min(joined.find(kNameSeparator, start), joined.size());
+        names.emplace_back(joined.substr(start, end - start));
+        start = end + 1;
+    }
+    return names;
+}
+
+std::vector<Value> GrantRow(const GrantSchema &grant)
+{
+    return {Value::Text(grant.grantee), Value::Text(grant.object),
+            Value::Text(std::string(PrivilegeName(grant.privilege))),
+            Value::Text(JoinNames(grant.columns)), Value::Boolean(grant.grantable)};
+}
+
+// Opens a system table of `types`, or makes it in an older file that lacks it.
+Result<std::unique_ptr<TableStore>> OpenSystemTable(Pager &pager, std::size_t slot,
+                                                    std::vector<LogicalType> types)
+{
+    const std::size_t width = types.size();
+    if (const PageId root = pager.Root(slot); root.IsValid())
+    {
+        return TableStore::Open(pager, root, std::move(types), RowLayout(width));
+    }
+    MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<TableStore> store,
+                            TableStore::Create(pager, std::move(types), RowLayout(width)));
+    pager.SetRoot(slot, store->Root());
+    return store;
+}
+
+} // namespace
+
+std::string_view PrivilegeName(Privilege privilege) noexcept
+{
+    switch (privilege)
+    {
+    case Privilege::kSelect:
+        return "SELECT";
+    case Privilege::kInsert:
+        return "INSERT";
+    case Privilege::kUpdate:
+        return "UPDATE";
+    case Privilege::kDelete:
+        return "DELETE";
+    case Privilege::kTruncate:
+        return "TRUNCATE";
+    case Privilege::kReferences:
+        return "REFERENCES";
+    case Privilege::kAlter:
+        return "ALTER";
+    case Privilege::kDrop:
+        return "DROP";
+    case Privilege::kCreate:
+        return "CREATE";
+    }
+    return "SELECT";
+}
+
+bool HasColumns(Privilege privilege) noexcept
+{
+    switch (privilege)
+    {
+    case Privilege::kSelect:
+    case Privilege::kInsert:
+    case Privilege::kUpdate:
+    case Privilege::kReferences:
+        return true;
+    default:
+        return false;
+    }
+}
+
+Status Database::LoadAccess()
+{
+    roles_by_name_.clear();
+    memberships_.clear();
+    grant_rows_.clear();
+    owner_rows_.clear();
+    MAPSQL_ASSIGN_OR_RETURN(roles_, OpenSystemTable(*pager_, kRolesSlot, TextTypes(1)));
+    MAPSQL_RETURN_IF_ERROR(roles_->Scan(AllColumns(1),
+                                        [&](RowId row, std::span<const Value> values) -> Status
+                                        {
+                                            if (values[0].IsNull())
+                                            {
+                                                return DamagedFile("the catalog has a role "
+                                                                   "without a name");
+                                            }
+                                            roles_by_name_.emplace(values[0].GetBytes(), row);
+                                            return Status::Ok();
+                                        }));
+    MAPSQL_ASSIGN_OR_RETURN(members_, OpenSystemTable(*pager_, kMembersSlot, TextTypes(2)));
+    MAPSQL_RETURN_IF_ERROR(members_->Scan(
+        AllColumns(2),
+        [&](RowId row, std::span<const Value> values) -> Status
+        {
+            if (values[0].IsNull() || values[1].IsNull())
+            {
+                return DamagedFile("the catalog has a role membership it can't read");
+            }
+            memberships_.emplace(
+                std::pair(std::string(values[0].GetBytes()), std::string(values[1].GetBytes())),
+                row);
+            return Status::Ok();
+        }));
+    MAPSQL_ASSIGN_OR_RETURN(grants_, OpenSystemTable(*pager_, kGrantsSlot, GrantTypes()));
+    MAPSQL_RETURN_IF_ERROR(grants_->Scan(
+        AllColumns(kGrantFields),
+        [&](RowId row, std::span<const Value> values) -> Status
+        {
+            const std::optional<Privilege> privilege =
+                values[2].IsNull() ? std::nullopt : PrivilegeFromName(values[2].GetBytes());
+            if (values[0].IsNull() || values[1].IsNull() || !privilege || values[3].IsNull() ||
+                values[4].IsNull())
+            {
+                return DamagedFile("the catalog has a grant it can't read");
+            }
+            grant_rows_.push_back(
+                {GrantSchema{std::string(values[0].GetBytes()), std::string(values[1].GetBytes()),
+                             *privilege, SplitNames(values[3].GetBytes()), values[4].GetBoolean()},
+                 row});
+            return Status::Ok();
+        }));
+    MAPSQL_ASSIGN_OR_RETURN(owners_, OpenSystemTable(*pager_, kOwnersSlot, TextTypes(3)));
+    return owners_->Scan(
+        AllColumns(3),
+        [&](RowId row, std::span<const Value> values) -> Status
+        {
+            if (values[0].IsNull() || values[1].IsNull() || values[2].IsNull() ||
+                (values[0].GetBytes() != "table" && values[0].GetBytes() != "routine"))
+            {
+                return DamagedFile("the catalog has an owner it can't read");
+            }
+            const OwnedKind kind =
+                values[0].GetBytes() == "table" ? OwnedKind::kTable : OwnedKind::kRoutine;
+            owner_rows_[{kind, std::string(values[1].GetBytes())}] = {
+                std::string(values[2].GetBytes()), row};
+            return Status::Ok();
+        });
+}
+
+Status Database::CreateRole(std::string name)
+{
+    if (name.empty())
+    {
+        return Status(ErrorCode::kInvalidArgument, "a role needs a name");
+    }
+    if (FindUser(name) != nullptr)
+    {
+        return Status(ErrorCode::kAlreadyExists, "a user is called " + name);
+    }
+    if (IsRole(name))
+    {
+        return Status(ErrorCode::kAlreadyExists, "the role " + name + " already exists");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row, roles_->Append({{Value::Text(name)}}));
+    roles_by_name_.emplace(std::move(name), row);
+    return Status::Ok();
+}
+
+Status Database::DropRole(std::string_view name)
+{
+    const auto it = roles_by_name_.find(name);
+    if (it == roles_by_name_.end())
+    {
+        return Status(ErrorCode::kNotFound, "there is no role " + std::string(name));
+    }
+    MAPSQL_RETURN_IF_ERROR(ForgetGrantee(name));
+    MAPSQL_RETURN_IF_ERROR(roles_->Delete(it->second));
+    roles_by_name_.erase(it);
+    return Status::Ok();
+}
+
+bool Database::IsRole(std::string_view name) const
+{
+    return roles_by_name_.contains(name);
+}
+
+std::vector<std::string> Database::Roles() const
+{
+    std::vector<std::string> names;
+    for (const auto &[name, row] : roles_by_name_)
+    {
+        names.push_back(name);
+    }
+    return names;
+}
+
+std::vector<std::string> Database::RolesOf(std::string_view name) const
+{
+    std::vector<std::string> found;
+    std::vector<std::string> pending = {std::string(name)};
+    while (!pending.empty())
+    {
+        const std::string member = std::move(pending.back());
+        pending.pop_back();
+        for (const auto &[pair, row] : memberships_)
+        {
+            if (pair.second == member &&
+                std::find(found.begin(), found.end(), pair.first) == found.end())
+            {
+                found.push_back(pair.first);
+                pending.push_back(pair.first);
+            }
+        }
+    }
+    std::sort(found.begin(), found.end());
+    return found;
+}
+
+Status Database::GrantRole(const std::string &role, const std::string &member)
+{
+    if (!IsRole(role))
+    {
+        return Status(ErrorCode::kNotFound, "there is no role " + role);
+    }
+    if (!IsRole(member) && FindUser(member) == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no user or role " + member);
+    }
+    const std::vector<std::string> above = RolesOf(role);
+    if (role == member || std::find(above.begin(), above.end(), member) != above.end())
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "granting " + role + " to " + member + " would make a cycle of roles");
+    }
+    if (memberships_.contains({role, member}))
+    {
+        return Status::Ok();
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row,
+                            members_->Append({{Value::Text(role), Value::Text(member)}}));
+    memberships_.emplace(std::pair(role, member), row);
+    return Status::Ok();
+}
+
+Status Database::RevokeRole(std::string_view role, std::string_view member)
+{
+    const auto it = memberships_.find({std::string(role), std::string(member)});
+    if (it == memberships_.end())
+    {
+        return Status(ErrorCode::kNotFound,
+                      std::string(member) + " isn't a member of " + std::string(role));
+    }
+    MAPSQL_RETURN_IF_ERROR(members_->Delete(it->second));
+    memberships_.erase(it);
+    return Status::Ok();
+}
+
+Status Database::StoreGrant(GrantSchema grant)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const RowId row, grants_->Append(GrantRow(grant)));
+    grant_rows_.push_back({std::move(grant), row});
+    return Status::Ok();
+}
+
+Status Database::Grant(GrantSchema grant)
+{
+    if (!IsRole(grant.grantee) && FindUser(grant.grantee) == nullptr)
+    {
+        return Status(ErrorCode::kNotFound, "there is no user or role " + grant.grantee);
+    }
+    for (std::size_t i = 0; i < grant_rows_.size(); ++i)
+    {
+        GrantSchema &existing = grant_rows_[i].first;
+        if (existing.grantee != grant.grantee || existing.object != grant.object ||
+            existing.privilege != grant.privilege)
+        {
+            continue;
+        }
+        GrantSchema merged = existing;
+        merged.grantable = merged.grantable || grant.grantable;
+        if (grant.columns.empty() || merged.columns.empty())
+        {
+            merged.columns.clear(); // the whole table
+        }
+        else
+        {
+            for (std::string &column : grant.columns)
+            {
+                if (std::find(merged.columns.begin(), merged.columns.end(), column) ==
+                    merged.columns.end())
+                {
+                    merged.columns.push_back(std::move(column));
+                }
+            }
+        }
+        if (merged == existing)
+        {
+            return Status::Ok();
+        }
+        MAPSQL_RETURN_IF_ERROR(grants_->Delete(grant_rows_[i].second));
+        grant_rows_.erase(grant_rows_.begin() + static_cast<std::ptrdiff_t>(i));
+        return StoreGrant(std::move(merged));
+    }
+    return StoreGrant(std::move(grant));
+}
+
+Status Database::Revoke(const std::string &grantee, const std::string &object, Privilege privilege,
+                        const std::vector<std::string> &columns)
+{
+    for (std::size_t i = 0; i < grant_rows_.size(); ++i)
+    {
+        const GrantSchema &existing = grant_rows_[i].first;
+        if (existing.grantee != grantee || existing.object != object ||
+            existing.privilege != privilege)
+        {
+            continue;
+        }
+        GrantSchema kept = existing;
+        if (!columns.empty())
+        {
+            if (kept.columns.empty())
+            {
+                break; // the whole table was granted: columns can't be taken out of it
+            }
+            std::erase_if(
+                kept.columns, [&](const std::string &column)
+                { return std::find(columns.begin(), columns.end(), column) != columns.end(); });
+            if (kept.columns == existing.columns)
+            {
+                break;
+            }
+        }
+        MAPSQL_RETURN_IF_ERROR(grants_->Delete(grant_rows_[i].second));
+        grant_rows_.erase(grant_rows_.begin() + static_cast<std::ptrdiff_t>(i));
+        if (!columns.empty() && !kept.columns.empty())
+        {
+            return StoreGrant(std::move(kept));
+        }
+        return Status::Ok();
+    }
+    return Status(ErrorCode::kNotFound,
+                  grantee + " has no " + std::string(PrivilegeName(privilege)) + " privilege " +
+                      (object.empty() ? "on the database" : "on " + object) + " to revoke");
+}
+
+std::vector<const GrantSchema *> Database::Grants() const
+{
+    std::vector<const GrantSchema *> grants;
+    for (const auto &[grant, row] : grant_rows_)
+    {
+        grants.push_back(&grant);
+    }
+    return grants;
+}
+
+Status Database::SetOwner(OwnedKind kind, const std::string &name, std::optional<std::string> owner)
+{
+    const auto key = std::pair(kind, name);
+    if (const auto it = owner_rows_.find(key); it != owner_rows_.end())
+    {
+        MAPSQL_RETURN_IF_ERROR(owners_->Delete(it->second.second));
+        owner_rows_.erase(it);
+    }
+    if (owner)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const RowId row,
+                                owners_->Append({{Value::Text(std::string(OwnedKindName(kind))),
+                                                  Value::Text(name), Value::Text(*owner)}}));
+        owner_rows_[key] = {std::move(*owner), row};
+    }
+    return Status::Ok();
+}
+
+std::optional<std::string> Database::Owner(OwnedKind kind, std::string_view name) const
+{
+    const auto it = owner_rows_.find({kind, std::string(name)});
+    if (it == owner_rows_.end())
+    {
+        return std::nullopt;
+    }
+    return it->second.first;
+}
+
+Status Database::ForgetObject(OwnedKind kind, std::string_view name)
+{
+    if (kind == OwnedKind::kTable)
+    {
+        for (std::size_t i = grant_rows_.size(); i-- > 0;)
+        {
+            if (grant_rows_[i].first.object == name)
+            {
+                MAPSQL_RETURN_IF_ERROR(grants_->Delete(grant_rows_[i].second));
+                grant_rows_.erase(grant_rows_.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+    }
+    return SetOwner(kind, std::string(name), std::nullopt);
+}
+
+Status Database::RenameObject(std::string_view name, const std::string &new_name)
+{
+    std::vector<GrantSchema> moved;
+    for (std::size_t i = grant_rows_.size(); i-- > 0;)
+    {
+        if (grant_rows_[i].first.object == name)
+        {
+            MAPSQL_RETURN_IF_ERROR(grants_->Delete(grant_rows_[i].second));
+            moved.push_back(std::move(grant_rows_[i].first));
+            grant_rows_.erase(grant_rows_.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+    for (GrantSchema &grant : moved)
+    {
+        grant.object = new_name;
+        MAPSQL_RETURN_IF_ERROR(StoreGrant(std::move(grant)));
+    }
+    const std::optional<std::string> owner = Owner(OwnedKind::kTable, name);
+    MAPSQL_RETURN_IF_ERROR(SetOwner(OwnedKind::kTable, std::string(name), std::nullopt));
+    return SetOwner(OwnedKind::kTable, new_name, owner);
+}
+
+Status Database::RenameGrantColumns(std::string_view table,
+                                    const std::map<std::string, std::string, std::less<>> &renamed)
+{
+    for (std::size_t i = grant_rows_.size(); i-- > 0;)
+    {
+        const GrantSchema &grant = grant_rows_[i].first;
+        if (grant.object != table || grant.columns.empty())
+        {
+            continue;
+        }
+        GrantSchema changed = grant;
+        changed.columns.clear();
+        for (const std::string &column : grant.columns)
+        {
+            if (const auto it = renamed.find(column); it != renamed.end())
+            {
+                changed.columns.push_back(it->second);
+            }
+        }
+        if (changed == grant)
+        {
+            continue;
+        }
+        MAPSQL_RETURN_IF_ERROR(grants_->Delete(grant_rows_[i].second));
+        grant_rows_.erase(grant_rows_.begin() + static_cast<std::ptrdiff_t>(i));
+        if (!changed.columns.empty())
+        {
+            MAPSQL_RETURN_IF_ERROR(StoreGrant(std::move(changed)));
+        }
+    }
+    return Status::Ok();
+}
+
+Status Database::ForgetGrantee(std::string_view name)
+{
+    for (std::size_t i = grant_rows_.size(); i-- > 0;)
+    {
+        if (grant_rows_[i].first.grantee == name)
+        {
+            MAPSQL_RETURN_IF_ERROR(grants_->Delete(grant_rows_[i].second));
+            grant_rows_.erase(grant_rows_.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+    for (auto it = memberships_.begin(); it != memberships_.end();)
+    {
+        if (it->first.first == name || it->first.second == name)
+        {
+            MAPSQL_RETURN_IF_ERROR(members_->Delete(it->second));
+            it = memberships_.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    for (auto it = owner_rows_.begin(); it != owner_rows_.end();)
+    {
+        if (it->second.first == name)
+        {
+            MAPSQL_RETURN_IF_ERROR(owners_->Delete(it->second.second));
+            it = owner_rows_.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    return Status::Ok();
+}
+
+bool Database::IsSuperuser(const std::optional<std::string> &user) const
+{
+    if (!user)
+    {
+        return true;
+    }
+    const UserSchema *found = FindUser(*user);
+    return found != nullptr && found->superuser;
+}
+
+bool Database::Allowed(const std::optional<std::string> &user, std::string_view object,
+                       Privilege privilege, std::optional<std::string_view> column,
+                       bool with_grant) const
+{
+    if (IsSuperuser(user))
+    {
+        return true;
+    }
+    if (!object.empty() && Owner(OwnedKind::kTable, object) == user)
+    {
+        return true;
+    }
+    std::vector<std::string> holders = RolesOf(*user);
+    holders.push_back(*user);
+    for (const auto &[grant, row] : grant_rows_)
+    {
+        if (grant.object != object || grant.privilege != privilege ||
+            (with_grant && !grant.grantable) ||
+            std::find(holders.begin(), holders.end(), grant.grantee) == holders.end())
+        {
+            continue;
+        }
+        if (grant.columns.empty() ||
+            (column &&
+             std::find(grant.columns.begin(), grant.columns.end(), *column) != grant.columns.end()))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Database::AllowedSomewhere(const std::optional<std::string> &user, std::string_view object,
+                                Privilege privilege) const
+{
+    if (Allowed(user, object, privilege))
+    {
+        return true;
+    }
+    std::vector<std::string> holders = RolesOf(*user);
+    holders.push_back(*user);
+    for (const auto &[grant, row] : grant_rows_)
+    {
+        if (grant.object == object && grant.privilege == privilege &&
+            std::find(holders.begin(), holders.end(), grant.grantee) != holders.end())
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace mapsql

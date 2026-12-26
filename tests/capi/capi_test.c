@@ -345,9 +345,11 @@ static mapsql_db *OpenForMode(const char *mode, const char *dir, mapsql_server *
         }
         return db;
     }
-    /* Server mode: a user made in the file first, then a server for it and a login. */
+    /* Server mode: a user made in the file first (who may create tables, and so owns the ones
+       the tests make), then a server for it and a login. */
     if (mapsql_open(uri, NULL, &db) != MAPSQL_OK ||
-        mapsql_exec(db, "CREATE USER ada WITH PASSWORD 'hunter2'") != MAPSQL_OK)
+        mapsql_exec(db, "CREATE USER ada WITH PASSWORD 'hunter2'") != MAPSQL_OK ||
+        mapsql_exec(db, "GRANT CREATE ON DATABASE TO ada") != MAPSQL_OK)
     {
         printf("can't prepare %s: %s\n", uri, mapsql_errmsg(db));
         exit(100);

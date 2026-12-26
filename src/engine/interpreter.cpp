@@ -2,6 +2,7 @@
 
 #include "binder/binder.h"
 #include "common/casting.h"
+#include "engine/privileges.h"
 #include "engine/session.h"
 #include "execution/cast.h"
 #include "execution/executor.h"
@@ -367,6 +368,7 @@ Result<Value> Interpreter::Evaluate(const SyntaxNode *expr, const LogicalType *t
 {
     Binder binder(database_, this);
     MAPSQL_ASSIGN_OR_RETURN(ExprPtr bound, binder.BindExpression(ast::Expr(expr)));
+    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, *bound));
     if (type != nullptr)
     {
         MAPSQL_ASSIGN_OR_RETURN(bound, ConvertForAssignment(std::move(bound), *type, target));
@@ -382,6 +384,7 @@ Result<bool> Interpreter::Condition(const SyntaxNode *expr, std::string_view cla
 {
     Binder binder(database_, this);
     MAPSQL_ASSIGN_OR_RETURN(ExprPtr bound, binder.BindExpression(ast::Expr(expr), true, clause));
+    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, *bound));
     ExecutionContext context(&database_, ExecutorPlanRunner());
     context.SetFunctionCaller([this](std::string_view name, std::span<const Value> arguments)
                               { return CallFunction(name, arguments); });
@@ -783,6 +786,10 @@ Result<Value> Interpreter::Invoke(const RoutineSchema &routine, std::span<const 
 
 Status Interpreter::CreateRoutine(const SyntaxNode *statement, const ResultSink &emit)
 {
+    if (!database_.Allowed(database_.User(), "", Privilege::kCreate))
+    {
+        return PermissionDenied(database_.User(), "CREATE in this database");
+    }
     MAPSQL_ASSIGN_OR_RETURN(const std::string name, RoutineName(statement));
     RoutineSchema routine;
     routine.name = name;
@@ -856,10 +863,22 @@ Status Interpreter::CreateRoutine(const SyntaxNode *statement, const ResultSink 
                           name + " is a " + (existing->is_function ? "function" : "procedure") +
                               "; OR REPLACE can't turn it into a " + kind);
         }
+        // Replacing is dropping: for the owner or a superuser.
+        if (!database_.IsSuperuser(database_.User()) &&
+            database_.Owner(OwnedKind::kRoutine, name) != database_.User())
+        {
+            return PermissionDenied(database_.User(),
+                                    std::string("replace the ") + kind + " " + name);
+        }
         MAPSQL_RETURN_IF_ERROR(database_.DropRoutine(name));
     }
     const bool is_function = routine.is_function;
+    const std::string created = routine.name;
     MAPSQL_RETURN_IF_ERROR(database_.CreateRoutine(std::move(routine)));
+    if (database_.User())
+    {
+        MAPSQL_RETURN_IF_ERROR(database_.SetOwner(OwnedKind::kRoutine, created, database_.User()));
+    }
     emit(StatementResult{
         {}, {}, {}, std::nullopt, is_function ? "CREATE FUNCTION" : "CREATE PROCEDURE"});
     return Status::Ok();
@@ -901,6 +920,11 @@ Status Interpreter::DropRoutine(const SyntaxNode *statement, const ResultSink &e
                           ? name + " is a " + (routine->is_function ? "function" : "procedure") +
                                 "; use DROP " + (routine->is_function ? "FUNCTION" : "PROCEDURE")
                           : std::string("there is no ") + kind + " " + name);
+    }
+    if (!database_.IsSuperuser(database_.User()) &&
+        database_.Owner(OwnedKind::kRoutine, name) != database_.User())
+    {
+        return PermissionDenied(database_.User(), std::string("DROP the ") + kind + " " + name);
     }
     MAPSQL_RETURN_IF_ERROR(database_.DropRoutine(name));
     bodies_.erase(name);

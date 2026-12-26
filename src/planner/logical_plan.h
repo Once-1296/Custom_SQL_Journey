@@ -264,6 +264,10 @@ public:
     const ExprList &Exprs() const noexcept { return exprs_; }
     ExprList &MutableExprs() noexcept { return exprs_; }
     std::uint32_t TableIndex() const noexcept { return table_index_; }
+    // Set when this projection is a view's query, which is read with the view owner's
+    // privileges (engine/privileges.h).
+    void SetView(std::string name) { view_ = std::move(name); }
+    const std::optional<std::string> &View() const noexcept { return view_; }
 
     std::vector<ColumnBinding> Bindings() const override;
     std::vector<LogicalType> Types() const override { return exprs_.Types(); }
@@ -273,6 +277,7 @@ public:
 private:
     ExprList exprs_;
     std::uint32_t table_index_;
+    std::optional<std::string> view_;
 };
 
 // GROUP BY and aggregates: one row per group (one row in all when there are no groups), holding

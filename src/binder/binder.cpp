@@ -646,7 +646,9 @@ Result<BoundRelation> QueryBinder::BindFromItem(const SyntaxNode *item, QuerySco
         if (const ViewSchema *view = database_.FindView(name))
         {
             MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindView(*view, level));
-            return Rename(std::move(bound.plan), bound.names, alias);
+            BoundRelation relation = Rename(std::move(bound.plan), bound.names, alias);
+            cast<ProjectPlan>(relation.plan.get())->SetView(view->name);
+            return relation;
         }
         Table *table = database_.FindTable(name);
         if (table == nullptr)
@@ -1703,7 +1705,13 @@ Result<BoundQuery> BindInsertStatement(QueryBinder &binder, Database &database,
     PlanPtr project =
         std::make_unique<ProjectPlan>(std::move(source), std::move(row), binder.NewIndex());
     PlanPtr insert = std::make_unique<InsertPlan>(*table, std::move(project), binder.NewIndex());
-    return BindReturning(binder, std::move(insert), *table, table->Name(), statement.Returning());
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindReturning(binder, std::move(insert), *table,
+                                                            table->Name(), statement.Returning()));
+    for (const std::size_t target : targets)
+    {
+        bound.written.push_back(static_cast<std::uint32_t>(target));
+    }
+    return bound;
 }
 
 Result<BoundQuery> BindUpdateStatement(QueryBinder &binder, Database &database,
@@ -1746,16 +1754,25 @@ Result<BoundQuery> BindUpdateStatement(QueryBinder &binder, Database &database,
     }
     // The row ID, then the complete new row.
     std::vector<ExprPtr> row;
+    std::vector<std::uint32_t> written;
     row.push_back(ColumnRef({index, kRowIdColumn}, LogicalType::BigInt(), "rowid"));
     for (std::uint32_t i = 0; i < table->Columns().size(); ++i)
     {
+        if (assigned[i] != nullptr)
+        {
+            written.push_back(i);
+        }
         row.push_back(assigned[i] != nullptr ? std::move(assigned[i])
                                              : ColumnRef({index, i}, table->Columns()[i].type,
                                                          table->Columns()[i].name));
     }
     plan = std::make_unique<ProjectPlan>(std::move(plan), std::move(row), binder.NewIndex());
     PlanPtr update = std::make_unique<UpdatePlan>(*table, std::move(plan), binder.NewIndex());
-    return BindReturning(binder, std::move(update), *table, alias, statement.Returning());
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindReturning(binder, std::move(update), *table,
+                                                            alias, statement.Returning()));
+    bound.written = std::move(written);
+    bound.target_scan = index;
+    return bound;
 }
 
 Result<BoundQuery> BindDeleteStatement(QueryBinder &binder, Database &database,
@@ -1766,10 +1783,14 @@ Result<BoundQuery> BindDeleteStatement(QueryBinder &binder, Database &database,
     const std::optional<ast::Name> alias_name = statement.Alias();
     const std::string alias = alias_name ? alias_name->Value() : table->Name();
     QueryScope scope(binder, nullptr, 0, nullptr);
-    MAPSQL_ASSIGN_OR_RETURN(
-        PlanPtr plan, ScanTargetRows(*table, alias, statement.Where(), scope, binder.NewIndex()));
+    const std::uint32_t index = binder.NewIndex();
+    MAPSQL_ASSIGN_OR_RETURN(PlanPtr plan,
+                            ScanTargetRows(*table, alias, statement.Where(), scope, index));
     PlanPtr remove = std::make_unique<DeletePlan>(*table, std::move(plan), binder.NewIndex());
-    return BindReturning(binder, std::move(remove), *table, alias, statement.Returning());
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindReturning(binder, std::move(remove), *table,
+                                                            alias, statement.Returning()));
+    bound.target_scan = index;
+    return bound;
 }
 
 } // namespace

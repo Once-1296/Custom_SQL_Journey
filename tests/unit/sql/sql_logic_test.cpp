@@ -80,6 +80,13 @@ TestFile LoadFile(const std::string &path)
             ++i;
             continue;
         }
+        if (header == "user" || header.starts_with("user "))
+        {
+            // A connection of its own, as that user; `user` alone goes back to the first one.
+            connection = header == "user" ? "" : "user " + header.substr(5);
+            ++i;
+            continue;
+        }
         Record record;
         record.line = static_cast<int>(i) + 1;
         record.first = i;
@@ -326,6 +333,10 @@ TEST_P(SqlLogicTest, File)
         {
             connection.database = database->Connect().Value();
             connection.session = std::make_unique<Session>(*connection.database);
+            if (name.starts_with("user "))
+            {
+                connection.session->SetUser(name.substr(5));
+            }
         }
         connection.session->SetDefaultLayout(test_case.layout);
         return *connection.session;

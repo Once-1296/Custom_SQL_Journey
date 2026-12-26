@@ -7,6 +7,7 @@
 #include "common/sql_text.h"
 #include "engine/changes.h"
 #include "engine/interpreter.h"
+#include "engine/privileges.h"
 #include "execution/cast.h"
 #include "execution/executor.h"
 #include "parser/ast.h"
@@ -24,13 +25,8 @@ namespace mapsql
 namespace
 {
 
-Status NotYet(std::string_view what, int part)
-{
-    return Status(ErrorCode::kNotSupported, std::string(what) + " arrive in Part " +
-                                                std::to_string(part) + " of the roadmap");
-}
-
-// The part of the roadmap that runs each kind of statement, and how to call it.
+// A statement the session can't run where it is: a transaction statement in a block or routine
+// (Session::Execute runs the top-level ones), or one only a script runs.
 Status NotSupported(const SyntaxNode *statement)
 {
     switch (statement->Kind())
@@ -40,17 +36,10 @@ Status NotSupported(const SyntaxNode *statement)
     case NodeKind::kRollbackStmt:
     case NodeKind::kSavepointStmt:
     case NodeKind::kReleaseStmt:
-        // At the top level the session runs them (Session::Execute); this is a nested one.
         return Status(ErrorCode::kInvalidArgument, "transaction statements can't be used inside "
                                                    "a block, a function or a procedure");
-    case NodeKind::kCreateRoleStmt:
-    case NodeKind::kDropRoleStmt:
-    case NodeKind::kGrantStmt:
-    case NodeKind::kRevokeStmt:
-        return NotYet("roles and privileges", 10);
     default:
-        return NotYet("scripting statements (variables, control flow, functions and procedures)",
-                      5);
+        return Status(ErrorCode::kNotSupported, "this statement can't be run here");
     }
 }
 
@@ -1351,6 +1340,7 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
                                    const OptimizeOptions &options)
 {
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
+    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database, bound));
     bound.plan = Optimize(std::move(bound.plan), options);
     ExecutionContext context(&database, ExecutorPlanRunner());
     context.SetFunctionCaller(call);
@@ -1398,6 +1388,7 @@ Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &expl
         return Status(ErrorCode::kSyntaxError, "EXPLAIN needs a statement");
     }
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
+    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database, bound));
     bound.plan = Optimize(std::move(bound.plan), options);
     StatementResult result;
     result.columns = {"plan"};
@@ -1410,6 +1401,411 @@ Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &expl
         start = end == std::string::npos ? plan.size() : end + 1;
     }
     return result;
+}
+
+// ----- Access control (Part 10) ---------------------------------------------------------------
+
+Status Require(const Database &database, std::string_view object, Privilege privilege,
+               std::string what)
+{
+    if (!database.Allowed(database.User(), object, privilege))
+    {
+        return PermissionDenied(database.User(), what);
+    }
+    return Status::Ok();
+}
+
+// The names in a node's name-chain children (tables), each one part.
+Result<std::vector<std::string>> ChainNames(const SyntaxNode *node)
+{
+    std::vector<std::string> names;
+    if (node == nullptr)
+    {
+        return names;
+    }
+    for (const SyntaxNode *chain : node->ChildrenOfKind(NodeKind::kNameChain))
+    {
+        MAPSQL_ASSIGN_OR_RETURN(std::string name, TableName(ast::NameChain::Cast(chain)));
+        names.push_back(std::move(name));
+    }
+    return names;
+}
+
+// What a definition needs before it runs (DML and queries are checked when bound).
+Status CheckDefinition(const Database &database, const SyntaxNode *statement)
+{
+    if (database.IsSuperuser(database.User()))
+    {
+        return Status::Ok();
+    }
+    switch (statement->Kind())
+    {
+    case NodeKind::kCreateTableStmt:
+        return Require(database, "", Privilege::kCreate, "CREATE in this database");
+    case NodeKind::kCreateViewStmt:
+    {
+        MAPSQL_RETURN_IF_ERROR(
+            Require(database, "", Privilege::kCreate, "CREATE in this database"));
+        // OR REPLACE drops the old view: that needs DROP on it.
+        MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::string> names, ChainNames(statement));
+        for (const std::string &name : names)
+        {
+            if (statement->ChildOfKind(NodeKind::kOrReplace) != nullptr &&
+                database.FindView(name) != nullptr)
+            {
+                MAPSQL_RETURN_IF_ERROR(Require(database, name, Privilege::kDrop, "DROP " + name));
+            }
+        }
+        return Status::Ok();
+    }
+    case NodeKind::kDropTableStmt:
+    case NodeKind::kDropViewStmt:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::string> names, ChainNames(statement));
+        for (const std::string &name : names)
+        {
+            MAPSQL_RETURN_IF_ERROR(Require(database, name, Privilege::kDrop, "DROP " + name));
+        }
+        return Status::Ok();
+    }
+    case NodeKind::kAlterTableStmt:
+    case NodeKind::kCreateIndexStmt:
+    case NodeKind::kTruncateStmt:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::string> names, ChainNames(statement));
+        const bool truncate = statement->Kind() == NodeKind::kTruncateStmt;
+        for (const std::string &name : names)
+        {
+            MAPSQL_RETURN_IF_ERROR(Require(database, name,
+                                           truncate ? Privilege::kTruncate : Privilege::kAlter,
+                                           (truncate ? "TRUNCATE " : "ALTER ") + name));
+        }
+        return Status::Ok();
+    }
+    case NodeKind::kDropIndexStmt:
+    {
+        const std::optional<ast::Name> name =
+            ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
+        if (name)
+        {
+            if (const Table *table = database.FindIndex(name->Value()).first; table != nullptr)
+            {
+                return Require(database, table->Name(), Privilege::kAlter,
+                               "ALTER " + table->Name());
+            }
+        }
+        return Status::Ok();
+    }
+    default:
+        return Status::Ok();
+    }
+}
+
+// The foreign keys a table has.
+std::vector<ConstraintSchema> ForeignKeysOf(const Database &database, const std::string &name)
+{
+    std::vector<ConstraintSchema> keys;
+    if (const Table *table = database.FindTable(name); table != nullptr)
+    {
+        for (const ConstraintSchema &constraint : table->Constraints())
+        {
+            if (constraint.kind == ConstraintKind::kForeignKey)
+            {
+                keys.push_back(constraint);
+            }
+        }
+    }
+    return keys;
+}
+
+// A foreign key that CREATE or ALTER TABLE added needs REFERENCES on the columns it refers to
+// (checked afterwards, when the statement has worked them out; a failure undoes it).
+Status CheckNewReferences(const Database &database, const std::string &table,
+                          const std::vector<ConstraintSchema> &before)
+{
+    for (const ConstraintSchema &key : ForeignKeysOf(database, table))
+    {
+        const Table *referenced = database.FindTable(key.references);
+        if (referenced == nullptr || key.references == table ||
+            std::find(before.begin(), before.end(), key) != before.end())
+        {
+            continue;
+        }
+        for (const std::uint32_t column : key.referenced_columns)
+        {
+            const std::string &name = referenced->Columns()[column].name;
+            if (!database.Allowed(database.User(), key.references, Privilege::kReferences, name))
+            {
+                return PermissionDenied(database.User(),
+                                        "REFERENCE the column " + name + " of " + key.references);
+            }
+        }
+    }
+    return Status::Ok();
+}
+
+// Whoever makes a table or view owns it.
+Status RecordOwner(Database &database, const SyntaxNode *statement, const StatementResult &result)
+{
+    if (!database.User() || (result.text != "CREATE TABLE" && result.text != "CREATE VIEW"))
+    {
+        return Status::Ok();
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::string> names, ChainNames(statement));
+    for (const std::string &name : names)
+    {
+        MAPSQL_RETURN_IF_ERROR(database.SetOwner(OwnedKind::kTable, name, database.User()));
+    }
+    return Status::Ok();
+}
+
+Result<StatementResult> RoleStatement(Database &database, const SyntaxNode *statement)
+{
+    const bool create = statement->Kind() == NodeKind::kCreateRoleStmt;
+    if (!database.IsSuperuser(database.User()))
+    {
+        return Status(ErrorCode::kPermissionDenied, std::string("only a superuser can ") +
+                                                        (create ? "create" : "drop") + " roles");
+    }
+    const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
+    if (!name)
+    {
+        return Status(ErrorCode::kSyntaxError, "a role name is missing");
+    }
+    const std::string role = name->Value();
+    if (create)
+    {
+        if (statement->ChildOfKind(NodeKind::kIfNotExists) != nullptr && database.IsRole(role))
+        {
+            return StatementResult{
+                {}, {}, {}, std::nullopt, "the role " + role + " already exists; nothing to do"};
+        }
+        MAPSQL_RETURN_IF_ERROR(database.CreateRole(role));
+        return StatementResult{{}, {}, {}, std::nullopt, "CREATE ROLE"};
+    }
+    if (statement->ChildOfKind(NodeKind::kIfExists) != nullptr && !database.IsRole(role))
+    {
+        return StatementResult{
+            {}, {}, {}, std::nullopt, "the role " + role + " doesn't exist; nothing to do"};
+    }
+    MAPSQL_RETURN_IF_ERROR(database.DropRole(role));
+    return StatementResult{{}, {}, {}, std::nullopt, "DROP ROLE"};
+}
+
+// One item of a privilege list: a privilege with its columns, or (for role grants) a name.
+struct PrivilegeItem
+{
+    std::optional<Privilege> privilege; // none: ALL
+    std::vector<std::string> columns;
+    std::string name; // the word as written, when it was a name
+};
+
+Result<std::vector<PrivilegeItem>> PrivilegeItems(const SyntaxNode *list)
+{
+    std::vector<PrivilegeItem> items;
+    for (const SyntaxNode *node : list->ChildrenOfKind(NodeKind::kPrivilege))
+    {
+        PrivilegeItem item;
+        std::string word;
+        if (const std::optional<ast::Name> name =
+                ast::Name::Cast(node->ChildOfKind(NodeKind::kName)))
+        {
+            item.name = name->Value();
+            word = item.name;
+        }
+        else
+        {
+            for (const SyntaxElement &child : node->Children())
+            {
+                if (child.token != nullptr)
+                {
+                    word = std::string(child.token->Text());
+                    break;
+                }
+            }
+        }
+        std::transform(word.begin(), word.end(), word.begin(), [](char c)
+                       { return static_cast<char>(std::toupper(static_cast<unsigned char>(c))); });
+        if (word != "ALL")
+        {
+            for (int i = 0; i <= static_cast<int>(Privilege::kCreate); ++i)
+            {
+                if (PrivilegeName(static_cast<Privilege>(i)) == word)
+                {
+                    item.privilege = static_cast<Privilege>(i);
+                }
+            }
+            if (!item.privilege && item.name.empty())
+            {
+                return Status(ErrorCode::kSyntaxError, "there is no privilege " + word);
+            }
+        }
+        if (const SyntaxNode *columns = node->ChildOfKind(NodeKind::kColumnList))
+        {
+            for (const SyntaxNode *column : columns->ChildrenOfKind(NodeKind::kName))
+            {
+                item.columns.push_back(ast::Name(column).Value());
+            }
+        }
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
+Result<std::vector<std::string>> Grantees(const SyntaxNode *statement)
+{
+    std::vector<std::string> names;
+    if (const SyntaxNode *list = statement->ChildOfKind(NodeKind::kGranteeList))
+    {
+        for (const SyntaxNode *name : list->ChildrenOfKind(NodeKind::kName))
+        {
+            names.push_back(ast::Name(name).Value());
+        }
+    }
+    if (names.empty())
+    {
+        return Status(ErrorCode::kSyntaxError, "GRANT and REVOKE need a user or role");
+    }
+    return names;
+}
+
+Result<StatementResult> GrantOrRevoke(Database &database, const SyntaxNode *statement)
+{
+    const bool grant = statement->Kind() == NodeKind::kGrantStmt;
+    const char *word = grant ? "GRANT" : "REVOKE";
+    const SyntaxNode *list = statement->ChildOfKind(NodeKind::kPrivilegeList);
+    if (list == nullptr)
+    {
+        return Status(ErrorCode::kSyntaxError, std::string(word) + " needs privileges");
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<PrivilegeItem> items, PrivilegeItems(list));
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::string> grantees, Grantees(statement));
+    const SyntaxNode *objects = statement->ChildOfKind(NodeKind::kObjectList);
+    const std::optional<std::string> &user = database.User();
+    if (objects == nullptr)
+    {
+        // Roles: GRANT analyst TO ada.
+        if (!database.IsSuperuser(user))
+        {
+            return Status(ErrorCode::kPermissionDenied, std::string("only a superuser can ") +
+                                                            (grant ? "grant" : "revoke") +
+                                                            " roles");
+        }
+        for (const PrivilegeItem &item : items)
+        {
+            const std::string role = item.name.empty() && item.privilege
+                                         ? std::string(PrivilegeName(*item.privilege))
+                                         : item.name;
+            if (role.empty() || !item.columns.empty())
+            {
+                return Status(ErrorCode::kSyntaxError,
+                              std::string(word) + " of privileges needs ON and what they are on");
+            }
+            for (const std::string &member : grantees)
+            {
+                MAPSQL_RETURN_IF_ERROR(grant ? database.GrantRole(role, member)
+                                             : database.RevokeRole(role, member));
+            }
+        }
+        return StatementResult{{}, {}, {}, std::nullopt, word};
+    }
+    MAPSQL_ASSIGN_OR_RETURN(std::vector<std::string> targets, ChainNames(objects));
+    const bool on_database = targets.empty();
+    if (on_database)
+    {
+        targets.emplace_back();
+    }
+    for (const std::string &object : targets)
+    {
+        const Table *table = on_database ? nullptr : database.FindTable(object);
+        if (!on_database && table == nullptr && database.FindView(object) == nullptr)
+        {
+            return Status(ErrorCode::kNotFound, "there is no table or view " + object);
+        }
+        // ALL means every privilege the object can have.
+        std::vector<PrivilegeItem> expanded;
+        for (const PrivilegeItem &item : items)
+        {
+            if (item.privilege)
+            {
+                expanded.push_back(item);
+                continue;
+            }
+            if (!item.name.empty() && item.name != "all")
+            {
+                return Status(ErrorCode::kSyntaxError, "there is no privilege " + item.name);
+            }
+            for (int i = 0; i <= static_cast<int>(Privilege::kCreate); ++i)
+            {
+                const auto privilege = static_cast<Privilege>(i);
+                if ((privilege == Privilege::kCreate) == on_database)
+                {
+                    expanded.push_back({privilege, {}, {}});
+                }
+            }
+        }
+        for (const PrivilegeItem &item : expanded)
+        {
+            const Privilege privilege = *item.privilege;
+            const std::string name(PrivilegeName(privilege));
+            if ((privilege == Privilege::kCreate) != on_database)
+            {
+                return Status(ErrorCode::kInvalidArgument,
+                              on_database ? name + " isn't a privilege on the database"
+                                          : "CREATE is a privilege on the database: " +
+                                                std::string(word) + " CREATE ON DATABASE");
+            }
+            if (!item.columns.empty() && !HasColumns(privilege))
+            {
+                return Status(ErrorCode::kInvalidArgument, name + " can't be limited to columns");
+            }
+            for (const std::string &column : item.columns)
+            {
+                if (table == nullptr ? database.FindView(object) != nullptr
+                                     : !table->FindColumn(column).has_value())
+                {
+                    return Status(ErrorCode::kNotFound, object + " has no column " + column);
+                }
+            }
+            // The right to grant: the owner, a superuser, or a grant WITH GRANT OPTION.
+            bool may = true;
+            if (item.columns.empty())
+            {
+                may = database.Allowed(user, object, privilege, std::nullopt, true);
+            }
+            for (const std::string &column : item.columns)
+            {
+                may = may && database.Allowed(user, object, privilege, column, true);
+            }
+            if (!may)
+            {
+                return PermissionDenied(user,
+                                        std::string(grant ? "grant " : "revoke ") + name +
+                                            (on_database ? " on the database" : " on " + object));
+            }
+            for (const std::string &grantee : grantees)
+            {
+                if (grant)
+                {
+                    MAPSQL_RETURN_IF_ERROR(database.Grant(
+                        {grantee, object, privilege, item.columns,
+                         statement->ChildOfKind(NodeKind::kGrantOption) != nullptr}));
+                }
+                else
+                {
+                    const Status revoked =
+                        database.Revoke(grantee, object, privilege, item.columns);
+                    // REVOKE ALL takes what there is.
+                    if (!revoked.IsOk() &&
+                        (revoked.Code() != ErrorCode::kNotFound || items[0].privilege))
+                    {
+                        return revoked;
+                    }
+                }
+            }
+        }
+    }
+    return StatementResult{{}, {}, {}, std::nullopt, word};
 }
 
 Result<StatementResult> Truncate(Database &database, const ast::TruncateStmt &statement)
@@ -1446,6 +1842,21 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
 {
     const FunctionCaller call = [this](std::string_view name, std::span<const Value> arguments)
     { return interpreter_->CallFunction(name, arguments); };
+    MAPSQL_RETURN_IF_ERROR(CheckDefinition(database_, statement));
+    // The foreign keys a table has before CREATE or ALTER TABLE, to check those it adds.
+    std::string defined;
+    std::vector<ConstraintSchema> keys_before;
+    if ((statement->Kind() == NodeKind::kCreateTableStmt ||
+         statement->Kind() == NodeKind::kAlterTableStmt) &&
+        !database_.IsSuperuser(database_.User()))
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::vector<std::string> tables, ChainNames(statement));
+        if (!tables.empty())
+        {
+            defined = tables[0];
+            keys_before = ForeignKeysOf(database_, defined);
+        }
+    }
     Result<StatementResult> result = [&]() -> Result<StatementResult>
     {
         switch (statement->Kind())
@@ -1483,10 +1894,24 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
             return ChangeUser(database_, user_, statement, false);
         case NodeKind::kDropUserStmt:
             return DropUser(database_, user_, statement);
+        case NodeKind::kCreateRoleStmt:
+        case NodeKind::kDropRoleStmt:
+            return RoleStatement(database_, statement);
+        case NodeKind::kGrantStmt:
+        case NodeKind::kRevokeStmt:
+            return GrantOrRevoke(database_, statement);
         default:
             return NotSupported(statement);
         }
     }();
+    if (result.IsOk())
+    {
+        if (!defined.empty())
+        {
+            MAPSQL_RETURN_IF_ERROR(CheckNewReferences(database_, defined, keys_before));
+        }
+        MAPSQL_RETURN_IF_ERROR(RecordOwner(database_, statement, *result));
+    }
     return result;
 }
 

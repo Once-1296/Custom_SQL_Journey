@@ -33,8 +33,9 @@ struct StatementResult
 // procedures, through engine/interpreter.h), queries, INSERT, UPDATE, DELETE, TRUNCATE and EXPLAIN,
 // and the statements that define and inspect tables: CREATE TABLE (columns with NOT NULL and
 // DEFAULT, and a layout), DROP TABLE, ALTER TABLE ... SET LAYOUT, SHOW TABLES, SHOW COLUMNS and
-// SHOW LAYOUT. Any other statement fails with kNotSupported, naming the part of the roadmap that
-// brings it. Errors about a part of the statement carry its span (Status::Span).
+// SHOW LAYOUT, and users, roles and privileges (GRANT, REVOKE), checking the connection's user's
+// privileges (engine/privileges.h). Errors about a part of the statement carry its span
+// (Status::Span).
 //
 // After each statement that changes the database, the session flushes it to its file.
 class Interpreter;
@@ -59,7 +60,11 @@ public:
 
     // The user the session runs as: the server sets the one who logged in. A session without one
     // (in this process) acts as a superuser, since whoever opened the file has all of it anyway.
-    void SetUser(std::string name) { user_ = std::move(name); }
+    void SetUser(std::string name)
+    {
+        user_ = name;
+        database_.SetUser(std::move(name)); // privileges are checked for the connection's user
+    }
     // Whether queries may read through indexes (on unless turned off): off, they scan every
     // table, which tests use to check that indexes never change a result.
     void SetUseIndexes(bool use) noexcept { use_indexes_ = use; }

@@ -32,7 +32,8 @@ def start_server(mapsqld: str, database: pathlib.Path) -> tuple[subprocess.Popen
     # Few password rounds, so the login is quick; then the user, then the server.
     subprocess.run([mapsqld, str(database), "--password-iterations", "1000"], check=True,
                    capture_output=True)
-    subprocess.run([mapsqld, str(database), "--add-user", "ada"], input=PASSWORD + "\n",
+    subprocess.run([mapsqld, str(database), "--add-user", "ada", "--superuser"],
+                   input=PASSWORD + "\n",
                    text=True, check=True, capture_output=True)
     server = subprocess.Popen(
         [mapsqld, str(database), "--listen", "127.0.0.1", "--port", "0"],

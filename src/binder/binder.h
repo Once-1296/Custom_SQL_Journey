@@ -34,6 +34,11 @@ struct BoundQuery
     PlanPtr plan;
     std::vector<std::string> names;
     bool returns_rows = true;
+    // For INSERT and UPDATE, the columns given values; for UPDATE and DELETE, the table index of
+    // the scan of the rows they change (whose columns are copied, not read). Privilege checks
+    // (engine/privileges.h) need them.
+    std::vector<std::uint32_t> written = {};
+    std::optional<std::uint32_t> target_scan = std::nullopt;
 };
 
 class Binder

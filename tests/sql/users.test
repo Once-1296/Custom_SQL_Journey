@@ -1,6 +1,7 @@
 # Users, who log in to the server (mapsqld). Their passwords are kept only as SCRAM-SHA-256 keys.
 # Embedded, anyone who can read the file is in, and acts as a superuser; what other users may do
-# on a server is in tests/unit/engine/session_test.cpp. Roles and privileges arrive in Part 10.
+# on a server is in tests/unit/engine/session_test.cpp. Roles and privileges are in
+# privileges.test.
 
 statement ok
 CREATE USER ada WITH PASSWORD 'secret'
@@ -47,5 +48,15 @@ DROP USER bob
 statement ok
 DROP USER IF EXISTS bob
 
-statement error roles and privileges arrive in Part 10 of the roadmap
+# Users and roles share one namespace.
+statement ok
 CREATE ROLE readers
+
+statement error a user is called ada
+CREATE ROLE ada
+
+statement error the role readers already exists
+CREATE ROLE readers
+
+statement error a role is called readers
+CREATE USER readers

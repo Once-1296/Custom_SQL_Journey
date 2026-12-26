@@ -98,13 +98,6 @@ TEST(ShellTest, AStatementAfterAnErrorStillRuns)
     EXPECT_EQ(session.out, kNoTables);
 }
 
-TEST(ShellTest, StatementsThatArriveLaterSaySo)
-{
-    const Session session = RunSession("CREATE ROLE analyst;\n");
-    EXPECT_EQ(session.exit_code, 1);
-    EXPECT_EQ(session.err, "error: roles and privileges arrive in Part 10 of the roadmap\n");
-}
-
 TEST(ShellTest, QueriesPrintTheirRowsWithNullShownAsNull)
 {
     const Session session = RunSession("CREATE TABLE t (a INT, b TEXT);\n"

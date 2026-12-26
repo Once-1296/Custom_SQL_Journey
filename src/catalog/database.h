@@ -122,6 +122,44 @@ struct UserSchema
     bool operator==(const UserSchema &) const = default;
 };
 
+// What a grant allows (docs/reference/statements.md, "Users, roles and privileges").
+enum class Privilege : std::uint8_t
+{
+    kSelect,
+    kInsert,
+    kUpdate,
+    kDelete,
+    kTruncate,
+    kReferences,
+    kAlter,
+    kDrop,
+    kCreate, // on the database: make tables, views, functions and procedures
+};
+
+std::string_view PrivilegeName(Privilege privilege) noexcept; // "SELECT", ...
+// Whether the privilege may be limited to some columns.
+bool HasColumns(Privilege privilege) noexcept;
+
+// A privilege granted to a user or role on a table or view (`object`), or on the database
+// (`object` empty), for some of its columns (`columns`, by name) or all of them (empty).
+struct GrantSchema
+{
+    std::string grantee;
+    std::string object;
+    Privilege privilege = Privilege::kSelect;
+    std::vector<std::string> columns = {};
+    bool grantable = false; // WITH GRANT OPTION
+
+    bool operator==(const GrantSchema &) const = default;
+};
+
+// What can be owned: tables and views (which share names), and functions and procedures.
+enum class OwnedKind : std::uint8_t
+{
+    kTable,
+    kRoutine,
+};
+
 // Where a column of a rewritten table (ALTER TABLE) gets its values: an old column (converted to
 // the new type if it changed), or `fill` for every row.
 struct ColumnSource
@@ -321,6 +359,49 @@ public:
     // the first time it is asked for: the server's long-term key and its login secret. Like the
     // users' keys, they are only as safe as the file (docs/reference/server.md).
     Result<std::string> Secret(std::string_view name, std::size_t size);
+    // Roles: names to hang privileges on, which can't log in. Users and roles share one
+    // namespace. Dropping a role drops its grants and memberships.
+    Status CreateRole(std::string name);
+    Status DropRole(std::string_view name);
+    bool IsRole(std::string_view name) const;
+    std::vector<std::string> Roles() const;
+    // GRANT role TO member: kNotFound for an unknown role or member, kInvalidArgument when the
+    // member is the role or already (perhaps through other roles) one of the role's own roles.
+    Status GrantRole(const std::string &role, const std::string &member);
+    // REVOKE role FROM member: kNotFound if the member doesn't belong to it directly.
+    Status RevokeRole(std::string_view role, std::string_view member);
+    // Every role `name` belongs to, directly or not.
+    std::vector<std::string> RolesOf(std::string_view name) const;
+
+    // GRANT: adds to what the grantee already had (columns, the grant option).
+    Status Grant(GrantSchema grant);
+    // REVOKE: takes the privilege away, or (with columns) those columns of a grant limited to
+    // columns. kNotFound if there was nothing to take.
+    Status Revoke(const std::string &grantee, const std::string &object, Privilege privilege,
+                  const std::vector<std::string> &columns);
+    std::vector<const GrantSchema *> Grants() const;
+    // The owner of a table, view, function or procedure: who made it, or nobody (made by a
+    // session without a user, or before Part 10), when only superusers may manage it.
+    Status SetOwner(OwnedKind kind, const std::string &name, std::optional<std::string> owner);
+    std::optional<std::string> Owner(OwnedKind kind, std::string_view name) const;
+
+    // The user this connection acts as (the session's), or none for a session in this process,
+    // which may do anything.
+    void SetUser(std::optional<std::string> user) { user_ = std::move(user); }
+    const std::optional<std::string> &User() const noexcept { return user_; }
+    // Whether `user` (none: this process) is a superuser.
+    bool IsSuperuser(const std::optional<std::string> &user) const;
+    // Whether `user` may use `privilege` on `object` (empty: the database): as a superuser, its
+    // owner, or through a grant to it or one of its roles. With `column`, a grant for that
+    // column is enough; without, it must cover the whole table. `with_grant` asks for the right
+    // to grant it too.
+    bool Allowed(const std::optional<std::string> &user, std::string_view object,
+                 Privilege privilege, std::optional<std::string_view> column = std::nullopt,
+                 bool with_grant = false) const;
+    // Whether `user` may use `privilege` on at least one column of `object`.
+    bool AllowedSomewhere(const std::optional<std::string> &user, std::string_view object,
+                          Privilege privilege) const;
+
     // CREATE INDEX: builds the index from the table's rows. kNotFound without the table;
     // kAlreadyExists if an index has the name; kInvalidArgument for a definition its kind can't
     // have; kConstraintViolation if a UNIQUE index meets two rows with one key; kDataError for a
@@ -431,6 +512,25 @@ private:
         RowId row;
     };
     std::map<std::string, StoredUser, std::less<>> users_by_name_;
+    // Access control (Part 10): mapsql_roles, mapsql_role_members, mapsql_grants,
+    // mapsql_owners.
+    Status LoadAccess();
+    Status ForgetGrantee(std::string_view name);
+    // A dropped object's grants and owner go; a renamed one's follow it.
+    Status ForgetObject(OwnedKind kind, std::string_view name);
+    Status RenameObject(std::string_view name, const std::string &new_name);
+    Status RenameGrantColumns(std::string_view table,
+                              const std::map<std::string, std::string, std::less<>> &renamed);
+    Status StoreGrant(GrantSchema grant);
+    std::unique_ptr<TableStore> roles_;
+    std::map<std::string, RowId, std::less<>> roles_by_name_;
+    std::unique_ptr<TableStore> members_;
+    std::map<std::pair<std::string, std::string>, RowId> memberships_; // (role, member)
+    std::unique_ptr<TableStore> grants_;
+    std::vector<std::pair<GrantSchema, RowId>> grant_rows_;
+    std::unique_ptr<TableStore> owners_;
+    std::map<std::pair<OwnedKind, std::string>, std::pair<std::string, RowId>> owner_rows_;
+    std::optional<std::string> user_;
     std::unique_ptr<TableStore> index_store_; // mapsql_indexes
     std::unique_ptr<TableStore> settings_;    // mapsql_settings
     std::map<std::string, std::pair<std::string, RowId>, std::less<>> settings_by_name_;
