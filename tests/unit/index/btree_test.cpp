@@ -264,6 +264,81 @@ TEST_P(BTreeModelTest, RandomOperationsMatchAMap)
     }
 }
 
+// Keys arriving mostly in order, as bulk loads and logs bring them, so most inserts take the
+// path that appends to the last leaf; now and then a key elsewhere, an erase or a lookup past
+// the end, which that path must notice.
+TEST_P(BTreeModelTest, KeysInOrderMatchAMap)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    std::mt19937_64 random(seed);
+    const std::uint32_t page_size = GetParam();
+    std::unique_ptr<Pager> pager = SmallPager(page_size);
+    BTree tree = BTree::Create(*pager).Value();
+    std::map<std::string, std::uint64_t> model;
+    std::uint64_t next = 0;
+    const auto key_of = [](std::uint64_t n)
+    {
+        std::string key(8, '\0');
+        for (int i = 7; i >= 0; --i, n >>= 8)
+        {
+            key[static_cast<std::size_t>(i)] = static_cast<char>(n & 0xff);
+        }
+        return key + std::string(n % 3, 'x'); // a little longer now and then
+    };
+    for (std::uint64_t step = 0; step < 20'000 * test::TestScale(); ++step)
+    {
+        const std::uint64_t choice = random() % 100;
+        if (choice < 80)
+        {
+            next += 1 + random() % 3;
+            const std::string key = key_of(next);
+            const std::uint64_t value = random();
+            ASSERT_EQ(tree.Insert(key, value).Value(), model.emplace(key, value).second) << step;
+        }
+        else if (choice < 88 && next > 0)
+        {
+            const std::string key = key_of(random() % next); // somewhere before the end
+            const std::uint64_t value = random();
+            ASSERT_EQ(tree.Insert(key, value).Value(), model.emplace(key, value).second) << step;
+        }
+        else if (choice < 95 && !model.empty())
+        {
+            // Erase near the end now and then, so the last leaf changes under the fast path.
+            auto it = random() % 2 == 0 ? std::prev(model.end())
+                                        : model.lower_bound(key_of(random() % (next + 1)));
+            if (it == model.end())
+            {
+                it = model.begin();
+            }
+            ASSERT_TRUE(tree.Erase(it->first).Value()) << step;
+            model.erase(it);
+        }
+        else
+        {
+            // A range from past the end, or from somewhere inside.
+            const std::string start = key_of(random() % 2 == 0 ? next + 1 : random() % (next + 1));
+            std::vector<std::uint64_t> expected;
+            for (auto it = model.lower_bound(start); it != model.end(); ++it)
+            {
+                expected.push_back(it->second);
+            }
+            std::vector<std::uint64_t> visited;
+            ASSERT_TRUE(
+                tree.VisitRange(start, std::nullopt, [&](std::uint64_t v) { visited.push_back(v); })
+                    .IsOk());
+            ASSERT_EQ(visited, expected) << step;
+        }
+        if (step % 997 == 0)
+        {
+            ASSERT_EQ(tree.Check().Value(), model.size()) << step;
+            ASSERT_EQ(Contents(tree), model) << step;
+        }
+    }
+    ASSERT_EQ(tree.Check().Value(), model.size());
+    EXPECT_EQ(Contents(tree), model);
+}
+
 INSTANTIATE_TEST_SUITE_P(PageSizes, BTreeModelTest, testing::Values(512u, 1024u, 4096u),
                          [](const testing::TestParamInfo<std::uint32_t> &size)
                          { return std::to_string(size.param); });

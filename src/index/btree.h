@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -110,6 +111,21 @@ public:
 
 private:
     static constexpr std::size_t kNodeHeader = 24;
+    // The tree's last leaf, its last key (the tree's largest) and where its entries end, known
+    // since an insert put that key there: a key past it (keys arriving in order, as bulk loads
+    // and logs do) is appended there without a descent, and a lookup past it finds nothing. Each
+    // use checks the page (still the last leaf, with as many entries); any other change to the
+    // tree forgets it.
+    struct LastLeaf
+    {
+        bool known = false;
+        PageId page;
+        std::string key;
+        std::size_t end = 0;
+        std::size_t count = 0;
+    };
+    // Whether last_ still describes its page; forgets it if not.
+    bool LastLeafHolds(std::span<const std::byte> page);
     static constexpr std::size_t kLeafEntryOverhead = 2 + 8;
     static constexpr std::size_t kInternalEntryOverhead = 2 + 4;
 
@@ -132,6 +148,7 @@ private:
     struct InPlace
     {
         PageId leaf;
+        bool rightmost = false; // the tree's last leaf
         bool found = false;
         std::size_t offset = 0; // the byte where its entry is or would start
         std::size_t end = 0;    // the byte after the last entry
@@ -163,6 +180,7 @@ private:
 
     Pager *pager_;
     PageId root_;
+    LastLeaf last_;
 };
 
 } // namespace mapsql

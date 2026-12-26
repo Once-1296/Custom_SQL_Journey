@@ -158,9 +158,27 @@ Result<PageId> BTree::LeafFor(std::string_view key)
     }
 }
 
+bool BTree::LastLeafHolds(std::span<const std::byte> page)
+{
+    last_.known = GetPageType(page) == PageType::kBTreeLeaf &&
+                  !LoadPageId(page.data() + kNodeLinkOffset).IsValid() &&
+                  LoadLe<std::uint16_t>(page.data() + kNodeCountOffset) == last_.count &&
+                  last_.end <= page.size();
+    return last_.known;
+}
+
 Status BTree::VisitRange(std::string_view start, std::optional<std::string_view> stop,
                          const std::function<void(std::uint64_t)> &visit)
 {
+    // Past the largest key, there's nothing to visit (a new key's uniqueness check, in order).
+    if (last_.known && last_.key < start)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(last_.page));
+        if (LastLeafHolds(guard.Data()))
+        {
+            return Status::Ok();
+        }
+    }
     MAPSQL_ASSIGN_OR_RETURN(PageId leaf, LeafFor(start));
     bool done = false;
     for (std::uint32_t hops = 0; leaf.IsValid() && !done; ++hops)
@@ -201,6 +219,7 @@ Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)
     MAPSQL_ASSIGN_OR_RETURN(place.leaf, LeafFor(key));
     MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(place.leaf));
     const std::byte *base = guard.Data().data();
+    place.rightmost = !LoadPageId(base + kNodeLinkOffset).IsValid();
     // In place: where the first key at or after `key` starts, and where the entries end.
     place.end = kNodeHeader;
     bool located = false;
@@ -336,24 +355,52 @@ Result<bool> BTree::Insert(std::string_view key, std::uint64_t value)
                       "a B+tree key can be at most " +
                           std::to_string(MaxKeySize(pager_->PageSize())) + " bytes");
     }
+    const std::size_t size = kLeafEntryOverhead + key.size();
+    // A key past the largest, with room in the last leaf: appended there, without a descent.
+    if (last_.known && last_.key < key)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, pager_->Write(last_.page));
+        std::byte *data = guard.Data().data();
+        if (LastLeafHolds(guard.Data()) && last_.end - kNodeHeader + size <= Usable())
+        {
+            StoreLe(data + last_.end, static_cast<std::uint16_t>(key.size()));
+            std::memcpy(data + last_.end + 2, key.data(), key.size());
+            StoreLe(data + last_.end + 2 + key.size(), value);
+            StoreLe(data + kNodeCountOffset, static_cast<std::uint16_t>(last_.count + 1));
+            last_.key.assign(key);
+            last_.end += size;
+            ++last_.count;
+            return true;
+        }
+        last_.known = false;
+    }
     // Most inserts land in a leaf with room: change its page in place, decoding nothing.
     MAPSQL_ASSIGN_OR_RETURN(const InPlace place, FindInLeaf(key));
     if (place.found)
     {
         return false;
     }
-    if (place.used + kLeafEntryOverhead + key.size() <= Usable())
+    if (place.used + size <= Usable())
     {
         MAPSQL_ASSIGN_OR_RETURN(WriteGuard guard, pager_->Write(place.leaf));
         std::byte *data = guard.Data().data();
-        const std::size_t size = kLeafEntryOverhead + key.size();
         std::memmove(data + place.offset + size, data + place.offset, place.end - place.offset);
         StoreLe(data + place.offset, static_cast<std::uint16_t>(key.size()));
         std::memcpy(data + place.offset + 2, key.data(), key.size());
         StoreLe(data + place.offset + 2 + key.size(), value);
         StoreLe(data + kNodeCountOffset, static_cast<std::uint16_t>(place.count + 1));
+        if (place.rightmost && place.offset == place.end)
+        {
+            last_ = {true, place.leaf, std::string(key), place.end + size, place.count + 1};
+        }
+        else if (last_.known && last_.page == place.leaf)
+        {
+            last_.end += size; // an earlier key: the last one stays, further on
+            ++last_.count;
+        }
         return true;
     }
+    last_.known = false; // a split moves keys between pages
     MAPSQL_ASSIGN_OR_RETURN(std::vector<Step> path, Descend(key));
     Node &leaf = path.back().node;
     const auto it = std::lower_bound(leaf.keys.begin(), leaf.keys.end(), key);
@@ -452,6 +499,7 @@ Status BTree::SplitAndWrite(std::vector<Step> &path, std::size_t level)
 
 Result<bool> BTree::Erase(std::string_view key)
 {
+    last_.known = false;
     // Most erases leave the leaf at least a quarter full: change its page in place.
     MAPSQL_ASSIGN_OR_RETURN(const InPlace place, FindInLeaf(key));
     if (!place.found)
@@ -692,12 +740,14 @@ Status BTree::FreeSubtree(PageId page, bool keep)
 
 Status BTree::Clear()
 {
+    last_.known = false;
     MAPSQL_RETURN_IF_ERROR(FreeSubtree(root_, true));
     return WriteNode(root_, Node{});
 }
 
 Status BTree::Drop()
 {
+    last_.known = false;
     return FreeSubtree(root_, false);
 }
 
