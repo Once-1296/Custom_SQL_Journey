@@ -1,0 +1,53 @@
+# Decisions
+
+MapSQL was built in parts, and every choice with a real alternative was written down with the
+alternatives and the reason, then reviewed. The user (the project's author) accepted the early
+ones as each part was checked in, and every later one on 2026-12-26, except the few made after
+that, for the release, listed [at the end](#made-for-the-release) for review. Each chapter keeps
+its own table at its end; this page is the map.
+
+## The big ones
+
+| Decision | Why |
+|---|---|
+| **Layout maps**: each table's physical layout is chosen by a small JSON file, while queries stay plain SQL | MapSQL's reason to exist: store a table for the queries it gets, without changing the queries |
+| **Embedded and client–server from one C API** | Every binding gets both modes from one wrapper |
+| **Standard SQL plus a scripting layer** | Logic can live next to the data, without a second language |
+| **No dependencies in the core**; SQLite only in the tests | Easy to embed anywhere (one file: the amalgamation); SQLite as an oracle for 18 million random queries |
+| **LLVM-style RTTI, CRTP, a red-green syntax tree, a Pratt parser** | Fast, precise, and errors that point at the exact place |
+| **A vectorized Volcano executor** | Batches of column vectors make scans and aggregates fast |
+| **Serializable isolation: one writer, snapshot readers** | Simple to reason about; readers never wait |
+| **A page-level write-ahead log, SQLite's design** | Atomic and durable commits that every layer gets for free |
+| **In-house encryption (Noise NX, X25519, ChaCha20-Poly1305)** | Real network security without a TLS dependency |
+
+## By chapter
+
+| Chapter | Decisions about |
+|---|---|
+| [Lexical structure](reference/lexical-structure.md#decisions) | tokens, `^` and `**`, quoting |
+| [Expressions](reference/expressions.md#decisions) | precedence, operators |
+| [Types and values](reference/types.md#decisions) | types, NULL, conversions, number printing, exact DECIMALs |
+| [Functions](reference/functions.md) | built-in functions and aggregates (table at the end) |
+| [Statements](reference/statements.md#decisions) | the grammar, queries, constraints, views, scripting, indexes, transactions, privileges |
+| [Layout maps](reference/layouts.md#decisions) | the JSON format, encodings, indexes in layouts |
+| [C API](reference/c-api.md) | the API's shape and value conversions |
+| [Bindings](reference/bindings.md#decisions) | each language's types, errors and transactions |
+| [Server](reference/server.md#decisions) | encryption, logins, limits, superusers |
+| [Storage format](internals/storage.md#decisions) | pages, checksums, the buffer pool, the write-ahead log |
+
+## Made for the release
+
+Made in Part 11, after the review; each has its reason, and stays open to change.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| The transaction helpers' choices | | In the [bindings chapter](reference/bindings.md#decisions), "Made while adding the transaction helpers" |
+| Commits sync with `fdatasync` on Linux | `fsync` | As durable for the log (whose size it syncs), and what SQLite does; commits up to twice as fast |
+| CRC-32C uses the CPU's instruction where x86-64 has SSE 4.2, checked at run time | Tables only; or require SSE 4.2 at build time | Several times faster on every page read; one binary still runs on any x86-64, and other CPUs keep the tables |
+| Each connection caches 64 parse trees, by SQL text | No cache; a prepared-plan cache | Parsing was most of a lookup's time; plans depend on the schema and privileges, so caching them needs invalidation that parse trees don't |
+| A finished row group keeps a directory of its pages in memory, made on first lookup | Store it in the file | Only full row groups get one and rows are only ever appended, so it never goes stale, and the file format stays the same |
+| The release is a Linux x86-64 bundle, the amalgamation and the examples, from a release branch and tag; `main` keeps v1 | Packages in each registry; merge to `main` | What could be built and checked here; packages are a step of their own (see the roadmap) |
+| The site is versioned with `mike`: 2.0 at `/2.0/` and `/latest/`, v1's site kept at the root | Replace the v1 site | v1 is finished and linked from elsewhere |
+
+The [roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_11/ROADMAP.md) has the
+project-wide decisions and what each part delivered.

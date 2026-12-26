@@ -4,7 +4,7 @@ MapSQL can be used from six languages. Every binding is built on the [C API](c-a
 of them take the same URIs (`file:PATH`, `PATH`, `:memory:`, `mapsql://USER@HOST[:PORT]` with a
 password), report the same errors (a code name such as `ConstraintViolation`, the message, and
 the byte offset in the statement), and behave the same embedded and against a
-[server](server.md). The [examples](../../examples/README.md) are one program written in all six,
+[server](server.md). The [examples](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_11/examples/README.md) are one program written in all six,
 and the test suite checks that each prints the same output in both modes.
 
 | Language | Where | Use it as |
@@ -16,9 +16,10 @@ and the test suite checks that each prints the same output in both modes.
 | Go | `bindings/go` | a `database/sql` driver named `mapsql` |
 | Rust | `bindings/rust` | the crates `mapsql` (safe) and `mapsql-sys` (raw) |
 
-Packages for each language's registry (PyPI, npm, crates.io, Go modules) come in Part 11; until
-then each binding is built from this repository by CMake, which builds the ones whose tools are
-installed. On Windows only C, C++ and (in release builds) Python are built so far.
+Packages for each language's registry (PyPI, npm, crates.io, Go modules) are not made yet: each
+binding is built from this repository by CMake, which builds the ones whose tools are installed,
+and the 2.0.0 Linux bundle carries the built Python and JavaScript packages and the Go and Rust
+sources. On Windows only C, C++ and (in release builds) Python are built so far.
 
 ## Values
 
@@ -195,7 +196,7 @@ Made while building Part 7.
 | A parameter over 2 GiB is a `DataError` in every binding (security issue 11) | 64-bit lengths in the C API | A cast to `int` used to cut such a value, or make it negative, which the C API reads as "up to the first NUL" (past the end of a Rust string); the server's messages stop at 1 GiB anyway |
 | Python connections close at the end of `with` (since Part 11, after committing, or rolling back if the block raised) | Commit at the end without closing, as `sqlite3` does | sqlite3's behaviour surprises people; committing first means a `with` block never silently loses its work |
 | Go's `db.Exec` without arguments runs a script when the text holds several statements | Only single statements | Creating a schema in one call is what Go programs do |
-| The JavaScript, Go and Rust bindings aren't built on Windows yet | Building them now | Each needs a different toolchain detail on Windows (`node.lib`, MinGW for cgo, matching C runtimes); Part 11's packaging does it once |
+| The JavaScript, Go and Rust bindings aren't built on Windows yet | Building them now | Each needs a different toolchain detail on Windows (`node.lib`, MinGW for cgo, matching C runtimes); packaging, when it comes, does it once |
 | Bindings are tested from CMake (`ctest`), staging Python and JavaScript in the build tree and linking Go and Rust statically | Each language's own packaging | Everything is checked by one command, before packages exist |
 
 Made while adding the transaction helpers (Part 11).

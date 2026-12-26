@@ -1,0 +1,117 @@
+site_name: MapSQL
+site_description: A SQL database whose physical storage layout you choose, with ACID transactions, indexes, a server and bindings for six languages.
+site_author: Awwab Wadekar
+site_url: https://once-1296.github.io/Custom_SQL_Journey/
+
+repo_url: https://github.com/Once-1296/Custom_SQL_Journey
+repo_name: Once-1296/Custom_SQL_Journey
+edit_uri: ""
+
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+  font:
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+  icon:
+    repo: fontawesome/brands/github
+
+extra:
+  version:
+    provider: mike
+    default: latest
+
+extra_css:
+  - stylesheets/extra.css
+
+# Included in benchmarks.md through a snippet, not a page of its own.
+exclude_docs: |
+  results/benchmark-2.0.0.md
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Guides:
+      - Choosing a layout: guide/layouts.md
+      - Indexes: guide/indexes.md
+      - Transactions: guide/transactions.md
+      - Scripting: guide/scripting.md
+      - Users and privileges: guide/access-control.md
+      - Running a server: guide/server.md
+      - Performance: guide/performance.md
+  - Languages:
+      - languages/index.md
+      - C: languages/c.md
+      - C++: languages/cpp.md
+      - Python: languages/python.md
+      - JavaScript: languages/javascript.md
+      - Go: languages/go.md
+      - Rust: languages/rust.md
+  - Examples: examples.md
+  - Results:
+      - results/index.md
+      - Benchmarks: results/benchmarks.md
+      - Example apps: results/apps.md
+      - Testing campaigns: results/testing.md
+  - Reference:
+      - Lexical structure: reference/lexical-structure.md
+      - Expressions: reference/expressions.md
+      - Types and values: reference/types.md
+      - Functions: reference/functions.md
+      - Statements: reference/statements.md
+      - Layout maps: reference/layouts.md
+      - C API: reference/c-api.md
+      - Bindings: reference/bindings.md
+      - Server: reference/server.md
+  - Internals:
+      - Storage format: internals/storage.md
+      - Wire protocol: internals/protocol.md
+  - Decisions: decisions.md
+  - Release notes: release-notes.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
