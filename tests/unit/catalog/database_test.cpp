@@ -449,6 +449,32 @@ TEST_F(DatabaseTest, ALayoutMustFitThePageSize)
     EXPECT_TRUE(database_->CreateTable(wide, RowLayout(61)).IsOk());
 }
 
+TEST(DatabaseFileTest, OpeningAFileTwiceInAProcessGivesTwoConnectionsToIt)
+{
+    // A relative path to a file that doesn't exist yet: the first open makes it.
+    const std::filesystem::path previous = std::filesystem::current_path();
+    std::filesystem::current_path(std::filesystem::temp_directory_path());
+    const std::string path = "mapsql_twice_test_" + std::to_string(std::random_device{}());
+    {
+        std::unique_ptr<Database> first = Database::OpenPath(path).Value();
+        Result<std::unique_ptr<Database>> second = Database::OpenPath(path);
+        ASSERT_TRUE(second.IsOk()) << second.GetStatus();
+        ASSERT_TRUE(first
+                        ->CreateTable({"t", {{"a", LogicalType::BigInt(), false, std::nullopt}}},
+                                      RowLayout(1))
+                        .IsOk());
+        ASSERT_TRUE(first->Commit().IsOk());
+        ASSERT_TRUE((*second)->Begin().IsOk());
+        EXPECT_NE((*second)->FindTable("t"), nullptr); // the other connection's commit
+        ASSERT_TRUE((*second)->Commit().IsOk());
+    }
+    // Closed, and opened again, by its absolute path this time.
+    EXPECT_NE(Database::OpenPath(std::filesystem::absolute(path).string()).Value()->FindTable("t"),
+              nullptr);
+    std::filesystem::remove(path);
+    std::filesystem::current_path(previous);
+}
+
 TEST(DatabaseFileTest, ThePasswordIterationsStayWithTheFile)
 {
     const std::string path = (std::filesystem::temp_directory_path() /

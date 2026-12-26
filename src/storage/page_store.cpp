@@ -32,7 +32,8 @@ Result<std::uint32_t> NewDatabaseId()
 // file shares the first one's store instead of being refused by the lock.
 struct Registry
 {
-    std::mutex mutex;
+    // Recursive: a store that fails while being opened is destroyed with the lock held.
+    std::recursive_mutex mutex;
     std::map<std::string, std::weak_ptr<PageStore>> stores;
 };
 
@@ -44,9 +45,16 @@ Registry &Stores()
 
 std::string StoreKey(const std::string &path)
 {
+    // Absolute first: weakly_canonical leaves a relative path relative while none of it exists,
+    // so a new file's first open and the next (once it exists) would get different keys.
     std::error_code error;
-    const std::filesystem::path canonical = std::filesystem::weakly_canonical(path, error);
-    return error ? path : canonical.string();
+    const std::filesystem::path absolute = std::filesystem::absolute(path, error);
+    if (error)
+    {
+        return path;
+    }
+    const std::filesystem::path canonical = std::filesystem::weakly_canonical(absolute, error);
+    return error ? absolute.string() : canonical.string();
 }
 
 } // namespace
@@ -186,11 +194,23 @@ Result<std::shared_ptr<PageStore>> PageStore::OpenPath(const std::string &path,
 
 PageStore::~PageStore()
 {
+    // A store OpenPath shares closes with the registry locked, so that an open of the same file
+    // in this process waits until the file (and its lock) is closed, instead of finding it in
+    // use by "another process".
+    std::unique_lock<std::recursive_mutex> registry;
+    if (!key_.empty())
+    {
+        registry = std::unique_lock(Stores().mutex);
+    }
     const std::lock_guard lock(mutex_);
     assert(readers_.empty() && !writing_ && "a pager outlived its page store");
     if (!failure_.IsOk() || !CheckpointLocked().IsOk() || wal_->End() > 0)
     {
-        return; // the log keeps what the database file may lack, for the next open
+        // The log keeps what the database file may lack, for the next open. Close both now,
+        // while the registry is locked (members would close after it is unlocked).
+        wal_.reset();
+        file_.reset();
+        return;
     }
     // Everything is in the database file. Deleting the log is all or nothing; a log in memory
     // stays as it is, which an open copies in again harmlessly.
@@ -199,6 +219,7 @@ PageStore::~PageStore()
     {
         static_cast<void>(RemoveOsFile(wal_path_));
     }
+    file_.reset(); // releases the lock while the registry is still locked
 }
 
 // ----- Reading -----------------------------------------------------------------------------
