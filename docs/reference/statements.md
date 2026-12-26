@@ -3,8 +3,8 @@
 > **Status: v0, accepted on 2026-12-24**, with later decisions pending review at the end. The
 > parser accepts exactly this grammar (`tests/parser/` pins it down). Since Part 4, queries,
 > INSERT/UPDATE/DELETE/TRUNCATE, CREATE/DROP/ALTER TABLE with constraints, views and EXPLAIN run
-> (`tests/sql/` specifies what they do); scripting arrives in Part 5, indexes in Part 8,
-> transactions in Part 9 and users and privileges in Part 10.
+> (`tests/sql/` specifies what they do); scripting arrived in Part 5, indexes in Part 8 and
+> transactions in Part 9; roles and privileges arrive in Part 10.
 
 A MapSQL script is a sequence of statements separated by `;`. At the top level the final `;` may
 be left out; inside a block (the body of `IF`, `WHILE`, `FOR`, `TRY` or a function) every statement
@@ -178,6 +178,61 @@ savepoint     = "SAVEPOINT" name ;
 release       = "RELEASE" [ "SAVEPOINT" ] name ;
 ```
 
+Every statement runs in a transaction, which either happens completely or not at all, even if
+the machine loses power halfway (`docs/internals/storage.md` describes the write-ahead log that
+makes it so). Everything in the database is transactional: rows, tables, indexes, views,
+functions, procedures and users.
+
+**Autocommit.** Outside `BEGIN … COMMIT`, each top-level statement of a script is a transaction
+of its own: it commits when it succeeds, and changes nothing when it fails. A block (`IF`,
+`WHILE`, `FOR`, `TRY`) or a `CALL` at the top level is one statement, so a loop that inserts a
+thousand rows commits once, at its end, or not at all.
+
+**Explicit transactions.** `BEGIN` starts a transaction that lasts until `COMMIT` makes its
+changes permanent or `ROLLBACK` undoes them. When `COMMIT` returns, the changes are on stable
+storage. A statement that fails inside a transaction changes nothing, and the transaction goes on
+with its earlier changes intact.
+
+**Savepoints.** Inside a transaction, `SAVEPOINT name` marks a point to return to. `ROLLBACK TO
+name` undoes everything since that point (the savepoint stays, so it can be rolled back to
+again); `RELEASE name` forgets the savepoint, and those made after it, keeping their changes. Two
+savepoints may share a name: the most recent one counts.
+
+**`TRY`** runs its block as if inside a savepoint: when a statement in it fails, everything the
+block changed is undone before `CATCH` runs.
+
+**Where they work.** Transaction statements belong at the top level of a script, not inside a
+block, a function or a procedure.
+
+| Statement | When | Error |
+|---|---|---|
+| `BEGIN` | inside a transaction | a transaction is already in progress |
+| `COMMIT`, `ROLLBACK` | outside one | there is no transaction in progress |
+| `SAVEPOINT` | outside one | SAVEPOINT works only inside a transaction (start one with BEGIN) |
+| `ROLLBACK TO s`, `RELEASE s` | no savepoint `s` | there is no savepoint s |
+| any of them | in a block or routine | transaction statements can't be used inside a block, a function or a procedure |
+
+### Connections and isolation
+
+Several connections can use one database at the same time: the sessions of a server, or a
+program that opens the same file twice. Each transaction reads a **snapshot**: the database as the
+last commit before its `BEGIN` (or, in autocommit, before its statement) left it. It sees its own
+changes, but not other connections' changes until it ends, so readers never wait for a writer
+and never see half a transaction.
+
+One transaction at a time may write. A transaction becomes the writer when it first changes
+something; if another connection is writing then, that change fails with `Busy` ("the database
+is locked: another connection is writing to it"), and the transaction can go on or roll back and
+try again later. A transaction that has read its snapshot and then wants to write after another
+connection has committed fails the same way ("the database changed since this transaction began;
+roll back and try again"), because its snapshot is out of date. Together these make every
+schedule of transactions serializable: the result is always the same as running them one after
+another, in the order they committed.
+
+A database file is used by one process at a time. While a program or a server has it open,
+another process that opens it gets `Busy` ("the database file shop.db is in use by another
+process").
+
 ## Users, roles and privileges
 
 ```ebnf
@@ -273,8 +328,8 @@ innermost loop and `CONTINUE` starts its next round.
 `TRY` runs its block; if a statement in it fails, the script goes on with the `CATCH` block, where
 `error_code()` (`'DataError'`, `'Raised'`, …) and `error_message()` describe the error, and then
 after `END TRY`. Errors that mean the database file or MapSQL itself is broken (`Corruption`,
-`IoError`, `Internal`) aren't caught. Without transactions (Part 9), what the failed block changed
-before the error stays changed.
+`IoError`, `Internal`) aren't caught. Whatever the failed block changed before the error is undone
+before `CATCH` runs (see Transactions).
 
 **Functions and procedures.** A function computes a value and can be called wherever an expression
 goes, once per row in a query; its arguments convert to its parameters' types and its `RETURN`
@@ -374,3 +429,20 @@ table privileges left for Part 10.
 | A user's own `ALTER USER … WITH PASSWORD` needs no superuser, but changing their own `SUPERUSER` flag does | Only superusers change passwords | People can change their own password, but nobody can make themselves a superuser |
 | A procedure runs with its caller's rights: a superuser calling a procedure another user wrote runs its user statements as a superuser | Run with the rights of the procedure's creator | Routines have no owner yet; owners and `SECURITY DEFINER` belong with Part 10's privileges |
 | Users in a file from before this change open as non-superusers | Make them all superusers | The safe default: make one a superuser with `mapsqld FILE --add-user NAME --superuser`, or embedded with `ALTER USER name WITH SUPERUSER` |
+
+Made while building Part 9 (transactions).
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| A statement that fails inside a transaction changes nothing, and the transaction goes on | PostgreSQL's aborted state, where every statement fails until ROLLBACK | What SQLite does, and friendlier in a shell; the statement is still all or nothing |
+| A top-level block (`IF`, `WHILE`, `FOR`, `TRY`) or `CALL` is one autocommit transaction | Each statement inside commits by itself | A block reads as one unit, and a failure halfway leaves nothing behind |
+| `TRY` undoes its block's changes before `CATCH` runs | Keep them, as before Part 9 | PL/pgSQL's rule: the handler starts from a known state |
+| Transaction statements only at the top level of a script, not in blocks or routines | Allow `COMMIT` in procedures (PostgreSQL 11) | Keeps every block and routine inside one transaction; procedures that commit can come later |
+| `SAVEPOINT` outside `BEGIN … COMMIT` is an error | Start a transaction, as SQLite does | PostgreSQL's rule: one way to start a transaction |
+| `COMMIT` and `ROLLBACK` without a transaction are errors | A warning and nothing else (PostgreSQL) | A stray COMMIT usually means the script isn't doing what its author thinks |
+| A transaction's snapshot is taken at `BEGIN` | At its first read (SQLite's deferred transactions) | Easy to reason about: what a transaction sees is fixed when it starts |
+| A transaction becomes the writer at its first change, and a conflict fails at once with `Busy` | `BEGIN IMMEDIATE`; waiting with a timeout | No waiting means no deadlocks and no timeouts to tune; a client retries. A busy timeout can come with a threaded server |
+| Writing on an out-of-date snapshot fails with `Busy` | Let it write (snapshot isolation, with write skew) | Together with one writer at a time this makes every schedule serializable, the isolation the roadmap promises |
+| A database file is used by one process at a time; another gets `Busy` | Share the log between processes through shared memory (SQLite's `-shm` file) | Many connections in one process (a server, a program) cover the uses MapSQL has; sharing memory between processes is a big feature of its own |
+| Closing a connection (or a session) rolls back its transaction | Commit it | What every database does: only COMMIT commits |
+

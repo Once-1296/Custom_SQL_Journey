@@ -86,8 +86,10 @@ writes it, which compares equal to `STRING`, `NUMBER`, `DATETIME` and `BINARY`; 
 precision and scale are filled in) and `rowcount` (-1 for a statement that changes no rows).
 `Connection.execute` and `executescript` are shortcuts, and `with` closes the connection.
 
-Each statement commits by itself until transactions arrive (Part 9): `commit()` does nothing
-and there is no `rollback()`. Errors follow PEP 249's classes (`IntegrityError` for a constraint,
+Each statement commits by itself unless a `BEGIN` statement starts a transaction, which
+`COMMIT` or `ROLLBACK` statements end (they work through `execute` in every binding). The DB-API
+`commit()` still does nothing and there is no `rollback()` yet: they need the C API to say
+whether a transaction is open, which comes next. Errors follow PEP 249's classes (`IntegrityError` for a constraint,
 `ProgrammingError` for bad SQL, `DataError`, `OperationalError`, ...; `RaisedError` for a script's
 RAISE), each with `code`, `code_name` and `offset`. A `datetime` with a time zone is refused:
 MapSQL's TIMESTAMP has none. The GIL is released while a statement runs.
@@ -129,7 +131,8 @@ _, err = db.Exec("INSERT INTO items VALUES (?, ?)", 1, mapsql.Decimal("19.90"))
 A `database/sql` driver over cgo. For a server with a password, use
 `sql.OpenDB(mapsql.NewConnector(uri, password))`. `db.Exec` without arguments also runs scripts
 (which report 0 rows affected); parameters are positional or `sql.Named`. Errors are
-`*mapsql.Error` (with `CodeName`, `Message`, `Offset`); `Begin` fails until Part 9, and
+`*mapsql.Error` (with `CodeName`, `Message`, `Offset`); `Begin` still fails (run `BEGIN`,
+`COMMIT` and `ROLLBACK` with `Exec` on one connection, through `db.Conn`, meanwhile), and
 `LastInsertId` always does (row IDs never appear in SQL).
 
 `database/sql` keeps a pool of connections, and each connection to `:memory:` is a database of

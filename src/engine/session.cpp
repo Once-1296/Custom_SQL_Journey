@@ -40,7 +40,9 @@ Status NotSupported(const SyntaxNode *statement)
     case NodeKind::kRollbackStmt:
     case NodeKind::kSavepointStmt:
     case NodeKind::kReleaseStmt:
-        return NotYet("transactions", 9);
+        // At the top level the session runs them (Session::Execute); this is a nested one.
+        return Status(ErrorCode::kInvalidArgument, "transaction statements can't be used inside "
+                                                   "a block, a function or a procedure");
     case NodeKind::kCreateRoleStmt:
     case NodeKind::kDropRoleStmt:
     case NodeKind::kGrantStmt:
@@ -1432,7 +1434,13 @@ Session::Session(Database &database)
 {
 }
 
-Session::~Session() = default;
+Session::~Session()
+{
+    if (in_transaction_)
+    {
+        static_cast<void>(database_.Rollback());
+    }
+}
 
 Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const ScriptNames *names)
 {
@@ -1479,19 +1487,175 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
             return NotSupported(statement);
         }
     }();
-    const NodeKind kind = statement->Kind();
-    if (result.IsOk() && kind != NodeKind::kShowStmt && kind != NodeKind::kQueryStmt &&
-        kind != NodeKind::kQuery && kind != NodeKind::kExplainStmt)
-    {
-        MAPSQL_RETURN_IF_ERROR(database_.Flush());
-    }
     return result;
+}
+
+namespace
+{
+
+// A transaction statement's savepoint name, if it has one.
+std::optional<std::string> SavepointName(const SyntaxNode *statement)
+{
+    const std::optional<ast::Name> name = ast::Name::Cast(statement->ChildOfKind(NodeKind::kName));
+    if (!name)
+    {
+        return std::nullopt;
+    }
+    return name->Value();
+}
+
+Status NoTransaction()
+{
+    return Status(ErrorCode::kInvalidArgument, "there is no transaction in progress");
+}
+
+} // namespace
+
+Result<StatementResult> Session::RunTransactionStatement(const SyntaxNode *statement)
+{
+    const auto done = [](std::string text)
+    { return StatementResult{{}, {}, {}, std::nullopt, std::move(text)}; };
+    const std::optional<std::string> name = SavepointName(statement);
+    // The most recent savepoint with the name.
+    const auto find = [&]() -> Result<std::size_t>
+    {
+        for (std::size_t i = savepoints_.size(); i-- > 0;)
+        {
+            if (savepoints_[i].name == *name)
+            {
+                return i;
+            }
+        }
+        return Status(ErrorCode::kNotFound, "there is no savepoint " + *name);
+    };
+    switch (statement->Kind())
+    {
+    case NodeKind::kBeginStmt:
+        if (in_transaction_)
+        {
+            return Status(ErrorCode::kInvalidArgument, "a transaction is already in progress");
+        }
+        MAPSQL_RETURN_IF_ERROR(database_.Begin());
+        in_transaction_ = true;
+        return done("BEGIN");
+    case NodeKind::kCommitStmt:
+    {
+        if (!in_transaction_)
+        {
+            return NoTransaction();
+        }
+        Status committed = database_.Commit();
+        if (!committed.IsOk() && database_.InTransaction())
+        {
+            return committed; // still in progress: COMMIT again, or ROLLBACK
+        }
+        in_transaction_ = false;
+        savepoints_.clear();
+        MAPSQL_RETURN_IF_ERROR(committed);
+        return done("COMMIT");
+    }
+    case NodeKind::kRollbackStmt:
+    {
+        if (!in_transaction_)
+        {
+            return NoTransaction();
+        }
+        if (name)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const std::size_t index, find());
+            const Status undone = database_.RollbackTo(savepoints_[index].number);
+            if (!undone.IsOk() && !database_.InTransaction())
+            {
+                in_transaction_ = false; // the whole transaction was rolled back
+                savepoints_.clear();
+                return undone;
+            }
+            MAPSQL_RETURN_IF_ERROR(undone);
+            savepoints_.resize(index + 1);
+            return done("ROLLBACK");
+        }
+        in_transaction_ = false;
+        savepoints_.clear();
+        MAPSQL_RETURN_IF_ERROR(database_.Rollback());
+        return done("ROLLBACK");
+    }
+    case NodeKind::kSavepointStmt:
+    {
+        if (!in_transaction_)
+        {
+            return Status(ErrorCode::kInvalidArgument,
+                          "SAVEPOINT works only inside a transaction (start one with BEGIN)");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const std::size_t number, database_.Savepoint());
+        savepoints_.push_back({name.value_or(""), number});
+        return done("SAVEPOINT");
+    }
+    case NodeKind::kReleaseStmt:
+    {
+        if (!in_transaction_)
+        {
+            return NoTransaction();
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const std::size_t index, find());
+        database_.Release(savepoints_[index].number);
+        savepoints_.resize(index);
+        return done("RELEASE");
+    }
+    default:
+        return NotSupported(statement);
+    }
 }
 
 Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
                         const StatementParameters *parameters)
 {
-    return interpreter_->Execute(statement, emit, parameters);
+    switch (statement->Kind())
+    {
+    case NodeKind::kBeginStmt:
+    case NodeKind::kCommitStmt:
+    case NodeKind::kRollbackStmt:
+    case NodeKind::kSavepointStmt:
+    case NodeKind::kReleaseStmt:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(StatementResult result, RunTransactionStatement(statement));
+        emit(std::move(result));
+        return Status::Ok();
+    }
+    default:
+        break;
+    }
+    if (!in_transaction_)
+    {
+        // Autocommit: the statement is a transaction of its own.
+        MAPSQL_RETURN_IF_ERROR(database_.Begin());
+        Status status = interpreter_->Execute(statement, emit, parameters);
+        if (status.IsOk())
+        {
+            status = database_.Commit();
+        }
+        if (!status.IsOk() && database_.InTransaction())
+        {
+            static_cast<void>(database_.Rollback());
+        }
+        return status;
+    }
+    // Inside a transaction: the statement changes all or nothing.
+    MAPSQL_ASSIGN_OR_RETURN(const std::size_t savepoint, database_.Savepoint());
+    Status status = interpreter_->Execute(statement, emit, parameters);
+    if (!status.IsOk())
+    {
+        if (Status undone = database_.RollbackTo(savepoint);
+            !undone.IsOk() && !database_.InTransaction())
+        {
+            // Undoing the statement failed, which rolled back the whole transaction.
+            in_transaction_ = false;
+            savepoints_.clear();
+            Status both(status.Code(), status.Message() + " (" + undone.Message() + ")");
+            return status.Span() ? std::move(both).WithSpan(*status.Span()) : both;
+        }
+    }
+    database_.Release(savepoint);
+    return status;
 }
 
 Result<StatementResult> Session::Execute(const SyntaxNode *statement)

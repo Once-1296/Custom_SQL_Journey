@@ -315,7 +315,14 @@ void ServerConnection::HandleHello(Message message)
     }
     user_ = std::move(*user);
     client_nonce_ = std::move(*nonce);
-    const UserSchema *found = shared_.database->FindUser(user_);
+    // The users as the latest commit has them.
+    Database &database = *shared_.database;
+    if (Status begun = database.Begin(); !begun.IsOk())
+    {
+        SendError(begun, true);
+        return;
+    }
+    const UserSchema *found = database.FindUser(user_);
     real_user_ = found != nullptr && found->credentials.has_value();
     if (real_user_)
     {
@@ -332,6 +339,7 @@ void ServerConnection::HandleHello(Message message)
         credentials_.stored_key = MadeUp(shared_.login_secret, "stored_key", user_);
         credentials_.server_key = MadeUp(shared_.login_secret, "server_key", user_);
     }
+    static_cast<void>(database.Commit()); // only read: ends the snapshot
     Result<std::string> server_nonce = RandomString(kServerNonceBytes);
     if (!server_nonce.IsOk())
     {
@@ -377,7 +385,15 @@ void ServerConnection::HandleProof(Message message)
     }
     MessageWriter welcome;
     welcome.Bytes(ScramServerSignature(credentials_, auth));
-    session_ = std::make_unique<Session>(*shared_.database);
+    // A connection of its own to the database: its own snapshots and transactions.
+    Result<std::unique_ptr<Database>> connected = shared_.database->Connect();
+    if (!connected.IsOk())
+    {
+        SendError(connected.GetStatus(), true);
+        return;
+    }
+    database_ = std::move(connected).Value();
+    session_ = std::make_unique<Session>(*database_);
     session_->SetUser(user_);
     stage_ = Stage::kReady;
     Send(MessageType::kWelcome, welcome);
@@ -385,7 +401,21 @@ void ServerConnection::HandleProof(Message message)
 
 void ServerConnection::HandleStatement(Message message)
 {
-    if (shared_.database->FindUser(user_) == nullptr)
+    // Outside a transaction, look at the latest commit: the user may have been dropped since.
+    if (!session_->InTransaction())
+    {
+        Status begun = database_->Begin();
+        if (begun.IsOk())
+        {
+            begun = database_->Commit();
+        }
+        if (!begun.IsOk())
+        {
+            SendError(begun, false);
+            return;
+        }
+    }
+    if (database_->FindUser(user_) == nullptr)
     {
         SendError(Status(ErrorCode::kPermissionDenied, "the user " + user_ + " no longer exists"),
                   true);

@@ -48,6 +48,7 @@ class Session
 {
 public:
     explicit Session(Database &database);
+    // Rolls back a transaction in progress.
     ~Session();
     Session(const Session &) = delete;
     Session &operator=(const Session &) = delete;
@@ -63,6 +64,8 @@ public:
     // table, which tests use to check that indexes never change a result.
     void SetUseIndexes(bool use) noexcept { use_indexes_ = use; }
     const std::optional<std::string> &User() const noexcept { return user_; }
+    // Whether a BEGIN is waiting for its COMMIT or ROLLBACK.
+    bool InTransaction() const noexcept { return in_transaction_; }
 
     // Runs one statement of a parsed script, which must have no syntax errors, passing each
     // result it produces to `emit`. Variables declared at the top level last for the session.
@@ -79,12 +82,21 @@ public:
 private:
     // A statement that isn't a scripting one (or a query node, for FOR), with a script's names.
     Result<StatementResult> RunSimple(const SyntaxNode *statement, const ScriptNames *names);
+    // BEGIN, COMMIT, ROLLBACK [TO], SAVEPOINT and RELEASE.
+    Result<StatementResult> RunTransactionStatement(const SyntaxNode *statement);
 
     Database &database_;
     std::optional<std::string> user_;
     bool use_indexes_ = true;
     std::string default_layout_ = "row";
     std::unique_ptr<Interpreter> interpreter_;
+    bool in_transaction_ = false;
+    struct NamedSavepoint
+    {
+        std::string name;
+        std::size_t number; // the database's
+    };
+    std::vector<NamedSavepoint> savepoints_; // oldest first
 };
 
 } // namespace mapsql

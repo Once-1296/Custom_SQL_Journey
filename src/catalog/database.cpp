@@ -608,12 +608,30 @@ Status Table::Truncate()
     return Status::Ok();
 }
 
+namespace
+{
+
+PagerOptions PagerOptionsOf(const DatabaseOptions &options)
+{
+    return {options.page_size, options.cache_pages, options.checkpoint_frames};
+}
+
+} // namespace
+
 Result<std::unique_ptr<Database>> Database::Create(std::unique_ptr<File> file,
                                                    const DatabaseOptions &options)
 {
+    return Create(std::move(file), nullptr, options);
+}
+
+Result<std::unique_ptr<Database>> Database::Create(std::unique_ptr<File> file,
+                                                   std::unique_ptr<File> wal,
+                                                   const DatabaseOptions &options)
+{
     std::unique_ptr<Database> database(new Database());
+    database->options_ = options;
     MAPSQL_ASSIGN_OR_RETURN(
-        database->pager_, Pager::Create(std::move(file), {options.page_size, options.cache_pages}));
+        database->pager_, Pager::Create(std::move(file), std::move(wal), PagerOptionsOf(options)));
     database->password_iterations_ =
         options.password_iterations.value_or(kDefaultPasswordIterations);
     MAPSQL_RETURN_IF_ERROR(CheckPasswordIterations(database->password_iterations_));
@@ -624,44 +642,165 @@ Result<std::unique_ptr<Database>> Database::Create(std::unique_ptr<File> file,
 Result<std::unique_ptr<Database>> Database::Open(std::unique_ptr<File> file,
                                                  const DatabaseOptions &options)
 {
+    return Open(std::move(file), nullptr, options);
+}
+
+namespace
+{
+
+// Loads an opened connection's catalog (bringing an older file up to date, in a transaction of
+// its own) and checks the iteration count the options ask for.
+Status CheckIterations(const Database &database, const DatabaseOptions &options)
+{
+    if (options.password_iterations &&
+        *options.password_iterations != database.PasswordIterations())
+    {
+        return Status(ErrorCode::kInvalidArgument,
+                      "the database hashes passwords with " +
+                          std::to_string(database.PasswordIterations()) + " rounds, not " +
+                          std::to_string(*options.password_iterations) +
+                          "; change that with mapsqld FILE --password-iterations N");
+    }
+    return Status::Ok();
+}
+
+} // namespace
+
+Result<std::unique_ptr<Database>> Database::Open(std::unique_ptr<File> file,
+                                                 std::unique_ptr<File> wal,
+                                                 const DatabaseOptions &options)
+{
     std::unique_ptr<Database> database(new Database());
+    database->options_ = options;
     MAPSQL_ASSIGN_OR_RETURN(database->pager_,
-                            Pager::Open(std::move(file), {options.page_size, options.cache_pages}));
+                            Pager::Open(std::move(file), std::move(wal), PagerOptionsOf(options)));
     // A file from before settings existed takes the given count, or the default.
     database->password_iterations_ =
         options.password_iterations.value_or(kDefaultPasswordIterations);
     MAPSQL_RETURN_IF_ERROR(database->Load());
-    if (options.password_iterations &&
-        *options.password_iterations != database->password_iterations_)
-    {
-        return Status(ErrorCode::kInvalidArgument,
-                      "the database hashes passwords with " +
-                          std::to_string(database->password_iterations_) + " rounds, not " +
-                          std::to_string(*options.password_iterations) +
-                          "; change that with mapsqld FILE --password-iterations N");
-    }
+    MAPSQL_RETURN_IF_ERROR(database->Commit()); // what bringing an older file up to date changed
+    MAPSQL_RETURN_IF_ERROR(CheckIterations(*database, options));
     return database;
 }
 
 Result<std::unique_ptr<Database>> Database::OpenPath(const std::string &path,
                                                      const DatabaseOptions &options)
 {
-    MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<File> file, OpenOsFile(path, OpenMode::kOpenOrCreate));
-    MAPSQL_ASSIGN_OR_RETURN(const std::uint64_t size, file->Size());
-    return size == 0 ? Create(std::move(file), options) : Open(std::move(file), options);
+    MAPSQL_ASSIGN_OR_RETURN(
+        std::shared_ptr<PageStore> store,
+        PageStore::OpenPath(path, options.page_size, {options.checkpoint_frames}));
+    std::unique_ptr<Database> database(new Database());
+    database->options_ = options;
+    MAPSQL_ASSIGN_OR_RETURN(database->pager_,
+                            Pager::Connect(std::move(store), PagerOptionsOf(options)));
+    database->password_iterations_ =
+        options.password_iterations.value_or(kDefaultPasswordIterations);
+    if (!database->pager_->Root(kTablesSlot).IsValid() && database->pager_->PageCount() == 1)
+    {
+        // A file just made: give it its catalog.
+        MAPSQL_RETURN_IF_ERROR(CheckPasswordIterations(database->password_iterations_));
+        MAPSQL_RETURN_IF_ERROR(database->Bootstrap());
+        return database;
+    }
+    MAPSQL_RETURN_IF_ERROR(database->Load());
+    MAPSQL_RETURN_IF_ERROR(database->Commit());
+    MAPSQL_RETURN_IF_ERROR(CheckIterations(*database, options));
+    return database;
 }
 
 Result<std::unique_ptr<Database>> Database::InMemory(const DatabaseOptions &options)
 {
-    return Create(std::make_unique<MemoryFile>(), options);
+    return Create(std::make_unique<MemoryFile>(), std::make_unique<MemoryFile>(), options);
+}
+
+Result<std::unique_ptr<Database>> Database::Connect(const DatabaseOptions &options) const
+{
+    std::unique_ptr<Database> database(new Database());
+    database->options_ = options_;
+    database->options_.cache_pages = options.cache_pages;
+    MAPSQL_ASSIGN_OR_RETURN(database->pager_,
+                            Pager::Connect(pager_->Store(), PagerOptionsOf(database->options_)));
+    database->password_iterations_ = password_iterations_;
+    MAPSQL_RETURN_IF_ERROR(database->Load());
+    MAPSQL_RETURN_IF_ERROR(database->Commit());
+    return database;
 }
 
 Database::~Database()
 {
     if (pager_ != nullptr)
     {
-        static_cast<void>(pager_->Flush());
+        static_cast<void>(pager_->Commit());
     }
+}
+
+// ----- Transactions ------------------------------------------------------------------------
+
+Status Database::Begin()
+{
+    MAPSQL_ASSIGN_OR_RETURN(const bool changed, pager_->Begin());
+    if (changed)
+    {
+        MAPSQL_RETURN_IF_ERROR(Reload());
+    }
+    return Status::Ok();
+}
+
+Status Database::Commit()
+{
+    return pager_->Commit();
+}
+
+Status Database::Rollback()
+{
+    if (pager_->Rollback())
+    {
+        return Reload();
+    }
+    return Status::Ok();
+}
+
+Result<std::size_t> Database::Savepoint()
+{
+    MAPSQL_RETURN_IF_ERROR(Begin());
+    return pager_->Savepoint();
+}
+
+Status Database::RollbackTo(std::size_t savepoint)
+{
+    Result<bool> undone = pager_->RollbackTo(savepoint);
+    if (!undone.IsOk())
+    {
+        // The whole transaction was rolled back instead.
+        static_cast<void>(Reload());
+        return undone.GetStatus();
+    }
+    return *undone ? Reload() : Status::Ok();
+}
+
+void Database::Release(std::size_t savepoint)
+{
+    pager_->Release(savepoint);
+}
+
+Status Database::Reload()
+{
+    MAPSQL_RETURN_IF_ERROR(pager_->Begin().GetStatus());
+    by_name_.clear();
+    tables_.reset();
+    columns_.reset();
+    constraints_.reset();
+    views_.reset();
+    views_by_name_.clear();
+    routines_.reset();
+    routines_by_name_.clear();
+    users_.reset();
+    users_by_name_.clear();
+    index_store_.reset();
+    settings_.reset();
+    settings_by_name_.clear();
+    next_id_ = 1;
+    return Load();
 }
 
 Status Database::Bootstrap()
@@ -2275,11 +2414,6 @@ std::string Database::FreeIndexName(const std::string &base) const
             return name;
         }
     }
-}
-
-Status Database::Flush()
-{
-    return pager_->Flush();
 }
 
 } // namespace mapsql

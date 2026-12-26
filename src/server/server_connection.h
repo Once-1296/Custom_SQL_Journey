@@ -152,6 +152,7 @@ private:
     std::string server_nonce_;
     ScramCredentials credentials_;
     bool real_user_ = false; // false: made-up credentials, so unknown names look like wrong ones
+    std::unique_ptr<Database> database_; // this connection's, once logged in
     std::unique_ptr<Session> session_;
 };
 

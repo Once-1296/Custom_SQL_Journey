@@ -31,6 +31,10 @@ SELECT a, b FROM t
 - Type letters: `I` for `SMALLINT`, `INTEGER` and `BIGINT`, `R` for `REAL` and `DOUBLE`, `D` for
   `DECIMAL`, `T` for `TEXT` and `VARCHAR`, `B` for `BOOLEAN`, and `?` for the others.
 - Values are shown as the shell shows them; `NULL` is `NULL` and empty text is `(empty)`.
+- `connection <name>` on a line of its own runs the records after it on another connection to
+  the same database (made the first time the name is used); `connection default` goes back to
+  the first one. `transactions.test` uses it to show what one connection sees of another's
+  transactions.
 
 The runner is `tests/unit/sql/sql_logic_test.cpp`; each file and layout is a test named
 `<file>__<layout>`, so `ctest --preset dev -R SqlLogic` runs them all. After a deliberate change in

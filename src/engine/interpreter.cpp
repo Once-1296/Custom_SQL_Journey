@@ -588,11 +588,16 @@ Result<Interpreter::Flow> Interpreter::RunFor(const SyntaxNode *statement, const
 
 Result<Interpreter::Flow> Interpreter::RunTry(const SyntaxNode *statement, const ResultSink &emit)
 {
+    // The block runs in a savepoint, so that a failure undoes everything it changed.
+    MAPSQL_ASSIGN_OR_RETURN(const std::size_t savepoint, database_.Savepoint());
     Result<Flow> tried = RunBlock(statement->ChildOfKind(NodeKind::kBlock), emit);
     if (tried.IsOk() || !Catchable(tried.GetStatus()))
     {
+        database_.Release(savepoint);
         return tried;
     }
+    MAPSQL_RETURN_IF_ERROR(database_.RollbackTo(savepoint));
+    database_.Release(savepoint);
     const SyntaxNode *handler = statement->ChildOfKind(NodeKind::kCatchBranch);
     if (handler == nullptr)
     {
@@ -855,7 +860,6 @@ Status Interpreter::CreateRoutine(const SyntaxNode *statement, const ResultSink 
     }
     const bool is_function = routine.is_function;
     MAPSQL_RETURN_IF_ERROR(database_.CreateRoutine(std::move(routine)));
-    MAPSQL_RETURN_IF_ERROR(database_.Flush());
     emit(StatementResult{
         {}, {}, {}, std::nullopt, is_function ? "CREATE FUNCTION" : "CREATE PROCEDURE"});
     return Status::Ok();
@@ -900,7 +904,6 @@ Status Interpreter::DropRoutine(const SyntaxNode *statement, const ResultSink &e
     }
     MAPSQL_RETURN_IF_ERROR(database_.DropRoutine(name));
     bodies_.erase(name);
-    MAPSQL_RETURN_IF_ERROR(database_.Flush());
     emit(StatementResult{{}, {}, {}, std::nullopt, function ? "DROP FUNCTION" : "DROP PROCEDURE"});
     return Status::Ok();
 }

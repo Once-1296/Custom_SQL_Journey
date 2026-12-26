@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -38,6 +39,7 @@ struct Record
     std::string message;               // statement error: the expected message
     std::string sql;                   // the statement, with its line breaks
     std::vector<std::string> expected; // query: the expected rows
+    std::string connection;            // the connection it runs on ("" for the first)
 };
 
 struct TestFile
@@ -62,6 +64,7 @@ TestFile LoadFile(const std::string &path)
         file.lines.push_back(line);
     }
     std::size_t i = 0;
+    std::string connection;
     while (i < file.lines.size())
     {
         const std::string &header = file.lines[i];
@@ -70,9 +73,17 @@ TestFile LoadFile(const std::string &path)
             ++i;
             continue;
         }
+        if (header.starts_with("connection "))
+        {
+            connection = header.substr(11);
+            connection = connection == "default" ? "" : connection;
+            ++i;
+            continue;
+        }
         Record record;
         record.line = static_cast<int>(i) + 1;
         record.first = i;
+        record.connection = connection;
         if (header == "statement ok")
         {
             record.kind = Record::Kind::kStatementOk;
@@ -300,14 +311,31 @@ TEST_P(SqlLogicTest, File)
     DatabaseOptions options;
     options.password_iterations = 1000; // CREATE USER is slow on purpose; tests needn't be
     std::unique_ptr<Database> database = Database::InMemory(options).Value();
-    Session session(*database);
-    session.SetDefaultLayout(test_case.layout);
+    // `connection NAME` lines switch to another connection to the same database.
+    struct Connection
+    {
+        std::unique_ptr<Database> database;
+        std::unique_ptr<Session> session;
+    };
+    std::map<std::string, Connection> connections;
+    connections[""].session = std::make_unique<Session>(*database);
+    const auto session_for = [&](const std::string &name) -> Session &
+    {
+        Connection &connection = connections[name];
+        if (connection.session == nullptr)
+        {
+            connection.database = database->Connect().Value();
+            connection.session = std::make_unique<Session>(*connection.database);
+        }
+        connection.session->SetDefaultLayout(test_case.layout);
+        return *connection.session;
+    };
     std::vector<std::string> rewritten;
     std::size_t copied = 0;
     for (const Record &record : file.records)
     {
         const testing::ScopedTrace trace(file.path.c_str(), record.line, record.sql);
-        const Outcome outcome = RunRecord(session, record);
+        const Outcome outcome = RunRecord(session_for(record.connection), record);
         if (update)
         {
             rewritten.insert(rewritten.end(), file.lines.begin() + static_cast<long>(copied),
@@ -335,6 +363,7 @@ TEST_P(SqlLogicTest, File)
             break;
         }
     }
+    connections.clear(); // sessions first, then their connections
     if (update)
     {
         rewritten.insert(rewritten.end(), file.lines.begin() + static_cast<long>(copied),

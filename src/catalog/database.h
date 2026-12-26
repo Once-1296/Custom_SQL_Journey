@@ -200,6 +200,9 @@ struct DatabaseOptions
     // count in the file; opening one with a different count is an error (SetPasswordIterations
     // changes it).
     std::optional<std::uint32_t> password_iterations = std::nullopt;
+    // The write-ahead log's size, in frames, at which a commit copies it into the database file
+    // (docs/internals/storage.md, "Checkpoints"). Tests lower it.
+    std::uint64_t checkpoint_frames = PageStoreOptions{}.checkpoint_frames;
 };
 
 // A database: one file holding a catalog of tables, each stored as its layout map says.
@@ -226,23 +229,42 @@ struct DatabaseOptions
 // routine's parameters are "name TYPE" pairs separated by U+001F. `layout` holds the normalized
 // layout JSON, so the file describes itself completely.
 //
-// Changes reach the file at Flush() (and when the buffer pool evicts pages). Without the
-// write-ahead log (Part 9) nothing is atomic: a failure in the middle of a change can leave the
-// database inconsistent. Not thread-safe.
+// A Database object is one connection: it reads and changes the database in transactions
+// (storage/pager.h), through a cache of its own, and keeps the catalog in memory. Connect() makes
+// more connections to the same database, each with its own transactions; a transaction sees a
+// snapshot, so another connection's commits appear when the next transaction begins (Begin()
+// then loads the catalog again). Changes are atomic and durable at Commit(); a transaction starts
+// by itself at the first access if Begin() didn't start one. Not thread-safe: one thread at a
+// time per connection.
 class Database
 {
 public:
+    // A new database in `file`, which must be empty, with its write-ahead log in `wal` (without
+    // one, in memory: what it holds is lost if the process stops before a checkpoint).
     static Result<std::unique_ptr<Database>> Create(std::unique_ptr<File> file,
                                                     const DatabaseOptions &options = {});
+    static Result<std::unique_ptr<Database>> Create(std::unique_ptr<File> file,
+                                                    std::unique_ptr<File> wal,
+                                                    const DatabaseOptions &options = {});
+    // Opens the database in `file`, recovering the committed transactions its log holds.
     static Result<std::unique_ptr<Database>> Open(std::unique_ptr<File> file,
                                                   const DatabaseOptions &options = {});
-    // Opens the database file at `path`, creating it if it doesn't exist or is empty.
+    static Result<std::unique_ptr<Database>> Open(std::unique_ptr<File> file,
+                                                  std::unique_ptr<File> wal,
+                                                  const DatabaseOptions &options = {});
+    // Opens the database file at `path` with its log beside it (PATH-wal), creating the file if
+    // it doesn't exist or is empty. kBusy if another process has it open; another open in this
+    // process is another connection to the same database.
     static Result<std::unique_ptr<Database>> OpenPath(const std::string &path,
                                                       const DatabaseOptions &options = {});
-    // A database that lives in memory and disappears with this object.
+    // A database that lives in memory and disappears with its last connection.
     static Result<std::unique_ptr<Database>> InMemory(const DatabaseOptions &options = {});
+    // Another connection to this database (`options`' cache size applies; the rest are the
+    // database's).
+    Result<std::unique_ptr<Database>> Connect(const DatabaseOptions &options = {}) const;
 
-    // Flushes, ignoring errors; call Flush() first to see them.
+    // Commits what this connection changed, as Flush() does, ignoring errors; call Flush()
+    // first to see them. (A Session rolls back its own transaction before that.)
     ~Database();
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
@@ -322,11 +344,27 @@ public:
     // The table's layout as JSON, every default spelled out.
     Result<std::string> LayoutJson(std::string_view name, bool pretty = true) const;
 
-    Status Flush();
+    // Transactions (see above). Begin starts one, if none is in progress, reading the latest
+    // commit, and loads the catalog again when another connection changed the database.
+    // Rollback forgets the transaction's changes (and loads the catalog again if there were
+    // any). Savepoint returns a number for RollbackTo and Release, which keep the savepoint and
+    // drop it with the later ones, respectively. RollbackTo and Rollback invalidate every Table
+    // pointer when they undo anything, so nothing may be running a plan then.
+    Status Begin();
+    Status Commit();
+    Status Rollback();
+    Result<std::size_t> Savepoint();
+    Status RollbackTo(std::size_t savepoint);
+    void Release(std::size_t savepoint);
+    bool InTransaction() const noexcept { return pager_->InTransaction(); }
+    // The same as Commit(), for code written before transactions.
+    Status Flush() { return Commit(); }
     Pager &GetPager() noexcept { return *pager_; }
 
 private:
     Database() = default;
+    // Loads the catalog from the current transaction's pages, forgetting what was in memory.
+    Status Reload();
     Status Bootstrap();
     // Writes a setting to mapsql_settings.
     Status SetSetting(const std::string &name, std::string value);
@@ -399,6 +437,7 @@ private:
     std::uint32_t password_iterations_ = kDefaultPasswordIterations;
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;
     std::uint64_t next_id_ = 1;
+    DatabaseOptions options_;
 };
 
 } // namespace mapsql

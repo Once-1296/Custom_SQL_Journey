@@ -1,0 +1,309 @@
+# Transactions: autocommit, BEGIN ... COMMIT and ROLLBACK, savepoints, TRY, and what other
+# connections see (docs/reference/statements.md, "Transactions").
+
+statement ok
+CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, balance INTEGER CHECK (balance >= 0))
+
+statement ok
+INSERT INTO accounts VALUES (1, 'ada', 100), (2, 'bob', 50)
+
+# ----- Autocommit -----------------------------------------------------------------------------
+
+# A statement that fails changes nothing, even after some of its rows were fine.
+statement error a row of accounts breaks the CHECK constraint accounts_balance_check: balance >= 0
+INSERT INTO accounts VALUES (3, 'cy', 10), (4, 'dee', -1)
+
+# A top-level loop is one statement: when a later round fails, the earlier rounds are undone.
+statement error a row of accounts breaks the CHECK constraint accounts_balance_check: balance >= 0
+FOR i IN 1 TO 3 DO
+  UPDATE accounts SET balance = balance - 60 WHERE id = 1;
+END FOR
+
+query II rowsort
+SELECT id, balance FROM accounts
+----
+1	100
+2	50
+
+# ----- BEGIN, COMMIT and ROLLBACK ------------------------------------------------------------
+
+statement ok
+BEGIN;
+UPDATE accounts SET balance = balance - 30 WHERE id = 1;
+UPDATE accounts SET balance = balance + 30 WHERE id = 2;
+COMMIT
+
+query II rowsort
+SELECT id, balance FROM accounts
+----
+1	70
+2	80
+
+statement ok
+BEGIN TRANSACTION;
+DELETE FROM accounts;
+INSERT INTO accounts VALUES (9, 'zed', 1)
+
+# The transaction sees its own changes.
+query IT rowsort
+SELECT id, owner FROM accounts
+----
+9	zed
+
+statement ok
+ROLLBACK TRANSACTION
+
+query IT rowsort
+SELECT id, owner FROM accounts
+----
+1	ada
+2	bob
+
+# Everything is transactional: tables, indexes, views, functions and users too.
+statement ok
+BEGIN;
+CREATE TABLE notes (id INTEGER, body TEXT);
+INSERT INTO notes VALUES (1, 'gone soon');
+CREATE INDEX accounts_owner ON accounts (owner);
+CREATE VIEW rich AS SELECT * FROM accounts WHERE balance > 60;
+CREATE FUNCTION twice(x INTEGER) RETURNS INTEGER AS BEGIN RETURN x * 2; END;
+CREATE USER visitor;
+DROP TABLE accounts;
+ROLLBACK
+
+statement error there is no table notes
+SELECT * FROM notes
+
+statement error there is no table rich
+SELECT * FROM rich
+
+statement error there is no function twice
+SELECT twice(1)
+
+query TTTBTT
+SHOW INDEXES FROM accounts
+----
+accounts_pkey	accounts	btree	TRUE	id	accounts_pkey
+
+query II rowsort
+SELECT id, balance FROM accounts
+----
+1	70
+2	80
+
+# A statement that fails inside a transaction changes nothing, and the transaction goes on.
+statement ok
+BEGIN;
+UPDATE accounts SET balance = 0 WHERE id = 2
+
+statement error a row of accounts breaks the CHECK constraint accounts_balance_check: balance >= 0
+UPDATE accounts SET balance = balance - 100
+
+statement ok
+INSERT INTO accounts VALUES (3, 'cy', 5);
+COMMIT
+
+query II rowsort
+SELECT id, balance FROM accounts
+----
+1	70
+2	0
+3	5
+
+# ----- Savepoints -----------------------------------------------------------------------------
+
+statement ok
+BEGIN;
+INSERT INTO accounts VALUES (4, 'dee', 1);
+SAVEPOINT a;
+INSERT INTO accounts VALUES (5, 'eve', 1);
+SAVEPOINT b;
+INSERT INTO accounts VALUES (6, 'fay', 1)
+
+# Rolling back to b keeps b, so it can be rolled back to again.
+statement ok
+ROLLBACK TO SAVEPOINT b;
+INSERT INTO accounts VALUES (7, 'gus', 1);
+ROLLBACK TO b
+
+query I rowsort
+SELECT id FROM accounts WHERE id > 3
+----
+4
+5
+
+# Rolling back to a drops b with it.
+statement ok
+ROLLBACK TO a
+
+statement error there is no savepoint b
+RELEASE b
+
+# RELEASE keeps the changes.
+statement ok
+SAVEPOINT c;
+INSERT INTO accounts VALUES (8, 'hal', 1);
+RELEASE SAVEPOINT c;
+COMMIT
+
+query I rowsort
+SELECT id FROM accounts WHERE id > 3
+----
+4
+8
+
+# Two savepoints may share a name: the most recent one counts.
+statement ok
+BEGIN;
+SAVEPOINT s;
+DELETE FROM accounts WHERE id = 4;
+SAVEPOINT s;
+DELETE FROM accounts WHERE id = 8;
+ROLLBACK TO s
+
+query I rowsort
+SELECT id FROM accounts WHERE id > 3
+----
+8
+
+statement ok
+RELEASE s;
+ROLLBACK TO s;
+COMMIT
+
+query I rowsort
+SELECT id FROM accounts WHERE id > 3
+----
+4
+8
+
+# ----- TRY ------------------------------------------------------------------------------------
+
+# A failure in a TRY block undoes what the block changed before CATCH runs.
+query IT
+TRY
+  INSERT INTO accounts VALUES (10, 'ivy', 1);
+  INSERT INTO accounts VALUES (10, 'ivy again', 1);
+CATCH
+  SELECT count(*), error_code() FROM accounts WHERE id = 10;
+END TRY
+----
+0	ConstraintViolation
+
+# ----- Misuse ---------------------------------------------------------------------------------
+
+statement error there is no transaction in progress
+COMMIT
+
+statement error there is no transaction in progress
+ROLLBACK
+
+statement error there is no transaction in progress
+RELEASE a
+
+statement error SAVEPOINT works only inside a transaction (start one with BEGIN)
+SAVEPOINT a
+
+statement error transaction statements can't be used inside a block, a function or a procedure
+IF TRUE THEN
+  COMMIT;
+END IF
+
+statement ok
+CREATE PROCEDURE sneaky() AS BEGIN ROLLBACK; END
+
+statement error in the procedure sneaky: transaction statements can't be used inside a block, a function or a procedure
+CALL sneaky()
+
+statement ok
+BEGIN
+
+statement error a transaction is already in progress
+BEGIN
+
+statement error there is no savepoint nowhere
+ROLLBACK TO nowhere
+
+statement ok
+ROLLBACK
+
+# ----- Connections ----------------------------------------------------------------------------
+
+# Another connection doesn't see a transaction's changes until it commits.
+statement ok
+BEGIN;
+UPDATE accounts SET balance = 1000 WHERE id = 1
+
+connection other
+
+query I
+SELECT balance FROM accounts WHERE id = 1
+----
+70
+
+# Only one connection writes at a time.
+statement error the database is locked: another connection is writing to it
+UPDATE accounts SET balance = 1 WHERE id = 2
+
+connection default
+
+statement ok
+COMMIT
+
+connection other
+
+query I
+SELECT balance FROM accounts WHERE id = 1
+----
+1000
+
+# A transaction reads one snapshot: commits that come after its BEGIN stay invisible to it.
+statement ok
+BEGIN
+
+query I
+SELECT count(*) FROM accounts
+----
+5
+
+connection default
+
+statement ok
+INSERT INTO accounts VALUES (11, 'jo', 1)
+
+connection other
+
+query I
+SELECT count(*) FROM accounts
+----
+5
+
+# Deleting a row the snapshot doesn't have changes nothing, so it is fine...
+statement ok
+DELETE FROM accounts WHERE id = 11
+
+# ... but writing on top of an out-of-date snapshot would break serializability.
+statement error the database changed since this transaction began; roll back and try again
+UPDATE accounts SET balance = 2 WHERE id = 2
+
+statement ok
+ROLLBACK
+
+query I
+SELECT count(*) FROM accounts
+----
+6
+
+# Schema changes reach other connections too.
+connection default
+
+statement ok
+CREATE TABLE later (x INTEGER);
+INSERT INTO later VALUES (42)
+
+connection other
+
+query I
+SELECT x FROM later
+----
+42

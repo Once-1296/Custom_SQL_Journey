@@ -155,8 +155,11 @@ Each connection gets a session of its own: variables a script declares, and func
 belong to that connection. Tables, views, routines and users belong to the database, so every
 connection sees them.
 
-The server handles one request at a time, on one thread; concurrent transactions arrive with
-Part 9. A statement that runs long holds up the others until it finishes.
+The server handles one request at a time, on one thread. Each connection has a connection of its
+own to the database, so its transactions are its own: other clients see its changes only once it
+commits, a client in the middle of a transaction keeps reading its snapshot, and only one client
+at a time may write (another gets `Busy` and can retry). A statement that runs long holds up the
+others until it finishes.
 
 When a user is dropped, their connections close at their next statement ("the user ada no
 longer exists").

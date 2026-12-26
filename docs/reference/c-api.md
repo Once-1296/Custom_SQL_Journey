@@ -174,8 +174,9 @@ share their database. `mapsql_server_port` gives the port it got (pass 0 to pick
 ## Threads
 
 A connection and its statements belong to one thread at a time. Different connections may be
-used from different threads, but until Part 9 adds locking, only one of them should write to a
-given file.
+used from different threads, and several may open the same file: each has its own transactions,
+reading a snapshot, and one at a time may write (the others get `MAPSQL_BUSY` and can retry).
+Another process can't open a file this one has open: it gets `MAPSQL_BUSY`.
 
 ## Decisions pending review
 

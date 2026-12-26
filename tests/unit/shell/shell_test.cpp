@@ -100,10 +100,9 @@ TEST(ShellTest, AStatementAfterAnErrorStillRuns)
 
 TEST(ShellTest, StatementsThatArriveLaterSaySo)
 {
-    const Session session = RunSession("CREATE ROLE analyst;\nBEGIN;\n");
+    const Session session = RunSession("CREATE ROLE analyst;\n");
     EXPECT_EQ(session.exit_code, 1);
-    EXPECT_EQ(session.err, "error: roles and privileges arrive in Part 10 of the roadmap\n"
-                           "error: transactions arrive in Part 9 of the roadmap\n");
+    EXPECT_EQ(session.err, "error: roles and privileges arrive in Part 10 of the roadmap\n");
 }
 
 TEST(ShellTest, QueriesPrintTheirRowsWithNullShownAsNull)
