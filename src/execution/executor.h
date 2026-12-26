@@ -24,8 +24,11 @@ class PhysicalOperator
 public:
     virtual ~PhysicalOperator() = default;
 
-    // Prepares the operator and its children; runs before the first Next().
+    // Prepares the operator and its children; runs before the first Next(). An operator that
+    // is Reusable() may be initialized again, for another run of a kept plan.
     virtual Status Init() = 0;
+    // Whether Init() can start this operator, and its children, over for another run.
+    virtual bool Reusable() const noexcept { return false; }
     // Replaces `out` with the next batch of rows: false when there are no more. A batch may
     // have no rows.
     virtual Result<bool> Next(DataChunk &out) = 0;
@@ -63,6 +66,8 @@ Result<std::unique_ptr<PhysicalOperator>> BuildOperator(const LogicalPlan &plan,
 // Runs `plan` to completion, passing each batch with rows to `consume`, which may stop it early.
 Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchConsumer &consume,
                const ChangeHandler *changes = nullptr);
+// The same with operators already built: a kept plan's, when they're Reusable().
+Status RunOperators(PhysicalOperator &root, const BatchConsumer &consume);
 
 // A PlanRunner for ExecutionContext that runs subqueries with RunPlan.
 PlanRunner ExecutorPlanRunner();

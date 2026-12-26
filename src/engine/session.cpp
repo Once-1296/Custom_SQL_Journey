@@ -1335,39 +1335,58 @@ std::string_view ChangeWord(NodeKind kind) noexcept
     }
 }
 
-// Runs a bound, optimized plan. `parameters` are a kept plan's values for this run.
-Result<StatementResult> RunBound(Database &database, const SyntaxNode *statement,
-                                 const BoundQuery &bound, const LogicalPlan &plan,
-                                 const FunctionCaller &call,
-                                 const std::vector<Value> *parameters = nullptr)
+// What a statement's run needs besides its plan: the context its expressions run in and how its
+// changes are applied. A kept plan keeps one, with operators built once.
+struct PlanRun
 {
-    ExecutionContext context(&database, ExecutorPlanRunner());
-    context.SetFunctionCaller(call);
+    PlanRun(Database &database, const FunctionCaller &call)
+        : context(&database, ExecutorPlanRunner()), applier(database),
+          changes([this](PlanKind kind, Table &table, std::span<const RowId> ids,
+                         std::span<const std::vector<Value>> rows)
+                  { return applier.Apply(kind, table, ids, rows); })
+    {
+        context.SetFunctionCaller(call);
+    }
+    PlanRun(const PlanRun &) = delete;
+    PlanRun &operator=(const PlanRun &) = delete;
+
+    ExecutionContext context;
+    ChangeApplier applier;
+    ChangeHandler changes;
+    std::unique_ptr<PhysicalOperator> root; // built once, when every operator is Reusable()
+};
+
+// Runs a bound, optimized plan with `run`'s context (and its operators, if it has them).
+// `parameters` are a kept plan's values for this run.
+Result<StatementResult> RunWith(PlanRun &run, const SyntaxNode *statement, const BoundQuery &bound,
+                                const LogicalPlan &plan, const std::vector<Value> *parameters)
+{
     if (parameters != nullptr)
     {
-        context.SetParameters(*parameters);
+        run.context.SetParameters(*parameters);
     }
-    ChangeApplier applier(database);
-    const ChangeHandler changes = [&](PlanKind kind, Table &table, std::span<const RowId> ids,
-                                      std::span<const std::vector<Value>> rows)
-    { return applier.Apply(kind, table, ids, rows); };
     StatementResult result;
     std::uint64_t count = 0;
-    MAPSQL_RETURN_IF_ERROR(RunPlan(
-        plan, context,
-        [&](const DataChunk &batch) -> Result<bool>
+    const BatchConsumer consume = [&](const DataChunk &batch) -> Result<bool>
+    {
+        count += batch.size;
+        if (bound.returns_rows)
         {
-            count += batch.size;
-            if (bound.returns_rows)
+            for (std::size_t row = 0; row < batch.size; ++row)
             {
-                for (std::size_t row = 0; row < batch.size; ++row)
-                {
-                    result.rows.push_back(batch.Row(row));
-                }
+                result.rows.push_back(batch.Row(row));
             }
-            return true;
-        },
-        &changes));
+        }
+        return true;
+    };
+    if (run.root != nullptr)
+    {
+        MAPSQL_RETURN_IF_ERROR(RunOperators(*run.root, consume));
+    }
+    else
+    {
+        MAPSQL_RETURN_IF_ERROR(RunPlan(plan, run.context, consume, &run.changes));
+    }
     if (bound.returns_rows)
     {
         result.columns = bound.names;
@@ -1379,6 +1398,14 @@ Result<StatementResult> RunBound(Database &database, const SyntaxNode *statement
         result.text = std::string(ChangeWord(statement->Kind())) + " " + std::to_string(count);
     }
     return result;
+}
+
+Result<StatementResult> RunBound(Database &database, const SyntaxNode *statement,
+                                 const BoundQuery &bound, const LogicalPlan &plan,
+                                 const FunctionCaller &call)
+{
+    PlanRun run(database, call);
+    return RunWith(run, statement, bound, plan, nullptr);
 }
 
 Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement,
@@ -1886,6 +1913,7 @@ struct KeptPlan
     std::vector<LogicalType> parameter_types;
     BoundQuery bound; // as bound: what each run's privilege check walks
     PlanPtr plan;     // optimized: what runs
+    std::unique_ptr<PlanRun> run;
 };
 
 PlanSlot::PlanSlot() = default;
@@ -2125,7 +2153,7 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
         kept->use_indexes == use_indexes_ && kept->parameter_types == types)
     {
         MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, kept->bound));
-        return RunBound(database_, statement, kept->bound, *kept->plan, call, &parameters.values);
+        return RunWith(*kept->run, statement, kept->bound, *kept->plan, &parameters.values);
     }
     kept.reset();
     auto fresh = std::make_unique<KeptPlan>();
@@ -2136,8 +2164,16 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
     MAPSQL_ASSIGN_OR_RETURN(fresh->bound, BindPlanned(database_, statement, &slotted));
     MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, fresh->bound));
     fresh->plan = Optimize(fresh->bound.plan->Clone(), OptimizeOptions{use_indexes_});
+    fresh->run = std::make_unique<PlanRun>(database_, call);
+    // Operators that can start over are built once and kept with the plan.
+    MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<PhysicalOperator> root,
+                            BuildOperator(*fresh->plan, fresh->run->context, &fresh->run->changes));
+    if (root->Reusable())
+    {
+        fresh->run->root = std::move(root);
+    }
     Result<StatementResult> result =
-        RunBound(database_, statement, fresh->bound, *fresh->plan, call, &parameters.values);
+        RunWith(*fresh->run, statement, fresh->bound, *fresh->plan, &parameters.values);
     // Keep it unless binding used a parameter's value, or running changed the schema (which
     // would make the plan's pointers stale).
     if (!slotted.ValueUsed() && fresh->schema_version == database_.SchemaVersion())

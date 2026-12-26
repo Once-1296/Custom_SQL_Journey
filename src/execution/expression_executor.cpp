@@ -1376,6 +1376,22 @@ const LogicalType &ExpressionEvaluator::Type() const noexcept
     return root_->expr->Type();
 }
 
+void ExpressionEvaluator::Reset() noexcept
+{
+    std::vector<Node *> nodes = {root_.get()};
+    while (!nodes.empty())
+    {
+        Node *node = nodes.back();
+        nodes.pop_back();
+        node->filled = 0;
+        node->subquery = {};
+        for (const std::unique_ptr<Node> &child : node->children)
+        {
+            nodes.push_back(child.get());
+        }
+    }
+}
+
 Result<const Vector *> ExpressionEvaluator::Evaluate(const DataChunk &input, const Selection &rows)
 {
     Evaluation evaluation(input, layout_, *context_);

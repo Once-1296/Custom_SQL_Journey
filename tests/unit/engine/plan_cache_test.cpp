@@ -103,6 +103,25 @@ TEST_F(PlanCacheTest, KeptPlansChangeRowsWithTheirOwnValues)
               "2,pear,2.5; 3,fig,3.75; 4,kiwi,1.0; 5,lime,7.5");
 }
 
+TEST_F(PlanCacheTest, EachRunOfAKeptPlanReadsTheDataAsItIsThen)
+{
+    // A subquery's answer, a LIMIT's count and a single row are worked out again every run, by
+    // operators kept with the plan (no ORDER BY here: a sort's operators aren't kept yet).
+    const std::string dear = "SELECT name FROM items WHERE price > (SELECT avg(price) FROM items)";
+    EXPECT_EQ(Run(dear), "fig"); // the average is 2.5
+    EXPECT_TRUE(Kept(dear));
+    Script("INSERT INTO items VALUES (4, 'melon', 9.5)");
+    EXPECT_EQ(Run(dear), "melon"); // and now 4.25
+    const std::string first_two = "SELECT name FROM items LIMIT 2";
+    EXPECT_EQ(Run(first_two), "apple; pear");
+    EXPECT_EQ(Run(first_two), "apple; pear");
+    const std::string some = "SELECT name FROM items WHERE id > ? LIMIT 1";
+    EXPECT_EQ(Run(some, {Value::BigInt(1)}), "pear");
+    EXPECT_EQ(Run(some, {Value::BigInt(2)}), "fig");
+    EXPECT_EQ(Run("SELECT ? + 1", {Value::BigInt(1)}), "2");
+    EXPECT_EQ(Run("SELECT ? + 1", {Value::BigInt(41)}), "42");
+}
+
 TEST_F(PlanCacheTest, AValueOfAnotherTypeGetsAPlanOfItsOwn)
 {
     const std::string lookup = "SELECT name FROM items WHERE id = ?";

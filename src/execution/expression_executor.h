@@ -109,6 +109,9 @@ public:
     ~ExpressionEvaluator();
 
     const LogicalType &Type() const noexcept;
+    // Forgets what one run kept (parameters' values, subqueries' results), so the evaluator can
+    // serve the next run of a kept plan.
+    void Reset() noexcept;
 
     // The expression's value for the selected rows of `input`. The vector belongs to the
     // evaluator (or is a column of `input`) and stays valid until the next call. Errors such as

@@ -83,15 +83,29 @@ public:
 
     Status Init() override
     {
-        for (const std::uint32_t column : plan_.Columns())
+        group_ = 0;
+        found_.reset();
+        next_found_ = 0;
+        zone_map_ = nullptr;
+        zones_.clear();
+        covered_ = nullptr;
+        if (!prepared_)
         {
-            if (column != kRowIdColumn)
+            for (const std::uint32_t column : plan_.Columns())
             {
-                stored_columns_.push_back(column);
+                if (column != kRowIdColumn)
+                {
+                    stored_columns_.push_back(column);
+                }
             }
+            MAPSQL_ASSIGN_OR_RETURN(filters_,
+                                    MakeEvaluators(plan_.Filters().Get(), Layout(), context_));
+            prepared_ = true;
         }
-        MAPSQL_ASSIGN_OR_RETURN(filters_,
-                                MakeEvaluators(plan_.Filters().Get(), Layout(), context_));
+        for (ExpressionEvaluator &filter : filters_)
+        {
+            filter.Reset();
+        }
         if (const std::optional<IndexAccess> &access = plan_.Access())
         {
             MAPSQL_RETURN_IF_ERROR(Prepare(*access));
@@ -103,6 +117,8 @@ public:
     // for (an aggregate added the group's totals); true skips it.
     using CoveredGroups = std::function<Result<bool>(std::uint32_t)>;
     void SetCoveredGroups(CoveredGroups covered) { covered_ = std::move(covered); }
+
+    bool Reusable() const noexcept override { return true; }
 
     Result<bool> Next(DataChunk &out) override
     {
@@ -398,6 +414,7 @@ private:
     std::vector<Vector *> targets_; // the batch's vectors of the stored columns
     std::vector<RowId> row_ids_;
     CoveredGroups covered_;
+    bool prepared_ = false;                   // stored_columns_ and filters_ are made
     std::optional<std::vector<RowId>> found_; // the rows an index found
     std::size_t next_found_ = 0;
     const ZoneMapIndex *zone_map_ = nullptr;
@@ -412,8 +429,11 @@ public:
     {
     }
 
+    bool Reusable() const noexcept override { return true; }
+
     Status Init() override
     {
+        done_ = false;
         rows_.Initialize(Types());
         for (const ExprList &row : plan_.Rows())
         {
@@ -451,7 +471,13 @@ class SingleRowOperator final : public PhysicalOperator
 public:
     SingleRowOperator() : PhysicalOperator({}, {}) {}
 
-    Status Init() override { return Status::Ok(); }
+    bool Reusable() const noexcept override { return true; }
+
+    Status Init() override
+    {
+        done_ = false;
+        return Status::Ok();
+    }
 
     Result<bool> Next(DataChunk &out) override
     {
@@ -480,9 +506,16 @@ public:
     {
     }
 
+    bool Reusable() const noexcept override { return child_->Reusable(); }
+
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
+        if (condition_)
+        {
+            condition_->Reset();
+            return Status::Ok();
+        }
         MAPSQL_ASSIGN_OR_RETURN(
             ExpressionEvaluator evaluator,
             ExpressionEvaluator::Create(plan_.Condition(), child_->Layout(), context_));
@@ -527,11 +560,22 @@ public:
     {
     }
 
+    bool Reusable() const noexcept override { return child_->Reusable(); }
+
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
+        if (prepared_)
+        {
+            for (ExpressionEvaluator &expr : exprs_)
+            {
+                expr.Reset();
+            }
+            return Status::Ok();
+        }
         MAPSQL_ASSIGN_OR_RETURN(exprs_,
                                 MakeEvaluators(plan_.Exprs().Get(), child_->Layout(), context_));
+        prepared_ = true;
         return Status::Ok();
     }
 
@@ -557,6 +601,7 @@ private:
     OperatorPtr child_;
     ExecutionContext &context_;
     std::vector<ExpressionEvaluator> exprs_;
+    bool prepared_ = false;
     DataChunk input_;
 };
 
@@ -564,12 +609,19 @@ class LimitOperator final : public PhysicalOperator
 {
 public:
     LimitOperator(const LimitPlan &plan, OperatorPtr child)
-        : PhysicalOperator(plan.Bindings(), plan.Types()), child_(std::move(child)),
+        : PhysicalOperator(plan.Bindings(), plan.Types()), plan_(plan), child_(std::move(child)),
           skip_(plan.Offset()), left_(plan.Limit())
     {
     }
 
-    Status Init() override { return child_->Init(); }
+    bool Reusable() const noexcept override { return child_->Reusable(); }
+
+    Status Init() override
+    {
+        skip_ = plan_.Offset();
+        left_ = plan_.Limit();
+        return child_->Init();
+    }
 
     Result<bool> Next(DataChunk &out) override
     {
@@ -604,6 +656,7 @@ public:
     }
 
 private:
+    const LimitPlan &plan_;
     OperatorPtr child_;
     std::uint64_t skip_;
     std::optional<std::uint64_t> left_;
@@ -1735,6 +1788,8 @@ public:
     {
     }
 
+    bool Reusable() const noexcept override { return child_->Reusable(); }
+
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
@@ -1896,11 +1951,16 @@ Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchCo
                const ChangeHandler *changes)
 {
     MAPSQL_ASSIGN_OR_RETURN(OperatorPtr root, BuildOperator(plan, context, changes));
-    MAPSQL_RETURN_IF_ERROR(root->Init());
+    return RunOperators(*root, consume);
+}
+
+Status RunOperators(PhysicalOperator &root, const BatchConsumer &consume)
+{
+    MAPSQL_RETURN_IF_ERROR(root.Init());
     DataChunk batch;
     while (true)
     {
-        MAPSQL_ASSIGN_OR_RETURN(const bool more, root->Next(batch));
+        MAPSQL_ASSIGN_OR_RETURN(const bool more, root.Next(batch));
         if (!more)
         {
             return Status::Ok();
