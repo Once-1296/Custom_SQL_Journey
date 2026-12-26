@@ -2,7 +2,7 @@
 # Builds the documentation site (MkDocs Material), first zipping the example apps and the shop
 # programs (as committed) into docs/downloads/ for the Examples page.
 #
-#     tools/docs/build_site.sh                 build into site/
+#     tools/docs/build_site.sh [build [ARGS]]  build into site/ (ARGS go to mkdocs, e.g. --strict)
 #     tools/docs/build_site.sh deploy VERSION  publish VERSION (and alias "latest") to gh-pages
 #                                              with mike, leaving the v1 site at the root alone
 #
@@ -23,5 +23,5 @@ git archive --format=zip --prefix=shop-examples/ -o "$downloads/shop-examples.zi
 if [[ "${1:-}" == deploy ]]; then
     mike deploy --update-aliases "${2:?the version to deploy}" latest
 else
-    mkdocs build
+    mkdocs build "${@:2}"
 fi
