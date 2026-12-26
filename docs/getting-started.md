@@ -4,13 +4,13 @@
 
 === "Release bundle (Linux x86-64)"
 
-    Download `mapsql-2.0.0-linux-x86_64.tar.gz` from the
-    [v2.0.0 release](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v2.0.0) and
+    Download `mapsql-2.1.0-linux-x86_64.tar.gz` from the
+    [v2.1.0 release](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v2.1.0) and
     unpack it:
 
     ```bash
-    tar xzf mapsql-2.0.0-linux-x86_64.tar.gz
-    cd mapsql-2.0.0-linux-x86_64
+    tar xzf mapsql-2.1.0-linux-x86_64.tar.gz
+    cd mapsql-2.1.0-linux-x86_64
     export MAPSQL=$PWD LD_LIBRARY_PATH=$PWD/lib PATH=$PWD/bin:$PATH
     ```
 
@@ -27,7 +27,7 @@
 
     ```bash
     git clone https://github.com/Once-1296/Custom_SQL_Journey.git
-    cd Custom_SQL_Journey && git checkout v2.0.0
+    cd Custom_SQL_Journey && git checkout v2.1.0
     cmake --preset release && cmake --build --preset release
     ctest --preset release          # about 970 tests
     ```
@@ -38,7 +38,7 @@
 
 === "One file (amalgamation)"
 
-    `mapsql-2.0.0-amalgamation.zip` holds `mapsql.h`, `mapsql.hpp` and `mapsql.cpp`: compile
+    `mapsql-2.1.0-amalgamation.zip` holds `mapsql.h`, `mapsql.hpp` and `mapsql.cpp`: compile
     `mapsql.cpp` into your program (C++20) and you have all of MapSQL, embedded.
 
     ```bash

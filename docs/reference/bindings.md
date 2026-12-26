@@ -18,7 +18,7 @@ and the test suite checks that each prints the same output in both modes.
 
 Packages for each language's registry (PyPI, npm, crates.io, Go modules) are not made yet: each
 binding is built from this repository by CMake, which builds the ones whose tools are installed,
-and the 2.0.0 Linux bundle carries the built Python and JavaScript packages and the Go and Rust
+and the Linux bundle carries the built Python and JavaScript packages and the Go and Rust
 sources. On Windows only C, C++ and (in release builds) Python are built so far.
 
 ## Values

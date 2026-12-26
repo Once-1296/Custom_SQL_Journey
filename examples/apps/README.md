@@ -15,7 +15,7 @@ engine it compares.
 
 ## Running them
 
-They are in the release bundle (`mapsql-2.0.0-linux-x86_64.tar.gz`) next to MapSQL itself, and
+They are in the release bundle (`mapsql-2.1.0-linux-x86_64.tar.gz`) next to MapSQL itself, and
 each app's README has its command. From the bundle's folder:
 
 ```bash

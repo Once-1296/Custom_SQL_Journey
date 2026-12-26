@@ -31,7 +31,7 @@ $ mapsqld shop.db --add-user ada --superuser
 Password:
 added the user ada, a superuser
 $ mapsqld shop.db --listen 0.0.0.0
-mapsqld 2.0.0 serving shop.db on 0.0.0.0:5480 (encrypted)
+mapsqld 2.1.0 serving shop.db on 0.0.0.0:5480 (encrypted)
 server key: 3e5c…(64 hexadecimal digits)…9a01
 ```
 

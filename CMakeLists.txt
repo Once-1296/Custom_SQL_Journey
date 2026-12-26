@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(MapSQL
-    VERSION 2.0.0
+    VERSION 2.1.0
     DESCRIPTION "A SQL database whose physical storage layout you map with JSON"
     HOMEPAGE_URL "https://github.com/Once-1296/Custom_SQL_Journey"
     LANGUAGES C CXX)

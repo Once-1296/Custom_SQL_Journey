@@ -20,7 +20,7 @@ column groups or PAX), while queries stay plain SQL.
   Rust, each with transaction helpers.
 
 **[Documentation](https://once-1296.github.io/Custom_SQL_Journey/latest/)** ·
-**[Download v2.0.0](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v2.0.0)** ·
+**[Download v2.1.0](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v2.1.0)** ·
 **[Where MapSQL fits](docs/results/case-studies.md)** ·
 **[Benchmarks and test results](docs/results/index.md)** ·
 **[Example apps](examples/apps/README.md)**
@@ -32,7 +32,7 @@ branch.
 ## Quick start
 
 ```bash
-tar xzf mapsql-2.0.0-linux-x86_64.tar.gz && cd mapsql-2.0.0-linux-x86_64
+tar xzf mapsql-2.1.0-linux-x86_64.tar.gz && cd mapsql-2.1.0-linux-x86_64
 export LD_LIBRARY_PATH=$PWD/lib PATH=$PWD/bin:$PATH
 mapsql shop.db
 ```

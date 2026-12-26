@@ -111,7 +111,7 @@ Rust FFI · MkDocs
 
 ## Links
 
-- Code: https://github.com/Once-1296/Custom_SQL_Journey (branch `v2/part_11`, tag `v2.0.0`;
-  the performance round and the format change on `v2/part_12`)
+- Code: https://github.com/Once-1296/Custom_SQL_Journey (tags `v2.0.0` and `v2.1.0`; the
+  performance round and the format change are 2.1.0, branch `v2/part_12`)
 - Documentation: https://once-1296.github.io/Custom_SQL_Journey/latest/
 - Results: `docs/results/` (case studies, benchmarks, example apps, testing campaigns)

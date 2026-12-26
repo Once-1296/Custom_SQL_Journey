@@ -1,10 +1,12 @@
-# Handoff: MapSQL v2.0.0 released, Part 12 done (unreleased)
+# Handoff: MapSQL v2.1.0 released (Parts 1 to 12 done)
 
 This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL v2.0.0 is
 released**: all eleven parts of the roadmap are built, every decision was reviewed and accepted
 (2026-12-26), and the release is tagged `v2.0.0` with its downloads and the documentation site.
-**Part 12** (closing the gap with SQLite, and where MapSQL wins) is done on `v2/part_12`, pushed
-and green in CI, not released: its decisions await the user's review (section 7.11).
+**Part 12** (closing the gap with SQLite, and where MapSQL wins) is done on `v2/part_12` and
+released as **v2.1.0** (2026-12-27: tag `v2.1.0`, branch `releases/v_2_1_0`, the GitHub release,
+and the site at /2.1/ and /latest/); its decisions are in ROADMAP.md for the user to read
+(section 7.11).
 Read this file in full before touching code: who you work with and how, what exists, how it fits
 together, how to build and test it, and what could come next (section 10).
 
@@ -14,8 +16,9 @@ Written 2026-12-24 and updated through 2026-12-27 (Part 12, section 7.11).
 
 ## 0. First steps
 
-1. `git switch v2/part_11` (the release's branch; `releases/v_2_0_0` and the tag `v2.0.0` point
-   at the release commit) and read this whole file.
+1. `git switch v2/part_12` (the latest release's branch; `releases/v_2_1_0` and the tag `v2.1.0`
+   point at its release commit, as `releases/v_2_0_0` and `v2.0.0` do at 2.0's on `v2/part_11`)
+   and read this whole file.
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
    (about 970 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
@@ -23,7 +26,7 @@ Written 2026-12-24 and updated through 2026-12-27 (Part 12, section 7.11).
 3. The site: `pip install mkdocs-material mike`, then `tools/docs/build_site.sh` (build) or
    `tools/docs/build_site.sh deploy 2.0` (publish to `gh-pages` beside v1's site). The release
    downloads: `tools/release/make_bundle.sh` from a release build.
-4. Part 12 is done on `v2/part_12` (from `v2/part_11`, pushed): closing the gap with SQLite and
+4. Part 12 is done on `v2/part_12` (from `v2/part_11`), released as v2.1.0: closing the gap with SQLite and
    finding where MapSQL wins by a wide margin (section 7.11). Its decisions are in `ROADMAP.md`
    (Part 12), its measurements in `tests/bench/results-part12.md`, and where MapSQL fits in
    `docs/results/case-studies.md`. Part 13 (packages and platforms) comes next. Ask before a

@@ -1,6 +1,6 @@
 # Release notes
 
-## 2.1.0 (not released yet)
+## 2.1.0 (2026-12-27)
 
 Part 12: closing the gap with SQLite where MapSQL trails, and widening it where MapSQL leads.
 [Case studies](results/case-studies.md) says where that leaves each kind of application.

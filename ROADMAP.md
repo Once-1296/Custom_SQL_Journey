@@ -328,7 +328,7 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   - The documentation site, built with MkDocs Material and versioned with `mike` beside v1's.
   - [Results](docs/results/index.md) has every number.
 
-- **Part 12: done** (branch `v2/part_12`, pushed 2026-12-27; not released). A1, A2, A4, A5, A6,
+- **Part 12: done, released as v2.1.0** (branch `v2/part_12`, tag `v2.1.0`, 2026-12-27). A1, A2, A4, A5, A6,
   B1, B2, B3, compact records with `VACUUM`, and the wide and timeseries suites; B5 is left. The
   benchmarks and example apps were measured again, and [Case studies](docs/results/case-studies.md)
   says where MapSQL fits. The decisions below await review.

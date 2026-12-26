@@ -2,7 +2,7 @@
 
 Each [example app](../examples.md) measures one kind of application, on MapSQL and, where its
 language has one built in, on SQLite, and checks that every engine gives the same answers. These
-are the numbers measured after Part 12 (2026-12-27, not released yet), by
+are the numbers measured for 2.1.0 (2026-12-27), by
 `examples/apps/run_all.sh` on one machine (an Intel Core i5-13450HX laptop, files on its NVMe
 SSD); the Go app's are from its own run, since in the full run it starts while the disk is still
 busy with the JavaScript app's million writes. The ratios matter more than the absolute numbers.

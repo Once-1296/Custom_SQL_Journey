@@ -1,4 +1,4 @@
-# Part 12 benchmarks (not released)
+# Part 12 benchmarks (released as 2.1.0)
 
 Measured on 2026-12-27 with `mapsql_bench` and a customer-load program (release build, files on
 NVMe, Intel Core i5-13450HX, nothing else running) at commit 3366b14e, after the compact records.

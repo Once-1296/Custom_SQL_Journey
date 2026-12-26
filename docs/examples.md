@@ -18,7 +18,7 @@ Their measured results are in [Results: example apps](results/apps.md). Each zip
 README with its command; they expect MapSQL from the release bundle (`$MAPSQL` below):
 
 ```bash
-export MAPSQL=/path/to/mapsql-2.0.0-linux-x86_64 LD_LIBRARY_PATH=$MAPSQL/lib
+export MAPSQL=/path/to/mapsql-2.1.0-linux-x86_64 LD_LIBRARY_PATH=$MAPSQL/lib
 PYTHONPATH=$MAPSQL/python python3 load_test.py                   # python-inventory
 MAPSQL_NODE=$MAPSQL/node node analytics.js                       # js-analytics
 CPATH=$MAPSQL/include LIBRARY_PATH=$MAPSQL/lib go run .          # go-orders (see go.mod)

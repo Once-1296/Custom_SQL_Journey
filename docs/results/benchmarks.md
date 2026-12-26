@@ -24,8 +24,8 @@ build/release/tests/mapsql_bench --suite wide --scales 100000,1000000
 build/release/tests/mapsql_bench --suite timeseries --scales 1000000
 ```
 
-These are the numbers after Part 12 (measured on 2026-12-27, not released yet); 2.0.0's are at
-the end. [Case studies](case-studies.md) turns them into advice for each kind of application.
+These are the numbers for 2.1.0 (measured on 2026-12-27, after Part 12); 2.0.0's are at the
+end. [Case studies](case-studies.md) turns them into advice for each kind of application.
 
 ## Where MapSQL is faster
 
@@ -126,12 +126,12 @@ Before 2.0, at 20,000 rows unless noted:
 
 ## Every number
 
-The tables after Part 12 (and [benchmark-part12.json](benchmark-part12.json), with seconds and
+The tables for 2.1.0 (and [benchmark-2.1.0.json](benchmark-2.1.0.json), with seconds and
 counts). At 10,000 rows the loads and "delete a tenth" are single operations of tens of
 milliseconds, mostly one sync, and vary between runs for both engines; the bigger tables and the
 repeated queries are steady.
 
---8<-- "docs/results/benchmark-part12.md"
+--8<-- "docs/results/benchmark-2.1.0.md"
 
 ### 2.0.0
 
