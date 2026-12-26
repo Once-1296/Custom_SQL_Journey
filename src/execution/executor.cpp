@@ -70,6 +70,16 @@ Result<std::vector<ExpressionEvaluator>> MakeEvaluators(std::span<const ExprPtr>
 
 // ----- Sources --------------------------------------------------------------------------------
 
+// Whether `columns` (from `first` on) are vectors of exactly `types`.
+bool ColumnsAre(const std::vector<Vector> &columns, std::span<const LogicalType> types,
+                std::size_t first = 0)
+{
+    return columns.size() == first + types.size() &&
+           std::equal(columns.begin() + static_cast<std::ptrdiff_t>(first), columns.end(),
+                      types.begin(), [](const Vector &column, const LogicalType &type)
+                      { return column.Type() == type; });
+}
+
 // Reads a table one row group at a time, applying its pushed-down filters to each batch; or,
 // with an index (ScanPlan::Access), only the rows the index finds, or only the row groups a zone
 // map doesn't rule out. Either way every filter is checked on every row read.
@@ -434,7 +444,16 @@ public:
     Status Init() override
     {
         done_ = false;
-        rows_.Initialize(Types());
+        // The vectors the last run's batch came back with, if they fit, so as not to make them
+        // again.
+        if (ColumnsAre(rows_.columns, Types()))
+        {
+            rows_.Reset();
+        }
+        else
+        {
+            rows_.Initialize(Types());
+        }
         std::vector<Value> values;
         for (const ExprList &row : plan_.Rows())
         {
@@ -467,7 +486,7 @@ public:
             return false;
         }
         done_ = true;
-        out = std::move(rows_);
+        std::swap(out, rows_);
         return true;
     }
 
@@ -730,6 +749,11 @@ Result<DataChunk> Drain(PhysicalOperator &op)
         if (!more)
         {
             return all;
+        }
+        if (all.size == 0 && batch.columns.size() == all.columns.size())
+        {
+            std::swap(all, batch); // the first batch is taken as it is, not row by row
+            continue;
         }
         for (std::size_t row = 0; row < batch.size; ++row)
         {
@@ -1849,11 +1873,21 @@ public:
                 break;
             }
         }
+        // The rows go out as they came (without the ID), for RETURNING.
         DataChunk output;
-        output.Initialize(Types());
-        for (const std::vector<Value> &values : rows)
+        if (ColumnsAre(input.columns, Types(), has_id ? 1 : 0))
         {
-            output.AppendRow(values);
+            output.columns.assign(std::make_move_iterator(input.columns.begin() + (has_id ? 1 : 0)),
+                                  std::make_move_iterator(input.columns.end()));
+            output.size = input.size;
+        }
+        else
+        {
+            output.Initialize(Types());
+            for (const std::vector<Value> &values : rows)
+            {
+                output.AppendRow(values);
+            }
         }
         emitter_.Reset(std::move(output), Identity(rows.size()));
         return Status::Ok();
