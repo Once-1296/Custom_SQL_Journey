@@ -61,6 +61,9 @@ public:
     const Status *CaughtError() const override;
     const RoutineSchema *Function(std::string_view name) const override;
     const Value *Parameter(std::uint32_t offset) const override;
+    // Whether no variable, FOR row or caught error is in scope: then a statement's binding
+    // depends on nothing of the script's, and its plan can be kept.
+    bool HasNoScriptNames() const noexcept;
 
 private:
     enum class Flow

@@ -11,6 +11,7 @@
 // The default run is small; long campaigns use a release build and MAPSQL_TEST_SCALE (each unit
 // is 200 queries). Failures print the seed, the schema, the rows and the query.
 
+#include "client/connection.h"
 #include "engine/session.h"
 #include "support/random.h"
 
@@ -159,10 +160,9 @@ std::string CanonicalValue(const Value &value)
     }
 }
 
-Outcome RunMapsql(Session &session, const std::string &sql)
+Outcome OutcomeOf(const Result<std::vector<StatementResult>> &results)
 {
     Outcome outcome;
-    const Result<std::vector<StatementResult>> results = session.Run(sql);
     if (!results.IsOk())
     {
         outcome.error = results.GetStatus().Message();
@@ -179,6 +179,19 @@ Outcome RunMapsql(Session &session, const std::string &sql)
         outcome.rows.push_back(std::move(text));
     }
     return outcome;
+}
+
+Outcome RunMapsql(Session &session, const std::string &sql)
+{
+    return OutcomeOf(session.Run(sql));
+}
+
+// As a prepared statement run twice through a connection's cache: the second run uses the plan
+// the first one kept.
+Outcome RunKept(Session &session, ParseCache &cache, const std::string &sql)
+{
+    static_cast<void>(ExecuteOn(session, sql, {}, &cache));
+    return OutcomeOf(ExecuteOn(session, sql, {}, &cache));
 }
 
 Rows Sorted(Rows rows)
@@ -939,6 +952,7 @@ TEST(SqliteDifferentialTest, RandomQueriesGiveTheSameRowsAsSqlite)
     int failures = 0;
     std::unique_ptr<Database> database;
     std::unique_ptr<Session> session;
+    std::unique_ptr<ParseCache> cache;
     std::unique_ptr<Sqlite> sqlite;
     std::string setup;
     for (std::uint64_t i = 0; i < queries && failures < 5; ++i)
@@ -948,6 +962,7 @@ TEST(SqliteDifferentialTest, RandomQueriesGiveTheSameRowsAsSqlite)
             generator.MakeSchema();
             database = Database::InMemory().Value();
             session = std::make_unique<Session>(*database);
+            cache = std::make_unique<ParseCache>();
             session->SetDefaultLayout(
                 std::vector<std::string>{"row", "column", "pax"}[layouts() % 3]);
             sqlite = std::make_unique<Sqlite>();
@@ -985,18 +1000,20 @@ TEST(SqliteDifferentialTest, RandomQueriesGiveTheSameRowsAsSqlite)
             ++skipped; // outside what SQLite accepts; nothing to compare
             continue;
         }
-        // With the indexes the optimizer picks, and again reading every table in full.
+        // With the indexes the optimizer picks, again reading every table in full, and on a
+        // plan kept from an earlier run.
         const Outcome indexed = RunMapsql(*session, query.sql);
         session->SetUseIndexes(false);
         const Outcome scanned = RunMapsql(*session, query.sql);
         session->SetUseIndexes(true);
+        const Outcome kept = RunKept(*session, *cache, query.sql);
         const auto matches = [&](const Outcome &outcome)
         {
             return outcome.ok && (query.ordered ? outcome.rows == expected.rows
                                                 : Sorted(outcome.rows) == Sorted(expected.rows));
         };
-        const bool same = matches(indexed) && matches(scanned);
-        const Outcome &actual = matches(indexed) ? scanned : indexed;
+        const bool same = matches(indexed) && matches(scanned) && matches(kept);
+        const Outcome &actual = !matches(indexed) ? indexed : !matches(scanned) ? scanned : kept;
         ++compared;
         if (!same)
         {
@@ -1016,7 +1033,9 @@ TEST(SqliteDifferentialTest, RandomQueriesGiveTheSameRowsAsSqlite)
                     shown += "  " + outcome.rows[r] + "\n";
                 }
             };
-            show(&actual == &indexed ? "MapSQL (with indexes)" : "MapSQL (without indexes)",
+            show(&actual == &indexed   ? "MapSQL (with indexes)"
+                 : &actual == &scanned ? "MapSQL (without indexes)"
+                                       : "MapSQL (a kept plan)",
                  actual);
             show("SQLite", expected);
             ADD_FAILURE() << "query " << i << " differs\n" << setup << query.sql << ";\n" << shown;

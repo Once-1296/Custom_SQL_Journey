@@ -18,6 +18,8 @@
 #include "common/status.h"
 #include "parser/ast.h"
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -45,6 +47,15 @@ public:
     // The value of the prepared statement's parameter whose token starts at `offset` (NULL if
     // it wasn't given one), or nullptr outside a prepared statement.
     virtual const Value *Parameter(std::uint32_t /*offset*/) const { return nullptr; }
+    // For a plan that is kept between runs: the index (from 0) to bind that parameter as a
+    // BoundParameter, which each run gives a value, or nullopt to bind its value as a constant.
+    virtual std::optional<std::uint32_t> ParameterSlot(std::uint32_t /*offset*/) const
+    {
+        return std::nullopt;
+    }
+    // Binding used a parameter's value (a function's constant argument, a NULL), so the plan
+    // can't be kept for other values.
+    virtual void NoteParameterValueUsed() const {}
 };
 
 // What expression binding needs from the query around it: the columns names refer to, and the

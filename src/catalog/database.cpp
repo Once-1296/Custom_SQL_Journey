@@ -794,6 +794,7 @@ void Database::Release(std::size_t savepoint)
 
 Status Database::Reload()
 {
+    SchemaChanged();
     MAPSQL_RETURN_IF_ERROR(pager_->Begin().GetStatus());
     by_name_.clear();
     tables_.reset();
@@ -1370,6 +1371,7 @@ std::vector<Table *> Database::ReferencingTables(const Table &table) const
 
 Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
 {
+    SchemaChanged();
     if (schema.name.empty())
     {
         return Status(ErrorCode::kInvalidArgument, "a table needs a name");
@@ -1448,6 +1450,7 @@ Result<Table *> Database::CreateTable(TableSchema schema, Layout layout)
 
 Status Database::DropTable(std::string_view name)
 {
+    SchemaChanged();
     MAPSQL_RETURN_IF_ERROR(ForgetObject(OwnedKind::kTable, name));
     const auto it = by_name_.find(name);
     if (it == by_name_.end())
@@ -1489,6 +1492,7 @@ std::vector<Table *> Database::Tables() const
 
 Status Database::ChangeLayout(std::string_view name, Layout layout)
 {
+    SchemaChanged();
     Table *table = FindTable(name);
     if (table == nullptr)
     {
@@ -1626,6 +1630,7 @@ Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> c
                               std::vector<ConstraintSchema> constraints,
                               std::vector<ColumnSource> sources, const Converter &convert)
 {
+    SchemaChanged();
     // Column grants follow renamed columns and lose dropped ones.
     if (const Table *table = FindTable(name); table != nullptr)
     {
@@ -1798,6 +1803,7 @@ Status Database::RewriteTable(std::string_view name, std::vector<ColumnSchema> c
 
 Status Database::RenameTable(std::string_view name, std::string new_name)
 {
+    SchemaChanged();
     MAPSQL_RETURN_IF_ERROR(RenameObject(name, new_name));
     const auto it = by_name_.find(name);
     if (it == by_name_.end())
@@ -1845,6 +1851,7 @@ Status Database::RenameTable(std::string_view name, std::string new_name)
 
 Status Database::CreateView(ViewSchema view)
 {
+    SchemaChanged();
     if (view.name.starts_with(kSystemPrefix))
     {
         return Status(ErrorCode::kInvalidArgument,
@@ -1864,6 +1871,7 @@ Status Database::CreateView(ViewSchema view)
 
 Status Database::DropView(std::string_view name)
 {
+    SchemaChanged();
     MAPSQL_RETURN_IF_ERROR(ForgetObject(OwnedKind::kTable, name));
     const auto it = views_by_name_.find(name);
     if (it == views_by_name_.end())
@@ -1893,6 +1901,7 @@ std::vector<const ViewSchema *> Database::Views() const
 
 Status Database::CreateRoutine(RoutineSchema routine)
 {
+    SchemaChanged();
     if (routine.name.starts_with(kSystemPrefix))
     {
         return Status(ErrorCode::kInvalidArgument,
@@ -1914,6 +1923,7 @@ Status Database::CreateRoutine(RoutineSchema routine)
 
 Status Database::DropRoutine(std::string_view name)
 {
+    SchemaChanged();
     MAPSQL_RETURN_IF_ERROR(ForgetObject(OwnedKind::kRoutine, name));
     const auto it = routines_by_name_.find(name);
     if (it == routines_by_name_.end())
@@ -2209,6 +2219,7 @@ Status Database::AddIndexToCatalog(Table &table, std::size_t index)
 
 Status Database::IndexConstraints(Table &table)
 {
+    SchemaChanged();
     for (const ConstraintSchema &constraint : table.constraints_)
     {
         if ((constraint.kind != ConstraintKind::kPrimaryKey &&
@@ -2234,6 +2245,7 @@ Status Database::IndexConstraints(Table &table)
 
 Status Database::DropIndexes(Table &table)
 {
+    SchemaChanged();
     for (std::size_t i = 0; i < table.indexes_.size(); ++i)
     {
         MAPSQL_RETURN_IF_ERROR(table.indexes_[i]->Drop());
@@ -2324,6 +2336,7 @@ Database::PrepareIndexes(const Table &table, const std::vector<ColumnSchema> &co
 
 Status Database::InstallIndexes(Table &table, std::vector<std::unique_ptr<TableIndex>> indexes)
 {
+    SchemaChanged();
     MAPSQL_RETURN_IF_ERROR(DropIndexes(table));
     table.indexes_ = std::move(indexes);
     for (std::size_t i = 0; i < table.indexes_.size(); ++i)
@@ -2335,6 +2348,7 @@ Status Database::InstallIndexes(Table &table, std::vector<std::unique_ptr<TableI
 
 Status Database::CreateIndex(std::string_view table_name, IndexSchema index)
 {
+    SchemaChanged();
     Table *table = FindTable(table_name);
     if (table == nullptr)
     {
@@ -2395,6 +2409,7 @@ Status Database::CreateIndex(std::string_view table_name, IndexSchema index)
 
 Status Database::DropIndex(std::string_view name)
 {
+    SchemaChanged();
     const auto [table, index] = FindIndex(name);
     if (index == nullptr)
     {
@@ -2854,6 +2869,7 @@ std::vector<const GrantSchema *> Database::Grants() const
 
 Status Database::SetOwner(OwnedKind kind, const std::string &name, std::optional<std::string> owner)
 {
+    SchemaChanged();
     const auto key = std::pair(kind, name);
     if (const auto it = owner_rows_.find(key); it != owner_rows_.end())
     {

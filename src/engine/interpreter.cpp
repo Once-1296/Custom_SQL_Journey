@@ -261,6 +261,16 @@ const Value *Interpreter::Parameter(std::uint32_t offset) const
     return parameters_->At(offset);
 }
 
+bool Interpreter::HasNoScriptNames() const noexcept
+{
+    if (frames_.size() != 1 || !frames_[0]->caught.empty())
+    {
+        return false;
+    }
+    return std::all_of(frames_[0]->blocks.begin(), frames_[0]->blocks.end(),
+                       [](const auto &block) { return block.empty(); });
+}
+
 Status Interpreter::Execute(const SyntaxNode *statement, const ResultSink &emit,
                             const StatementParameters *parameters)
 {

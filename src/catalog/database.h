@@ -438,6 +438,11 @@ public:
     Status RollbackTo(std::size_t savepoint);
     void Release(std::size_t savepoint);
     bool InTransaction() const noexcept { return pager_->InTransaction(); }
+
+    // Changes whenever tables, indexes, views, routines or owners may have changed, or the
+    // catalog was read again (another connection's commit, a rollback): a plan made at one
+    // version holds pointers that are only valid at that version.
+    std::uint64_t SchemaVersion() const noexcept { return schema_version_; }
     // The same as Commit(), for code written before transactions.
     Status Flush() { return Commit(); }
     Pager &GetPager() noexcept { return *pager_; }
@@ -487,6 +492,9 @@ private:
     static std::vector<IndexSchema> SecondaryIndexes(const Table &table);
     Status DropIndexes(Table &table);
 
+    void SchemaChanged() noexcept { ++schema_version_; }
+
+    std::uint64_t schema_version_ = 0;
     std::unique_ptr<Pager> pager_;
     std::unique_ptr<TableStore> tables_;      // mapsql_tables
     std::unique_ptr<TableStore> columns_;     // mapsql_columns

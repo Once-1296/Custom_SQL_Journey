@@ -650,6 +650,8 @@ private:
         {
         case BoundExprKind::kConstant:
             return Constant(node, rows);
+        case BoundExprKind::kParameter:
+            return Parameter(node, rows);
         case BoundExprKind::kColumnRef:
             return OuterColumn(node, rows);
         case BoundExprKind::kUnary:
@@ -679,6 +681,14 @@ private:
     Result<const Vector *> Constant(Node &node, const Selection &rows)
     {
         const Value &value = cast<BoundConstant>(node.expr)->GetValue();
+        Vector &out = node.result;
+        rows.ForEach([&](std::size_t row) { out.SetValue(row, value); });
+        return &out;
+    }
+
+    Result<const Vector *> Parameter(Node &node, const Selection &rows)
+    {
+        const Value &value = context_.Parameter(*cast<BoundParameter>(node.expr));
         Vector &out = node.result;
         rows.ForEach([&](std::size_t row) { out.SetValue(row, value); });
         return &out;
@@ -1209,6 +1219,18 @@ Result<std::unique_ptr<Node>> Build(const BoundExpr &expr, std::span<const Colum
 }
 
 } // namespace
+
+const Value &ExecutionContext::Parameter(const BoundParameter &parameter) const noexcept
+{
+    if (!has_parameters_)
+    {
+        return parameter.BoundValue();
+    }
+    // A run gives every parameter of the statement a value (missing ones are NULL), so a kept
+    // plan's index is always in range; a NULL of the bound type guards a run that didn't.
+    static const Value kMissing;
+    return parameter.Index() < parameters_.size() ? parameters_[parameter.Index()] : kMissing;
+}
 
 Status ExecutionContext::RunPlan(const LogicalPlan &plan, BatchConsumer consume)
 {

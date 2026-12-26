@@ -40,6 +40,7 @@ struct ColumnBinding
 enum class BoundExprKind : std::uint8_t
 {
     kConstant,
+    kParameter,
     kColumnRef,
     kUnary,
     kBinary,
@@ -141,6 +142,29 @@ public:
 
 private:
     Value value_;
+};
+
+// A prepared statement's parameter in a plan that is kept between runs: each run gives it a
+// value (ExecutionContext::Parameter). It has the type of the value it was bound with, which a
+// kept plan's later values must have too. The bound value is kept for what binding itself has to
+// compute (a function's constant arguments); running reads the run's value.
+class BoundParameter final : public BoundExprNode<BoundParameter, BoundExprKind::kParameter>
+{
+public:
+    BoundParameter(std::uint32_t index, Value bound_value, SourceSpan span = {})
+        : BoundExprNode(bound_value.Type(), span), index_(index),
+          bound_value_(std::move(bound_value))
+    {
+    }
+    // From 0: the statement's parameter number minus 1.
+    std::uint32_t Index() const noexcept { return index_; }
+    const Value &BoundValue() const noexcept { return bound_value_; }
+    bool SameAs(const BoundParameter &other) const { return index_ == other.index_; }
+    std::string ToString() const override { return "?" + std::to_string(index_ + 1); }
+
+private:
+    std::uint32_t index_;
+    Value bound_value_;
 };
 
 // A column of the input, or (with depth > 0) of an enclosing query's current row, which is how
@@ -419,6 +443,9 @@ ExprPtr JoinConjunction(std::vector<ExprPtr> parts);
 // Whether the expression can be evaluated while binding: no columns at any depth, no subqueries,
 // no user functions and no aggregates.
 bool IsFoldable(const BoundExpr &expr);
+// Whether an expression is the same for every row of one run: foldable, or made of parameters
+// and constants (`? + 1`), so an index can look it up.
+bool IsRunConstant(const BoundExpr &expr);
 
 // A BOOLEAN constant, and the NULL of a type.
 ExprPtr MakeBoolean(bool value);

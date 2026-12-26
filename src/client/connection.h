@@ -6,7 +6,9 @@
 
 #include "catalog/database.h"
 #include "common/status.h"
+#include "engine/parameters.h"
 #include "engine/session.h"
+#include "parser/syntax_tree.h"
 #include "types/value.h"
 
 #include <cstdint>
@@ -50,22 +52,40 @@ Result<std::unique_ptr<Connection>> OpenEmbedded(const std::string &path,
 // (with its span) if it doesn't parse.
 Result<const SyntaxNode *> OnlyStatement(const SyntaxTree &tree);
 
-// The parse trees of the statements a connection ran last, by their text, so that running a
-// prepared statement again (the usual way to insert many rows) doesn't parse it again.
+// What a connection keeps of the statements it ran last, by their text, so that running a
+// prepared statement again (the usual way to insert many rows) doesn't parse, number its
+// parameters, bind or optimize it again: the parse tree, the parameters, and the kept plan.
 class ParseCache
 {
 public:
-    Result<std::shared_ptr<const SyntaxTree>> Get(std::string_view sql);
+    struct Entry
+    {
+        Entry(std::string text, SyntaxTree parsed) : sql(std::move(text)), tree(std::move(parsed))
+        {
+        }
+
+        std::string sql;
+        SyntaxTree tree;
+        // Once the text is known to hold one statement: it, and its numbered parameters (whose
+        // values each run sets).
+        const SyntaxNode *statement = nullptr;
+        StatementParameters parameters;
+        PlanSlot plan;
+    };
+
+    // The entry for `sql`, parsed if it isn't cached; it stays valid while the caller holds it.
+    Result<std::shared_ptr<Entry>> Get(std::string_view sql);
+    // An entry that isn't cached (for a session without a cache).
+    static Result<std::shared_ptr<Entry>> Make(std::string_view sql);
 
 private:
     static constexpr std::size_t kCapacity = 64;
-    using Entry = std::pair<std::string, std::shared_ptr<const SyntaxTree>>;
-    std::list<Entry> entries_; // the most recently used first
-    std::unordered_map<std::string_view, std::list<Entry>::iterator> index_;
+    std::list<std::shared_ptr<Entry>> entries_; // the most recently used first
+    std::unordered_map<std::string_view, std::list<std::shared_ptr<Entry>>::iterator> index_;
 };
 
 // Runs one statement with parameter values on a session: the embedded connection's Execute, and
-// the server's. With a cache, a text parsed before isn't parsed again.
+// the server's. With a cache, a text run before is neither parsed nor planned again.
 Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
                                                std::span<const Value> parameters,
                                                ParseCache *cache = nullptr);

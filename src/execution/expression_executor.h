@@ -72,6 +72,15 @@ public:
     // kInternal when no runner was given.
     Status RunPlan(const LogicalPlan &plan, BatchConsumer consume);
 
+    // A kept plan's parameter values for this run (BoundParameter). Without them, a parameter
+    // has the value it was bound with, which is what binding computes with.
+    void SetParameters(std::span<const Value> values) noexcept
+    {
+        parameters_ = values;
+        has_parameters_ = true;
+    }
+    const Value &Parameter(const BoundParameter &parameter) const noexcept;
+
     void SetFunctionCaller(FunctionCaller call) { call_function_ = std::move(call); }
     const FunctionCaller &GetFunctionCaller() const noexcept { return call_function_; }
     // kInternal when no caller was given.
@@ -82,6 +91,8 @@ private:
     PlanRunner run_plan_;
     FunctionCaller call_function_;
     std::vector<OuterRow> outer_rows_;
+    std::span<const Value> parameters_;
+    bool has_parameters_ = false;
 };
 
 class ExpressionEvaluator

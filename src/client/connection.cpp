@@ -75,45 +75,53 @@ Result<std::vector<std::string>> ParametersOf(std::string_view sql)
     return parameters.names;
 }
 
-Result<std::shared_ptr<const SyntaxTree>> ParseCache::Get(std::string_view sql)
+Result<std::shared_ptr<ParseCache::Entry>> ParseCache::Make(std::string_view sql)
+{
+    MAPSQL_ASSIGN_OR_RETURN(SyntaxTree tree, ParseScript(sql));
+    return std::make_shared<Entry>(std::string(sql), std::move(tree));
+}
+
+Result<std::shared_ptr<ParseCache::Entry>> ParseCache::Get(std::string_view sql)
 {
     if (const auto found = index_.find(sql); found != index_.end())
     {
         entries_.splice(entries_.begin(), entries_, found->second);
-        return entries_.front().second;
+        return entries_.front();
     }
-    MAPSQL_ASSIGN_OR_RETURN(SyntaxTree tree, ParseScript(sql));
-    entries_.emplace_front(std::string(sql), std::make_shared<const SyntaxTree>(std::move(tree)));
-    index_.emplace(entries_.front().first, entries_.begin());
+    MAPSQL_ASSIGN_OR_RETURN(std::shared_ptr<Entry> entry, Make(sql));
+    entries_.push_front(std::move(entry));
+    index_.emplace(entries_.front()->sql, entries_.begin());
     if (entries_.size() > kCapacity)
     {
-        index_.erase(entries_.back().first);
+        index_.erase(entries_.back()->sql);
         entries_.pop_back();
     }
-    return entries_.front().second;
+    return entries_.front();
 }
 
 Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
                                                std::span<const Value> parameters, ParseCache *cache)
 {
-    std::shared_ptr<const SyntaxTree> cached;
+    std::shared_ptr<ParseCache::Entry> entry;
     if (cache != nullptr)
     {
-        MAPSQL_ASSIGN_OR_RETURN(cached, cache->Get(sql));
+        MAPSQL_ASSIGN_OR_RETURN(entry, cache->Get(sql));
     }
     else
     {
-        MAPSQL_ASSIGN_OR_RETURN(SyntaxTree parsed, ParseScript(sql));
-        cached = std::make_shared<const SyntaxTree>(std::move(parsed));
+        MAPSQL_ASSIGN_OR_RETURN(entry, ParseCache::Make(sql));
     }
-    const SyntaxTree &tree = *cached;
-    MAPSQL_ASSIGN_OR_RETURN(const SyntaxNode *statement, OnlyStatement(tree));
-    MAPSQL_ASSIGN_OR_RETURN(StatementParameters numbered, NumberParameters(statement));
-    numbered.values.assign(parameters.begin(), parameters.end());
+    if (entry->statement == nullptr)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const SyntaxNode *statement, OnlyStatement(entry->tree));
+        MAPSQL_ASSIGN_OR_RETURN(entry->parameters, NumberParameters(statement));
+        entry->statement = statement;
+    }
+    entry->parameters.values.assign(parameters.begin(), parameters.end());
     std::vector<StatementResult> results;
     MAPSQL_RETURN_IF_ERROR(session.Execute(
-        statement, [&](StatementResult result) { results.push_back(std::move(result)); },
-        &numbered));
+        entry->statement, [&](StatementResult result) { results.push_back(std::move(result)); },
+        &entry->parameters, cache != nullptr ? &entry->plan : nullptr));
     return results;
 }
 

@@ -41,6 +41,27 @@ struct StatementResult
 class Interpreter;
 struct StatementParameters;
 class ScriptNames;
+struct KeptPlan;
+
+// A plan kept for one statement's text between runs, so that running a prepared statement again
+// skips binding and optimizing. A connection keeps one per text it has cached. The plan is used
+// again while the schema version, the parameters' types and the session's options are the same
+// and the session has no script variables; privileges are checked on every run.
+class PlanSlot
+{
+public:
+    PlanSlot();
+    ~PlanSlot();
+    PlanSlot(PlanSlot &&) noexcept;
+    PlanSlot &operator=(PlanSlot &&) noexcept;
+
+    // Whether a plan is kept (for tests).
+    bool HasPlan() const noexcept { return plan_ != nullptr; }
+
+private:
+    friend class Session;
+    std::unique_ptr<KeptPlan> plan_;
+};
 
 // Receives each result a statement produces: a script statement (a loop, say) may produce many.
 using ResultSink = std::function<void(StatementResult)>;
@@ -74,8 +95,10 @@ public:
 
     // Runs one statement of a parsed script, which must have no syntax errors, passing each
     // result it produces to `emit`. Variables declared at the top level last for the session.
+    // With `slot`, a query, INSERT, UPDATE or DELETE keeps its plan there and uses it again on
+    // later runs of the same statement text (the slot must belong to that text).
     Status Execute(const SyntaxNode *statement, const ResultSink &emit,
-                   const StatementParameters *parameters = nullptr);
+                   const StatementParameters *parameters = nullptr, PlanSlot *slot = nullptr);
     // The same, returning the last result (an empty one if there was none).
     Result<StatementResult> Execute(const SyntaxNode *statement);
 
@@ -89,6 +112,8 @@ private:
     Result<StatementResult> RunSimple(const SyntaxNode *statement, const ScriptNames *names);
     // BEGIN, COMMIT, ROLLBACK [TO], SAVEPOINT and RELEASE.
     Result<StatementResult> RunTransactionStatement(const SyntaxNode *statement);
+    // A planned statement through kept_slot_: its kept plan, or a new one kept for next time.
+    Result<StatementResult> RunKept(const SyntaxNode *statement, const ScriptNames &names);
 
     Database &database_;
     std::optional<std::string> user_;
@@ -102,6 +127,10 @@ private:
         std::size_t number; // the database's
     };
     std::vector<NamedSavepoint> savepoints_; // oldest first
+    // While Execute runs a statement with a slot: the slot, the statement and its parameters.
+    PlanSlot *kept_slot_ = nullptr;
+    const SyntaxNode *kept_statement_ = nullptr;
+    const StatementParameters *kept_parameters_ = nullptr;
 };
 
 } // namespace mapsql

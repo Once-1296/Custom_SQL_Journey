@@ -405,25 +405,43 @@ ExprPtr JoinConjunction(std::vector<ExprPtr> parts)
     return result;
 }
 
-bool IsFoldable(const BoundExpr &expr)
+namespace
 {
-    bool foldable = true;
+
+bool ReadsNoRows(const BoundExpr &expr, bool parameters)
+{
+    bool reads_none = true;
     ForEachExpr(expr,
                 [&](const BoundExpr &node)
                 {
                     switch (node.Kind())
                     {
+                    case BoundExprKind::kParameter:
+                        reads_none = reads_none && parameters;
+                        break;
                     case BoundExprKind::kColumnRef:
                     case BoundExprKind::kSubquery:
                     case BoundExprKind::kUserCall:
                     case BoundExprKind::kAggregate:
-                        foldable = false;
+                        reads_none = false;
                         break;
                     default:
                         break;
                     }
                 });
-    return foldable;
+    return reads_none;
+}
+
+} // namespace
+
+bool IsFoldable(const BoundExpr &expr)
+{
+    return ReadsNoRows(expr, false);
+}
+
+bool IsRunConstant(const BoundExpr &expr)
+{
+    return ReadsNoRows(expr, true);
 }
 
 ExprPtr MakeBoolean(bool value)

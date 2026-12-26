@@ -250,6 +250,16 @@ Result<ExprPtr> ExpressionBinder::Bind(const ast::Expr &expr)
         {
             if (const Value *value = names->Parameter(expr.Span().offset))
             {
+                const std::optional<std::uint32_t> slot = names->ParameterSlot(expr.Span().offset);
+                if (slot && !value->IsNull())
+                {
+                    return std::make_unique<BoundParameter>(*slot, *value, expr.Span());
+                }
+                if (slot)
+                {
+                    // A NULL has no type of its own to keep the plan to.
+                    names->NoteParameterValueUsed();
+                }
                 return std::make_unique<BoundConstant>(*value, expr.Span());
             }
         }
@@ -578,7 +588,16 @@ Result<ExprPtr> ExpressionBinder::BindCall(const ast::CallExpr &call)
     for (const ExprPtr &argument : arguments)
     {
         types.push_back(argument->Type());
-        if (IsFoldable(*argument))
+        if (!IsFoldable(*argument) && IsRunConstant(*argument))
+        {
+            // A parameter: the function sees the value it is bound with, so a plan kept for
+            // other values could be wrong.
+            if (const ScriptNames *script = scope_ != nullptr ? scope_->Names() : nullptr)
+            {
+                script->NoteParameterValueUsed();
+            }
+        }
+        if (IsRunConstant(*argument))
         {
             ExecutionContext context;
             Result<Value> value = EvaluateConstant(*argument, context);

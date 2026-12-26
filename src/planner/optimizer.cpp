@@ -512,6 +512,18 @@ BinaryOp Flipped(BinaryOp op)
     }
 }
 
+// A value an index can look up: a constant, or a kept plan's parameter (perhaps cast), which the
+// scan evaluates when it starts.
+bool IsLookupValue(const BoundExpr &expr)
+{
+    if (isa<BoundConstant>(&expr) || isa<BoundParameter>(&expr))
+    {
+        return true;
+    }
+    const auto *cast_expr = dyn_cast<BoundCast>(&expr);
+    return cast_expr != nullptr && isa<BoundParameter>(cast_expr->Child(0));
+}
+
 std::vector<Sargable> SargableFilters(const ScanPlan &scan)
 {
     std::vector<Sargable> found;
@@ -534,11 +546,11 @@ std::vector<Sargable> SargableFilters(const ScanPlan &scan)
                 IndexableColumn(binary->Child(0), scan.TableIndex());
             const std::optional<std::uint32_t> right =
                 IndexableColumn(binary->Child(1), scan.TableIndex());
-            if (left && isa<BoundConstant>(binary->Child(1)))
+            if (left && IsLookupValue(binary->Child(1)))
             {
                 found.push_back({*left, binary->Op(), {&binary->Child(1)}});
             }
-            else if (right && isa<BoundConstant>(binary->Child(0)))
+            else if (right && IsLookupValue(binary->Child(0)))
             {
                 found.push_back({*right, Flipped(binary->Op()), {&binary->Child(0)}});
             }
@@ -552,7 +564,7 @@ std::vector<Sargable> SargableFilters(const ScanPlan &scan)
             bool constants = column.has_value();
             for (std::size_t i = 1; i < in->Children().size() && constants; ++i)
             {
-                constants = isa<BoundConstant>(in->Child(i));
+                constants = IsLookupValue(in->Child(i));
                 item.values.push_back(&in->Child(i));
             }
             if (constants)

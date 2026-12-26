@@ -1335,15 +1335,18 @@ std::string_view ChangeWord(NodeKind kind) noexcept
     }
 }
 
-Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement,
-                                   const ScriptNames *names, const FunctionCaller &call,
-                                   const OptimizeOptions &options)
+// Runs a bound, optimized plan. `parameters` are a kept plan's values for this run.
+Result<StatementResult> RunBound(Database &database, const SyntaxNode *statement,
+                                 const BoundQuery &bound, const LogicalPlan &plan,
+                                 const FunctionCaller &call,
+                                 const std::vector<Value> *parameters = nullptr)
 {
-    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
-    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database, bound));
-    bound.plan = Optimize(std::move(bound.plan), options);
     ExecutionContext context(&database, ExecutorPlanRunner());
     context.SetFunctionCaller(call);
+    if (parameters != nullptr)
+    {
+        context.SetParameters(*parameters);
+    }
     ChangeApplier applier(database);
     const ChangeHandler changes = [&](PlanKind kind, Table &table, std::span<const RowId> ids,
                                       std::span<const std::vector<Value>> rows)
@@ -1351,7 +1354,7 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
     StatementResult result;
     std::uint64_t count = 0;
     MAPSQL_RETURN_IF_ERROR(RunPlan(
-        *bound.plan, context,
+        plan, context,
         [&](const DataChunk &batch) -> Result<bool>
         {
             count += batch.size;
@@ -1368,7 +1371,7 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
     if (bound.returns_rows)
     {
         result.columns = bound.names;
-        result.types = bound.plan->Types();
+        result.types = plan.Types();
     }
     if (statement->Kind() != NodeKind::kQueryStmt && statement->Kind() != NodeKind::kQuery)
     {
@@ -1377,6 +1380,57 @@ Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *stateme
     }
     return result;
 }
+
+Result<StatementResult> RunPlanned(Database &database, const SyntaxNode *statement,
+                                   const ScriptNames *names, const FunctionCaller &call,
+                                   const OptimizeOptions &options)
+{
+    MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindPlanned(database, statement, names));
+    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database, bound));
+    bound.plan = Optimize(std::move(bound.plan), options);
+    return RunBound(database, statement, bound, *bound.plan, call);
+}
+
+// A statement's script names, binding its parameters as BoundParameters for a kept plan, and
+// noting when binding needed a parameter's value instead.
+class SlotNames final : public ScriptNames
+{
+public:
+    SlotNames(const ScriptNames &names, const StatementParameters &parameters)
+        : names_(names), parameters_(parameters)
+    {
+    }
+
+    const Value *Variable(std::string_view name) const override { return names_.Variable(name); }
+    bool IsRow(std::string_view name) const override { return names_.IsRow(name); }
+    const Value *Field(std::string_view row, std::string_view field) const override
+    {
+        return names_.Field(row, field);
+    }
+    const Status *CaughtError() const override { return names_.CaughtError(); }
+    const RoutineSchema *Function(std::string_view name) const override
+    {
+        return names_.Function(name);
+    }
+    const Value *Parameter(std::uint32_t offset) const override { return names_.Parameter(offset); }
+    std::optional<std::uint32_t> ParameterSlot(std::uint32_t offset) const override
+    {
+        const auto found = parameters_.number_at.find(offset);
+        if (found == parameters_.number_at.end())
+        {
+            return std::nullopt;
+        }
+        return found->second - 1;
+    }
+    void NoteParameterValueUsed() const override { value_used_ = true; }
+
+    bool ValueUsed() const noexcept { return value_used_; }
+
+private:
+    const ScriptNames &names_;
+    const StatementParameters &parameters_;
+    mutable bool value_used_ = false;
+};
 
 // EXPLAIN: the optimized plan, one row per node, indented by depth.
 Result<StatementResult> Explain(Database &database, const ast::ExplainStmt &explain,
@@ -1822,6 +1876,23 @@ Result<StatementResult> Truncate(Database &database, const ast::TruncateStmt &st
 
 } // namespace
 
+// What a PlanSlot keeps. Nothing a plan computes from may change between its runs without the
+// schema version changing: built-in functions are all deterministic, so folding them once is
+// right for every run (a function such as now() would have to stay out of folding).
+struct KeptPlan
+{
+    std::uint64_t schema_version = 0;
+    bool use_indexes = true;
+    std::vector<LogicalType> parameter_types;
+    BoundQuery bound; // as bound: what each run's privilege check walks
+    PlanPtr plan;     // optimized: what runs
+};
+
+PlanSlot::PlanSlot() = default;
+PlanSlot::~PlanSlot() = default;
+PlanSlot::PlanSlot(PlanSlot &&) noexcept = default;
+PlanSlot &PlanSlot::operator=(PlanSlot &&) noexcept = default;
+
 Session::Session(Database &database)
     : database_(database),
       interpreter_(std::make_unique<Interpreter>(
@@ -1874,6 +1945,11 @@ Result<StatementResult> Session::RunSimple(const SyntaxNode *statement, const Sc
         case NodeKind::kInsertStmt:
         case NodeKind::kUpdateStmt:
         case NodeKind::kDeleteStmt:
+            if (kept_slot_ != nullptr && statement == kept_statement_ && names != nullptr &&
+                interpreter_->HasNoScriptNames())
+            {
+                return RunKept(statement, *names);
+            }
             return RunPlanned(database_, statement, names, call, OptimizeOptions{use_indexes_});
         case NodeKind::kTruncateStmt:
             return Truncate(database_, ast::TruncateStmt(statement));
@@ -2031,9 +2107,64 @@ Result<StatementResult> Session::RunTransactionStatement(const SyntaxNode *state
     }
 }
 
-Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
-                        const StatementParameters *parameters)
+Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const ScriptNames &names)
 {
+    const FunctionCaller call = [this](std::string_view name, std::span<const Value> arguments)
+    { return interpreter_->CallFunction(name, arguments); };
+    static const StatementParameters kNoParameters;
+    const StatementParameters &parameters =
+        kept_parameters_ != nullptr ? *kept_parameters_ : kNoParameters;
+    std::vector<LogicalType> types;
+    types.reserve(parameters.values.size());
+    for (const Value &value : parameters.values)
+    {
+        types.push_back(value.Type());
+    }
+    std::unique_ptr<KeptPlan> &kept = kept_slot_->plan_;
+    if (kept != nullptr && kept->schema_version == database_.SchemaVersion() &&
+        kept->use_indexes == use_indexes_ && kept->parameter_types == types)
+    {
+        MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, kept->bound));
+        return RunBound(database_, statement, kept->bound, *kept->plan, call, &parameters.values);
+    }
+    kept.reset();
+    auto fresh = std::make_unique<KeptPlan>();
+    fresh->schema_version = database_.SchemaVersion();
+    fresh->use_indexes = use_indexes_;
+    fresh->parameter_types = std::move(types);
+    const SlotNames slotted(names, parameters);
+    MAPSQL_ASSIGN_OR_RETURN(fresh->bound, BindPlanned(database_, statement, &slotted));
+    MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, fresh->bound));
+    fresh->plan = Optimize(fresh->bound.plan->Clone(), OptimizeOptions{use_indexes_});
+    Result<StatementResult> result =
+        RunBound(database_, statement, fresh->bound, *fresh->plan, call, &parameters.values);
+    // Keep it unless binding used a parameter's value, or running changed the schema (which
+    // would make the plan's pointers stale).
+    if (!slotted.ValueUsed() && fresh->schema_version == database_.SchemaVersion())
+    {
+        kept = std::move(fresh);
+    }
+    return result;
+}
+
+Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
+                        const StatementParameters *parameters, PlanSlot *slot)
+{
+    // RunSimple uses the slot for this statement only, not for the statements of a routine or
+    // block it runs.
+    struct KeptGuard
+    {
+        Session &session;
+        ~KeptGuard()
+        {
+            session.kept_slot_ = nullptr;
+            session.kept_statement_ = nullptr;
+            session.kept_parameters_ = nullptr;
+        }
+    } guard{*this};
+    kept_slot_ = slot;
+    kept_statement_ = slot != nullptr ? statement : nullptr;
+    kept_parameters_ = parameters;
     switch (statement->Kind())
     {
     case NodeKind::kBeginStmt:
