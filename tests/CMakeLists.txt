@@ -76,6 +76,7 @@ add_executable(mapsql_unit_tests
     unit/engine/crash_recovery_test.cpp
     unit/engine/parameters_test.cpp
     unit/engine/plan_cache_test.cpp
+    unit/engine/totals_test.cpp
     unit/engine/privilege_matrix_test.cpp
     unit/engine/session_test.cpp
     unit/execution/expression_executor_test.cpp

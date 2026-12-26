@@ -1,0 +1,77 @@
+# Aggregates over whole row groups: when every live row of a row group passes a query's filters,
+# count, count(column), min, max and the sums of integers and DECIMALs come from the group's
+# totals instead of its rows. The answers are the same either way, errors included; here the
+# row groups hold four rows, so most queries use some groups' totals and read the rest.
+
+statement ok
+CREATE TABLE readings (at BIGINT, sensor BIGINT, value BIGINT, price DECIMAL(10, 2), label TEXT) WITH LAYOUT '{"layout": "row", "row_group_size": 4}'
+
+statement ok
+INSERT INTO readings VALUES (1, 7, 10, 1.50, 'b'), (2, 8, NULL, 2.25, 'a'), (3, 7, 30, NULL, 'c'), (4, 9, 40, 4.00, NULL), (5, 8, 50, 5.10, 'a'), (6, 7, 60, 6.20, 'e'), (7, 9, NULL, 7.30, 'd'), (8, 8, 80, 8.40, 'b'), (9, 7, 90, 9.50, 'z'), (10, 8, 100, 10.60, 'a')
+
+# Every group, every row.
+query IIIIDTT
+SELECT count(*), count(value), sum(value), min(value), sum(price), min(label), max(label) FROM readings
+----
+10	8	460	10	54.85	a	z
+
+# The second and third groups (rows 5 to 10) whole, the first (rows 1 to 4) in part.
+query IIII
+SELECT count(*), sum(value), max(value), min(at) FROM readings WHERE at >= 3
+----
+8	450	100	3
+
+query IID
+SELECT count(*), sum(value), avg(price) FROM readings WHERE at BETWEEN 5 AND 8
+----
+4	190	6.750000
+
+# A filter no group passes whole, and one none passes at all.
+query II
+SELECT count(*), sum(value) FROM readings WHERE at = 6
+----
+1	60
+
+query II
+SELECT count(*), sum(value) FROM readings WHERE at > 100
+----
+0	NULL
+
+# Filters on two columns: a group counts whole only if both pass for all its rows.
+query II
+SELECT count(*), sum(value) FROM readings WHERE at >= 1 AND sensor >= 7
+----
+10	460
+
+# Deleting rows changes the totals of their groups.
+statement ok
+DELETE FROM readings WHERE at IN (5, 10)
+
+query IIII
+SELECT count(*), count(value), sum(value), max(value) FROM readings WHERE at >= 5
+----
+4	3	230	90
+
+# NULL in a filter's column: the group's rows with it fail the filter, so the group is read.
+statement ok
+INSERT INTO readings VALUES (NULL, 7, 1000, 1.00, 'q'), (11, 7, 1, 1.00, 'q')
+
+query II
+SELECT count(*), sum(value) FROM readings WHERE at >= 6
+----
+5	231
+
+# A sum that overflows fails as it does row by row, whichever groups the totals cover.
+statement ok
+CREATE TABLE big (at BIGINT, n BIGINT) WITH LAYOUT '{"layout": "column", "row_group_size": 2}'
+
+statement ok
+INSERT INTO big VALUES (1, 9223372036854775807), (2, -5), (3, 1), (4, 10)
+
+query I
+SELECT sum(n) FROM big WHERE at <= 2
+----
+9223372036854775802
+
+statement error sum(n) is out of range for BIGINT (-9223372036854775808 to 9223372036854775807)
+SELECT sum(n) FROM big

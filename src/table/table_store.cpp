@@ -1,5 +1,6 @@
 #include "table/table_store.h"
 
+#include "common/checked_math.h"
 #include "common/endian.h"
 #include "storage/overflow.h"
 #include "storage/slotted_page.h"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -861,6 +863,65 @@ Status TableStore::ReadRowGroupInto(std::uint32_t index, std::span<const std::ui
     return Status::Ok();
 }
 
+Result<ColumnTotals> TableStore::Totals(std::uint32_t index, std::uint32_t column)
+{
+    assert(index < row_groups_.size() && column < types_.size());
+    MAPSQL_ASSIGN_OR_RETURN(const RowGroupInfo info, ReadInfo(row_groups_[index]));
+    const std::uint64_t key = std::uint64_t{index} * types_.size() + column;
+    if (const auto found = totals_.find(key); found != totals_.end() &&
+                                              found->second.rows == info.rows &&
+                                              found->second.deleted == info.deleted)
+    {
+        return found->second.totals;
+    }
+    Vector values(types_[column]);
+    Vector *out[] = {&values};
+    const std::uint32_t columns[] = {column};
+    std::vector<RowId> ids;
+    MAPSQL_RETURN_IF_ERROR(ReadRowGroupInto(index, columns, out, ids));
+    ColumnTotals totals;
+    totals.rows = ids.size();
+    totals.min = Value::Null(types_[column]);
+    totals.max = Value::Null(types_[column]);
+    totals.summed = values.Physical() == PhysicalType::kInteger;
+    std::size_t min_row = 0;
+    std::size_t max_row = 0;
+    for (std::size_t row = 0; row < ids.size(); ++row)
+    {
+        if (values.IsNull(row))
+        {
+            continue;
+        }
+        if (values.Physical() == PhysicalType::kFloat && std::isnan(values.GetFloat(row)))
+        {
+            totals.nan = true;
+        }
+        if (totals.values == 0)
+        {
+            min_row = max_row = row;
+        }
+        else
+        {
+            min_row = CompareRows(values, row, values, min_row) < 0 ? row : min_row;
+            max_row = CompareRows(values, row, values, max_row) > 0 ? row : max_row;
+        }
+        if (totals.summed)
+        {
+            totals.summed = CheckedAdd(totals.sum, values.GetInteger(row), totals.sum);
+            totals.low = totals.values == 0 ? totals.sum : std::min(totals.low, totals.sum);
+            totals.high = totals.values == 0 ? totals.sum : std::max(totals.high, totals.sum);
+        }
+        ++totals.values;
+    }
+    if (totals.values > 0)
+    {
+        totals.min = values.GetValue(min_row);
+        totals.max = values.GetValue(max_row);
+    }
+    totals_[key] = KeptTotals{info.rows, info.deleted, totals};
+    return totals;
+}
+
 Status TableStore::Scan(std::span<const std::uint32_t> columns,
                         const std::function<Status(RowId, std::span<const Value>)> &visit)
 {
@@ -1124,6 +1185,7 @@ Status TableStore::FreeDirectories(bool keep_root)
 
 Status TableStore::Truncate()
 {
+    totals_.clear();
     directories_.clear();
     MAPSQL_RETURN_IF_ERROR(CheckUsable());
     for (const PageId page : row_groups_)
@@ -1142,6 +1204,7 @@ Status TableStore::Truncate()
 
 Status TableStore::Drop()
 {
+    totals_.clear();
     directories_.clear();
     MAPSQL_RETURN_IF_ERROR(CheckUsable());
     for (const PageId page : row_groups_)

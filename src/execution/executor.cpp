@@ -99,6 +99,11 @@ public:
         return Status::Ok();
     }
 
+    // Asked, before each row group the scan would read, whether its rows are already accounted
+    // for (an aggregate added the group's totals); true skips it.
+    using CoveredGroups = std::function<Result<bool>(std::uint32_t)>;
+    void SetCoveredGroups(CoveredGroups covered) { covered_ = std::move(covered); }
+
     Result<bool> Next(DataChunk &out) override
     {
         TableStore &store = plan_.GetTable().Store();
@@ -154,6 +159,15 @@ public:
             {
                 ++group_;
                 continue;
+            }
+            if (covered_)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(const bool covered, covered_(group_));
+                if (covered)
+                {
+                    ++group_;
+                    continue;
+                }
             }
             // Straight into the batch's vectors, which keep their memory from batch to batch.
             if (!HasColumnsOf(out))
@@ -383,6 +397,7 @@ private:
     std::uint32_t group_ = 0;
     std::vector<Vector *> targets_; // the batch's vectors of the stored columns
     std::vector<RowId> row_ids_;
+    CoveredGroups covered_;
     std::optional<std::vector<RowId>> found_; // the rows an index found
     std::size_t next_found_ = 0;
     const ZoneMapIndex *zone_map_ = nullptr;
@@ -793,6 +808,7 @@ public:
             }
             states_.push_back(std::move(state));
         }
+        MAPSQL_RETURN_IF_ERROR(PrepareTotals());
 
         DataChunk input;
         while (true)
@@ -827,6 +843,240 @@ private:
         Vector extreme;                   // min or max so far
         std::vector<std::unordered_set<std::string>> distinct;
     };
+
+    // ----- Whole row groups from their totals (TableStore::Totals) -----
+    //
+    // With no GROUP BY, over a scan whose filters each compare one of its columns with a value, a
+    // row group whose totals show every live row passing needn't be read: its totals are added
+    // instead, when the scan reaches it, so values still come in the scan's order. That gives
+    // exactly what adding the rows one by one gives: count, count(column), min and max, and the
+    // sum (with its overflow) of integers and DECIMALs, and DECIMAL averages. Sums of REAL and
+    // DOUBLE depend on the order of additions, so they, and averages of integers (summed as
+    // DOUBLE), always read the rows; so does a group whose min or max might be a NaN.
+    struct TotalsFilter
+    {
+        std::uint32_t column; // the table's
+        BinaryOp op;          // as `column op bound`
+        Value bound;
+    };
+
+    // The table column a depth-0 column reference of the scan reads, if it is one.
+    static std::optional<std::uint32_t> ScanColumn(const ScanPlan &scan, const BoundExpr &expr)
+    {
+        const auto *ref = dyn_cast<BoundColumnRef>(&expr);
+        if (ref == nullptr || ref->Depth() != 0)
+        {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < scan.Bindings().size(); ++i)
+        {
+            if (scan.Bindings()[i] == ref->Binding() && scan.Columns()[i] != kRowIdColumn)
+            {
+                return scan.Columns()[i];
+            }
+        }
+        return std::nullopt;
+    }
+
+    Status PrepareTotals()
+    {
+        const auto *scan = dyn_cast<ScanPlan>(plan_.Children()[0].get());
+        if (plan_.Groups().size() != 0 || scan == nullptr ||
+            (scan->Access() && !isa<ZoneMapIndex>(scan->Access()->index)))
+        {
+            return Status::Ok();
+        }
+        std::vector<TotalsFilter> filters;
+        for (const ExprPtr &filter : scan->Filters().Get())
+        {
+            const auto *binary = dyn_cast<BoundBinary>(filter.get());
+            if (binary == nullptr)
+            {
+                return Status::Ok();
+            }
+            BinaryOp op = binary->Op();
+            switch (op)
+            {
+            case BinaryOp::kEqual:
+            case BinaryOp::kLess:
+            case BinaryOp::kLessEqual:
+            case BinaryOp::kGreater:
+            case BinaryOp::kGreaterEqual:
+                break;
+            default:
+                return Status::Ok();
+            }
+            std::optional<std::uint32_t> column = ScanColumn(*scan, binary->Child(0));
+            const BoundExpr *value = &binary->Child(1);
+            if (!column)
+            {
+                column = ScanColumn(*scan, binary->Child(1));
+                value = &binary->Child(0);
+                op = op == BinaryOp::kLess           ? BinaryOp::kGreater
+                     : op == BinaryOp::kLessEqual    ? BinaryOp::kGreaterEqual
+                     : op == BinaryOp::kGreater      ? BinaryOp::kLess
+                     : op == BinaryOp::kGreaterEqual ? BinaryOp::kLessEqual
+                                                     : op;
+            }
+            if (!column || !(isa<BoundConstant>(value) || isa<BoundParameter>(value)))
+            {
+                return Status::Ok();
+            }
+            const LogicalType &type = scan->GetTable().Columns()[*column].type;
+            if (PhysicalOf(value->Type()) != PhysicalOf(type) ||
+                value->Type().Scale() != type.Scale())
+            {
+                return Status::Ok();
+            }
+            MAPSQL_ASSIGN_OR_RETURN(Value bound, EvaluateConstant(*value, context_));
+            if (bound.IsNull())
+            {
+                return Status::Ok();
+            }
+            filters.push_back({*column, op, std::move(bound)});
+        }
+        std::vector<std::optional<std::uint32_t>> arguments;
+        for (const State &state : states_)
+        {
+            const BoundAggregate &aggregate = *state.aggregate;
+            if (aggregate.IsDistinct())
+            {
+                return Status::Ok();
+            }
+            if (aggregate.Aggregate() == AggregateKind::kCountStar)
+            {
+                arguments.emplace_back();
+                continue;
+            }
+            const std::optional<std::uint32_t> column = ScanColumn(*scan, aggregate.Child(0));
+            if (!column)
+            {
+                return Status::Ok();
+            }
+            const LogicalType &type = aggregate.Child(0).Type();
+            if ((aggregate.Aggregate() == AggregateKind::kSum &&
+                 PhysicalOf(type) != PhysicalType::kInteger) ||
+                (aggregate.Aggregate() == AggregateKind::kAvg && type.Id() != TypeId::kDecimal))
+            {
+                return Status::Ok();
+            }
+            arguments.push_back(column);
+        }
+        totals_filters_ = std::move(filters);
+        totals_arguments_ = std::move(arguments);
+        TableStore &store = scan->GetTable().Store();
+        static_cast<ScanOperator &>(*child_).SetCoveredGroups([this, &store](std::uint32_t group)
+                                                              { return AddTotals(store, group); });
+        return Status::Ok();
+    }
+
+    // Whether every value of `totals` (none NULL) passes `column op bound`.
+    static bool AllPass(const ColumnTotals &totals, const TotalsFilter &filter)
+    {
+        if (totals.values == 0)
+        {
+            return true;
+        }
+        Vector values(totals.min.Type(), 3);
+        values.SetValue(0, totals.min);
+        values.SetValue(1, totals.max);
+        values.SetValue(2, filter.bound);
+        const int min = CompareRows(values, 0, values, 2);
+        const int max = CompareRows(values, 1, values, 2);
+        switch (filter.op)
+        {
+        case BinaryOp::kEqual:
+            return min == 0 && max == 0;
+        case BinaryOp::kLess:
+            return max < 0;
+        case BinaryOp::kLessEqual:
+            return max <= 0;
+        case BinaryOp::kGreater:
+            return min > 0;
+        default:
+            return min >= 0;
+        }
+    }
+
+    Result<bool> AddTotals(TableStore &store, std::uint32_t group)
+    {
+        for (const TotalsFilter &filter : totals_filters_)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ColumnTotals totals, store.Totals(group, filter.column));
+            if (totals.values != totals.rows || totals.nan || !AllPass(totals, filter))
+            {
+                return false;
+            }
+        }
+        std::vector<ColumnTotals> totals(states_.size());
+        std::uint64_t rows = 0;
+        for (std::size_t a = 0; a < states_.size(); ++a)
+        {
+            const std::uint32_t column = totals_arguments_[a]      ? *totals_arguments_[a]
+                                         : totals_filters_.empty() ? 0
+                                                                   : totals_filters_[0].column;
+            MAPSQL_ASSIGN_OR_RETURN(totals[a], store.Totals(group, column));
+            rows = totals[a].rows;
+            const AggregateKind kind = states_[a].aggregate->Aggregate();
+            if (((kind == AggregateKind::kMin || kind == AggregateKind::kMax) && totals[a].nan) ||
+                ((kind == AggregateKind::kSum || kind == AggregateKind::kAvg) && !totals[a].summed))
+            {
+                return false;
+            }
+        }
+        if (group_count_ == 0)
+        {
+            AddGroup();
+            group_of_.emplace(std::string(), 0);
+        }
+        for (std::size_t a = 0; a < states_.size(); ++a)
+        {
+            State &state = states_[a];
+            const ColumnTotals &t = totals[a];
+            switch (state.aggregate->Aggregate())
+            {
+            case AggregateKind::kCountStar:
+                state.counts[0] += static_cast<std::int64_t>(rows);
+                break;
+            case AggregateKind::kCount:
+                state.counts[0] += static_cast<std::int64_t>(t.values);
+                break;
+            case AggregateKind::kSum:
+            case AggregateKind::kAvg:
+            {
+                std::int64_t check = 0;
+                if (t.values > 0 && (!CheckedAdd(state.sums[0], t.low, check) ||
+                                     !CheckedAdd(state.sums[0], t.high, check) ||
+                                     !CheckedAdd(state.sums[0], t.sum, state.sums[0])))
+                {
+                    return OutOfRangeError(state.aggregate->ToString(), state.aggregate->Type());
+                }
+                state.counts[0] += static_cast<std::int64_t>(t.values);
+                break;
+            }
+            case AggregateKind::kMin:
+            case AggregateKind::kMax:
+            {
+                state.counts[0] += static_cast<std::int64_t>(t.values);
+                if (t.values == 0)
+                {
+                    break;
+                }
+                const bool min = state.aggregate->Aggregate() == AggregateKind::kMin;
+                Vector candidate(state.extreme.Type(), 1);
+                candidate.SetValue(0, min ? t.min : t.max);
+                const bool first = state.extreme.IsNull(0);
+                const int order = first ? 0 : CompareRows(candidate, 0, state.extreme, 0);
+                if (first || (min ? order < 0 : order > 0))
+                {
+                    state.extreme.CopyRow(candidate, 0, 0);
+                }
+                break;
+            }
+            }
+        }
+        return true;
+    }
 
     std::size_t AddGroup()
     {
@@ -1058,6 +1308,8 @@ private:
     std::unordered_map<std::string, std::size_t> group_of_;
     std::size_t group_count_ = 0;
     RowEmitter emitter_;
+    std::vector<TotalsFilter> totals_filters_;
+    std::vector<std::optional<std::uint32_t>> totals_arguments_; // per state; none for count(*)
 };
 
 // Whether two values of these types encode equally (AppendKey) exactly when they are equal: the

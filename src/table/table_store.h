@@ -35,6 +35,24 @@ struct RowBatch
     std::vector<std::vector<Value>> columns; // one per requested column, a value per row
 };
 
+// What the live values of one column in one row group add up to, so that an aggregate over whole
+// row groups can use them instead of the rows (AggregateOperator). Values are taken in row order:
+// `min` and `max` are the first smallest and largest, as adding row by row keeps them, and for a
+// column stored as integers `low` and `high` are the lowest and highest running sum (of the
+// first value, the first two, ...), from which the overflow adding row by row would hit is known.
+struct ColumnTotals
+{
+    std::uint64_t rows = 0;   // live rows
+    std::uint64_t values = 0; // live non-NULL values
+    Value min;                // NULL if there are no values
+    Value max;
+    bool nan = false;    // a REAL or DOUBLE value is NaN, which compares unlike others
+    bool summed = false; // stored as integers and their running sums fit in 64 bits
+    std::int64_t sum = 0;
+    std::int64_t low = 0;
+    std::int64_t high = 0;
+};
+
 // A table's rows, stored as its layout map says.
 //
 // The rows are split into row groups of layout.row_group_size rows. Each row group has a page
@@ -87,6 +105,9 @@ public:
     // is made for a cell.
     Status ReadRowGroupInto(std::uint32_t index, std::span<const std::uint32_t> columns,
                             std::span<Vector *const> out, std::vector<RowId> &row_ids);
+    // Column `column`'s totals in row group `index`: read once, then kept until the row group
+    // changes (a row added or deleted).
+    Result<ColumnTotals> Totals(std::uint32_t index, std::uint32_t column);
     // Calls `visit` with each live row's ID and listed columns, in ID order, stopping at the
     // first error it returns.
     Status Scan(std::span<const std::uint32_t> columns,
@@ -163,6 +184,14 @@ private:
     // The last page of each column-format group's block in the last row group, once loaded.
     std::vector<std::optional<ColumnPage>> tails_;
     std::unordered_map<std::uint64_t, BlockDirectory> directories_; // by row group × groups + group
+    // Totals by row group × columns + column, with the row and deleted counts they were made at.
+    struct KeptTotals
+    {
+        std::uint32_t rows = 0;
+        std::uint32_t deleted = 0;
+        ColumnTotals totals;
+    };
+    std::unordered_map<std::uint64_t, KeptTotals> totals_;
     Status broken_;
 };
 
