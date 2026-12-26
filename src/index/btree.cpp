@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 
 namespace mapsql
 {
@@ -85,12 +86,43 @@ Status RawEntries(std::span<const std::byte> data, bool leaf,
     return Status::Ok();
 }
 
+// Calls `visit(key, value)` for a node's entries in order, in place, until it returns false.
+template <typename Visit>
+Status ForEachEntry(std::span<const std::byte> data, bool leaf, Visit visit)
+{
+    const std::size_t count = LoadLe<std::uint16_t>(data.data() + kNodeCountOffset);
+    const std::size_t value_size = leaf ? 8 : 4;
+    std::size_t at = kBTreeEntriesOffset;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (at + 2 > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        const std::size_t length = LoadLe<std::uint16_t>(data.data() + at);
+        at += 2;
+        if (at + length + value_size > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        const std::string_view key(reinterpret_cast<const char *>(data.data() + at), length);
+        at += length;
+        const std::uint64_t value =
+            leaf ? LoadLe<std::uint64_t>(data.data() + at) : LoadPageId(data.data() + at).Value();
+        at += value_size;
+        if (!visit(key, value))
+        {
+            break;
+        }
+    }
+    return Status::Ok();
+}
+
 } // namespace
 
 Result<PageId> BTree::LeafFor(std::string_view key)
 {
     static_assert(kNodeHeader == kBTreeEntriesOffset);
-    std::vector<std::pair<std::string_view, std::uint64_t>> entries;
     PageId page = root_;
     for (int depth = 0;; ++depth)
     {
@@ -109,16 +141,58 @@ Result<PageId> BTree::LeafFor(std::string_view key)
         {
             return TreeDamaged("page " + std::to_string(page.Value()) + " has the wrong type");
         }
-        MAPSQL_RETURN_IF_ERROR(RawEntries(data, false, entries));
-        // Child i (from 0, the leftmost) holds keys from separator i - 1 up.
-        const auto after = std::upper_bound(
-            entries.begin(), entries.end(), key,
-            [](std::string_view k, const std::pair<std::string_view, std::uint64_t> &entry)
-            { return k < entry.first; });
-        page = after == entries.begin()
-                   ? LoadPageId(data.data() + kNodeLinkOffset)
-                   : PageId(static_cast<std::uint32_t>(std::prev(after)->second));
+        // Child i (from 0, the leftmost) holds keys from separator i - 1 up: the child is that
+        // of the last separator not above the key, read in place.
+        PageId child = LoadPageId(data.data() + kNodeLinkOffset);
+        MAPSQL_RETURN_IF_ERROR(ForEachEntry(data, false,
+                                            [&](std::string_view separator, std::uint64_t value)
+                                            {
+                                                if (key < separator)
+                                                {
+                                                    return false;
+                                                }
+                                                child = PageId(static_cast<std::uint32_t>(value));
+                                                return true;
+                                            }));
+        page = child;
     }
+}
+
+Status BTree::VisitRange(std::string_view start, std::optional<std::string_view> stop,
+                         const std::function<void(std::uint64_t)> &visit)
+{
+    MAPSQL_ASSIGN_OR_RETURN(PageId leaf, LeafFor(start));
+    bool done = false;
+    for (std::uint32_t hops = 0; leaf.IsValid() && !done; ++hops)
+    {
+        if (hops > pager_->PageCount())
+        {
+            return TreeDamaged("leaf chain loops");
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(leaf));
+        const std::span<const std::byte> data = guard.Data();
+        if (GetPageType(data) != PageType::kBTreeLeaf)
+        {
+            return TreeDamaged("leaf links to a node that isn't a leaf");
+        }
+        MAPSQL_RETURN_IF_ERROR(ForEachEntry(data, true,
+                                            [&](std::string_view key, std::uint64_t value)
+                                            {
+                                                if (key < start)
+                                                {
+                                                    return true;
+                                                }
+                                                if (stop && !(key < *stop))
+                                                {
+                                                    done = true;
+                                                    return false;
+                                                }
+                                                visit(value);
+                                                return true;
+                                            }));
+        leaf = LoadPageId(data.data() + kNodeLinkOffset);
+    }
+    return Status::Ok();
 }
 
 Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)

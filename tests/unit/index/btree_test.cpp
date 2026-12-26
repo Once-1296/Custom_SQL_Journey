@@ -230,7 +230,7 @@ TEST_P(BTreeModelTest, RandomOperationsMatchAMap)
         {
             ASSERT_EQ(tree.Check().Value(), model.size()) << step;
             ASSERT_EQ(Contents(tree), model) << step;
-            const std::string probe = random_key();
+            std::string probe = random_key();
             const auto expected = model.lower_bound(probe);
             BTree::Cursor cursor = tree.Seek(probe).Value();
             ASSERT_EQ(cursor.Valid(), expected != model.end()) << step;
@@ -238,6 +238,22 @@ TEST_P(BTreeModelTest, RandomOperationsMatchAMap)
             {
                 EXPECT_EQ(cursor.Key(), expected->first) << step;
             }
+            // A range read in place gives the model's values from probe up to another key.
+            std::string end = random_key();
+            if (end < probe)
+            {
+                std::swap(end, probe);
+            }
+            std::vector<std::uint64_t> in_range;
+            for (auto it = model.lower_bound(probe); it != model.end() && it->first < end; ++it)
+            {
+                in_range.push_back(it->second);
+            }
+            std::vector<std::uint64_t> visited;
+            ASSERT_TRUE(
+                tree.VisitRange(probe, end, [&](std::uint64_t value) { visited.push_back(value); })
+                    .IsOk());
+            ASSERT_EQ(visited, in_range) << step;
         }
     }
     ASSERT_EQ(tree.Check().Value(), model.size());

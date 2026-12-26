@@ -27,6 +27,7 @@
 #include "storage/pager.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -58,6 +59,10 @@ public:
     // Removes an entry: false if there was none with the key.
     Result<bool> Erase(std::string_view key);
     Result<std::optional<std::uint64_t>> Find(std::string_view key);
+    // Calls `visit` with the value of each key from `start` up to (not including) `stop`, in key
+    // order, reading the pages in place: what an index lookup needs, without a cursor.
+    Status VisitRange(std::string_view start, std::optional<std::string_view> stop,
+                      const std::function<void(std::uint64_t)> &visit);
 
     // A position in the tree, reading its entries in order. It holds a copy of one leaf, so the
     // tree must not change while one is in use, and it must not outlive this BTree object.

@@ -268,12 +268,9 @@ Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
     {
         stop = PrefixEnd(*stop);
     }
-    MAPSQL_ASSIGN_OR_RETURN(BTree::Cursor cursor, tree_.Seek(start));
-    while (cursor.Valid() && (!stop || cursor.Key() < *stop))
-    {
-        rows.push_back(RowId(cursor.Value()));
-        MAPSQL_RETURN_IF_ERROR(cursor.Next());
-    }
+    MAPSQL_RETURN_IF_ERROR(
+        tree_.VisitRange(start, stop ? std::optional<std::string_view>(*stop) : std::nullopt,
+                         [&](std::uint64_t value) { rows.push_back(RowId(value)); }));
     return rows;
 }
 
