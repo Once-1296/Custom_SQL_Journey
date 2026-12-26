@@ -1,8 +1,8 @@
 # Storage format
 
-> **Status: v0, accepted on 2026-12-24.** This chapter describes the file format as Parts 2 and 3
-> build it. Until the write-ahead log arrives (Part 9) the format has no crash protection: a crash
-> while changes are being written can leave the file inconsistent.
+> **Status: v0, accepted on 2026-12-24**, with later parts' decisions pending review at the end.
+> This chapter describes the file format as Parts 2, 3 and 8 build it, and the write-ahead log
+> that Part 9 adds, which makes every transaction atomic and durable.
 
 A MapSQL database is one file, divided into **pages** of equal size. The page size is chosen when
 the database is created (a power of two from 512 to 65,536 bytes, 4,096 by default) and never
@@ -15,8 +15,10 @@ database file is the same on every machine.
 |---|---|---|
 | File | `src/storage/file.h` | Reads and writes bytes: a file on disk, or one in memory for tests |
 | Page file | `src/storage/page_file.h` | Reads and writes whole pages, checking their checksums |
+| Write-ahead log | `src/storage/wal.h` | The log file's frames: appending, reading, recovery |
+| Page store | `src/storage/page_store.h` | The committed pages, shared by every connection: snapshots, the one writer, checkpoints |
 | Buffer pool | `src/storage/buffer_pool.h` | Keeps recently used pages in memory, with pin counts and page guards |
-| Pager | `src/storage/pager.h` | Allocates and frees pages, and owns the file header |
+| Pager | `src/storage/pager.h` | One connection's view: transactions, savepoints, allocation, the file header |
 | Page formats | `slotted_page.h`, `overflow.h` | What is inside a page |
 | Records | `record.h`, `value_codec.h` | How a row's values become bytes |
 
@@ -27,7 +29,7 @@ Each page starts with 16 bytes:
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Checksum: CRC-32C of the page number (4 bytes) followed by bytes 4 to the end of the page |
-| 4 | 8 | LSN of the page's last change: 0 until the write-ahead log arrives |
+| 4 | 8 | Reserved for an LSN, 0: the log holds whole pages, so pages need none |
 | 12 | 1 | Page type (below) |
 | 13 | 3 | Reserved, 0 |
 
@@ -60,7 +62,7 @@ a damaged one. Reading a page whose checksum doesn't match fails with `Corruptio
 | 40 | 4 | Page count, page 0 included |
 | 44 | 4 | First page of the free list (0xFFFFFFFF when it's empty) |
 | 48 | 4 | Free page count |
-| 52 | 4 | Reserved, 0 |
+| 52 | 4 | Database ID: random, made with the file, so a log is only ever applied to its own database (0 in files made before Part 9) |
 | 56 | 8 | Change counter: incremented each time the header is written |
 | 64 | 64 | 16 root page numbers for the layers above (0xFFFFFFFF when unused) |
 
@@ -80,24 +82,112 @@ otherwise make the list loop.
 
 The file never shrinks yet; a later `VACUUM` can move pages and truncate it.
 
-## Writing changes
+## The write-ahead log
 
-Changed pages stay in the buffer pool until they are evicted or flushed. `Pager::Flush()` writes
-every changed page, syncs the file, writes the header, and syncs again. The order means the header
-never counts pages that aren't on disk. A crash between flushes loses the changes made since the
-last one. With the write-ahead log (Part 9), commits will be atomic and durable.
+Changes never go into the database file directly. A transaction appends the pages it changed to
+a second file, the **write-ahead log** (`shop.db-wal` next to `shop.db`), as **frames**, and marks
+its last frame as the commit; COMMIT returns once the log is synced. To read a page, a connection
+takes its newest committed version from the log, or from the database file if the log has none.
+From time to time a **checkpoint** copies committed pages from the log into the database file,
+and the log starts over. After a crash, the log's committed frames are copied in when the
+database is opened again, and anything after the last commit is ignored. This is SQLite's WAL
+design, with whole pages as the unit of change.
+
+A log is either empty or starts with a 48-byte header:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 16 | Magic: `MapSQL log` and six 0 bytes |
+| 16 | 4 | Log format version: 1 |
+| 20 | 4 | Page size: the database's |
+| 24 | 4 | Database ID: the file header's (offset 52) |
+| 28 | 4 | Reserved, 0 |
+| 32 | 8 | Salt: random, new each time the log starts over |
+| 40 | 4 | Checksum: CRC-32C of bytes 0 to 39 |
+| 44 | 4 | Reserved, 0 |
+
+Frame *i* (from 0) starts at byte 48 + *i* × (24 + page size): a 24-byte frame header, then the
+page exactly as it will be in the database file, its own checksum included.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Page number |
+| 4 | 4 | Commit: in a transaction's last frame, the database's page count after it; 0 in the others |
+| 8 | 8 | Salt: the log header's |
+| 16 | 4 | Checksum: CRC-32C of bytes 0 to 15 and the page, continuing from the previous frame's checksum (the header's, for frame 0) |
+| 20 | 4 | Reserved, 0 |
+
+**Validity.** A frame counts only if its salt is the header's and its checksum is right. Because
+each checksum continues from the one before, a frame is valid only after every frame before it
+in this generation of the log: a torn write ends the log, and so does a stale frame (from a
+rolled-back transaction, or from before the log last started over, which had another salt).
+
+**Committing.** The changed pages go to the log, page 0 among them when the file header changed;
+the last of them carries the commit mark. The log is synced, and only then does COMMIT return and
+the new versions become visible to transactions that start afterwards. A read-only transaction
+writes nothing.
+
+**Recovery.** Opening a database reads its log from the start. Valid frames up to the last commit
+mark are the committed ones; anything after them is a transaction that never committed. Those
+frames are copied into the database file (the newest frame of each page wins), the file is synced,
+and the log is emptied. A log whose header is damaged, or whose page size or database ID isn't the
+database's, is ignored; so is any log beside an empty database file, which starts a new database.
+
+**Checkpoints.** When a commit leaves 1,000 frames or more in the log, the committing connection
+copies the newest committed version of each logged page into the database file and syncs it. A
+reader whose snapshot is older than the latest commit (an open transaction, say) needs the pages
+as they were: the copy stops at the oldest snapshot in use, and the rest waits for the next
+checkpoint. Once everything is copied and no reader needs the log, the log is emptied; its next
+frame writes a new header with a new salt. When the last connection closes, a final checkpoint
+copies everything and the log file is deleted.
+
+**Why a crash can't break a transaction.** The database file only ever receives pages from
+committed frames, and the log is only emptied after the database file has been synced, so at
+every moment the database file plus the log's committed frames hold the latest committed state.
+A crash before a commit's sync loses that transaction, whose frames are either missing or
+invalid; a crash after it loses nothing.
+
+**Snapshots.** In memory, an index lists each page's frames. A frame number never repeats, even
+after the log starts over, and a snapshot is the number of the last commit frame it sees: reading
+page *P* at snapshot *S* takes *P*'s newest frame numbered *S* or less, or the database file.
+
+**A writer's own pages.** A transaction's changed pages stay in its connection's cache. When the
+cache has to evict one, it goes to the log as a frame without the commit mark; readers never see
+it, because their snapshots end before it. A rollback forgets such frames: the next transaction
+writes over them.
+
+**Savepoints** (and each statement inside a transaction, which must change all or nothing) use an
+undo list in memory. When a page first changes after a savepoint, the connection notes how to get
+it back: a copy of it if it was already changed in the cache, and otherwise which frame (or the
+committed version) holds it. `ROLLBACK TO` restores those pages, newest note first. A page that
+was evicted to the log after the savepoint leaves a frame behind that is no longer its newest
+version; when the transaction commits, such a page is written to the log once more, so that
+recovery, which keeps each page's last frame before the commit mark, gets the right version.
+
+**Locks.** A process holds an exclusive lock on the database file (`flock`) while it has the
+database open, so another process can't open it; on Windows the file's sharing mode does the
+same. Only the lock's holder touches the log.
+
+**I/O errors.** An error while reading, or while evicting a page to the log, fails the statement,
+which rolls back. An error while committing leaves it unknown whether the commit reached the disk,
+so the database then refuses every statement with `IoError` until it is closed; opening it again
+runs recovery, which finds the transaction either committed or not. An error during a checkpoint
+leaves the log as it was, to be copied again later.
 
 ## The buffer pool
 
-The pool caches pages in a fixed number of frames (2,048 by default). Code reaches a page through
+Each connection has a pool of its own, which caches pages in up to a fixed number of frames
+(2,048 by default; a frame's memory is taken when it is first used). Code reaches a page through
 a **guard**: `ReadGuard` gives read-only access and `WriteGuard` read-write access, which also
 marks the page changed. A guarded page is *pinned* and is never evicted. When a frame is needed
 and none is empty, the **CLOCK** algorithm picks a victim: a hand sweeps the frames, skipping pinned
 ones and giving recently used ones a second chance. A changed victim is written back first. If every
 frame is pinned, the fetch fails with `ResourceExhausted`.
 
-A page can have one `WriteGuard` or any number of `ReadGuard`s at a time, never both. MapSQL is
-single-threaded until Part 9, so this is checked with assertions instead of waited for.
+A page can have one `WriteGuard` or any number of `ReadGuard`s at a time, never both. A pool
+belongs to one connection, which one thread uses at a time, so this is checked with assertions
+instead of waited for. When another connection commits, the pages it changed are dropped from this
+connection's pool when its next transaction begins.
 
 ## Slotted pages
 
@@ -301,3 +391,20 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | A freed page's first bytes link the free list | Trunk pages listing many free pages (SQLite) | Simplest correct design; trunk pages can come with `VACUUM` |
 | NULLs keep their space in a record | Leave them out | Any column can be found without decoding the ones before it |
 | An updated row gets a new ID, and IDs never appear in SQL | Stable IDs, through in-place updates or a map from ID to location | Works the same in every layout, even when a value's size changes. Because IDs stay internal, stable IDs can be added later without changing any query. The cost: an update must change every index (Part 8), and an update must find all its rows before changing any (the Halloween problem) |
+
+## Decisions pending review
+
+Made while building Part 9.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| A write-ahead log of whole pages, SQLite's design | A rollback journal; a log of row changes (ARIES) | Readers never wait for the writer, a commit is one sequential write and one sync, and every layer above (tables, B+trees, hash indexes, the catalog) is covered without knowing about it |
+| Each connection has its own cache, and the pages another connection commits are dropped from it when its next transaction begins | One cache shared by every connection, with versions of pages in it | Each cache only ever holds one version of a page, so the buffer pool stays simple; the cost is memory per connection, taken only as pages are used |
+| Frames are checked with a chain of CRC-32C checksums and a 64-bit salt | SQLite's pair of 32-bit checksums | CRC-32C is already every page's checksum; the chain catches torn and stale frames, and the salt catches frames from before the log last started over |
+| The log starts over without being truncated: the new header is synced before any frame goes after it | Truncate it, as long as the truncation is synced | A crash in the middle of truncating could leave part of the old log looking valid, and recovery would copy an old prefix over newer pages; the pager's model test found exactly that |
+| Recovery copies the committed frames into the database file at once, so an open database starts with an empty log | Leave them in the log for readers | Simpler: the in-memory index only ever describes frames written since the database was opened |
+| A checkpoint starts when a commit leaves 1,000 frames in the log | A size in bytes; checkpoints on a timer | SQLite's default; small enough to bound recovery, large enough to batch the copying |
+| An I/O error while committing stops the database until it is reopened | Retry the sync | After a failed sync the disk's state is unknown (Linux may even forget the error); only recovery can tell whether the commit happened |
+| The file header's reserved field at offset 52 holds a random database ID, and a log whose ID differs is ignored | Trust whatever log is beside the file | A log left from another database (a file deleted and made again) is never applied |
+| Undo for savepoints is a list in memory: a page's bytes when it was changed in the cache, otherwise which frame held it | Write every changed page to the log at each savepoint | Statements inside a transaction each get a savepoint, so it must cost almost nothing when nothing fails |
+

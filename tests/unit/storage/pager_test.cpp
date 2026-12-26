@@ -312,24 +312,175 @@ TEST_F(PagerOpenTest, AnInconsistentHeaderIsReported)
               "the database file is damaged: the file header is inconsistent");
 }
 
-TEST(PagerTest, TheHeaderIsWrittenOnlyAfterThePagesItCountsAreSynced)
+// A database and its log on fault-injecting files over shared bytes, so a test can crash and
+// reopen it.
+struct Disk
 {
-    const Bytes bytes = NewBytes();
-    auto file = std::make_unique<FaultInjectingFile>(std::make_unique<MemoryFile>(bytes));
-    FaultInjectingFile &faults = *file;
-    Result<std::unique_ptr<Pager>> created = Pager::Create(std::move(file));
-    ASSERT_TRUE(created.IsOk());
-    Pager &pager = **created;
-    AllocateMarked(pager, 1);
-    faults.FailOperations(FileOperation::kSync, 0, 1);
-    EXPECT_EQ(pager.Flush().Code(), ErrorCode::kIoError);
-    // The sync between the data pages and the header failed, so the header wasn't rewritten.
-    Result<std::unique_ptr<Pager>> reopened = Reopen(bytes);
-    ASSERT_TRUE(reopened.IsOk());
-    EXPECT_EQ((*reopened)->PageCount(), 1u);
-    // Trying again succeeds.
-    ASSERT_TRUE(pager.Flush().IsOk());
-    EXPECT_EQ(Reopen(bytes).Value()->PageCount(), 2u);
+    Bytes db = NewBytes();
+    Bytes wal = NewBytes();
+    std::shared_ptr<FaultInjectingFile> db_file;
+    std::shared_ptr<FaultInjectingFile> wal_file;
+    FaultInjectingFile *db_faults = nullptr;
+    FaultInjectingFile *wal_faults = nullptr;
+
+    std::unique_ptr<File> Db()
+    {
+        db_file = std::make_shared<FaultInjectingFile>(std::make_unique<MemoryFile>(db));
+        db_faults = db_file.get();
+        return std::make_unique<test::SharedFile>(db_file);
+    }
+    std::unique_ptr<File> Wal()
+    {
+        wal_file = std::make_shared<FaultInjectingFile>(std::make_unique<MemoryFile>(wal));
+        wal_faults = wal_file.get();
+        return std::make_unique<test::SharedFile>(wal_file);
+    }
+    // Loses power: whatever wasn't synced may or may not survive, sector by sector (or, without
+    // `rng`, is lost). `pager` goes first, doing no I/O on its way out.
+    void Crash(std::unique_ptr<Pager> &pager, std::mt19937_64 *rng = nullptr)
+    {
+        db_faults->FailEverything();
+        wal_faults->FailEverything();
+        pager.reset();
+        ASSERT_TRUE(db_faults->SimulateCrash(rng).IsOk());
+        ASSERT_TRUE(wal_faults->SimulateCrash(rng).IsOk());
+    }
+};
+
+TEST(PagerTest, ACommitSurvivesACrashOnceItReturns)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    const PageId page = AllocateMarked(*pager, 7);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    AllocateMarked(*pager, 8); // never committed
+    disk.Crash(pager);
+    Result<std::unique_ptr<Pager>> reopened = Pager::Open(disk.Db(), disk.Wal());
+    ASSERT_TRUE(reopened.IsOk()) << reopened.GetStatus();
+    EXPECT_EQ((*reopened)->PageCount(), 2u);
+    EXPECT_EQ(Marker(**reopened, page), 7);
+}
+
+TEST(PagerTest, ACommitWhoseLogSyncFailsStopsTheDatabaseUntilReopened)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    AllocateMarked(*pager, 7);
+    disk.wal_faults->FailOperations(FileOperation::kSync, 1, 1); // after the log header's
+    const Status failed = pager->Commit();
+    EXPECT_EQ(failed.Code(), ErrorCode::kIoError);
+    EXPECT_EQ(failed.Message(), "an I/O error left it unknown whether a commit reached the disk; "
+                                "close the database and open it again (injected I/O fault)");
+    EXPECT_EQ(pager->Read(PageId(1)).GetStatus(), failed);
+    // Recovery decides: here the frames never reached the disk, so the commit didn't happen.
+    disk.Crash(pager);
+    EXPECT_EQ(Pager::Open(disk.Db(), disk.Wal()).Value()->PageCount(), 1u);
+}
+
+TEST(PagerTest, ACommitThatFailsBeforeItsLastFrameCanBeTriedAgain)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    AllocateMarked(*pager, 1);
+    AllocateMarked(*pager, 2);
+    disk.wal_faults->FailOperations(FileOperation::kWrite, 1, 1); // the second frame
+    EXPECT_EQ(pager->Commit().Code(), ErrorCode::kIoError);
+    EXPECT_TRUE(pager->InTransaction());
+    ASSERT_TRUE(pager->Commit().IsOk());
+    disk.Crash(pager);
+    Result<std::unique_ptr<Pager>> reopened = Pager::Open(disk.Db(), disk.Wal());
+    ASSERT_TRUE(reopened.IsOk()) << reopened.GetStatus();
+    EXPECT_EQ(Marker(**reopened, PageId(1)), 1);
+    EXPECT_EQ(Marker(**reopened, PageId(2)), 2);
+}
+
+TEST(PagerTest, ClosingCopiesTheLogIntoTheDatabaseFile)
+{
+    Disk disk;
+    {
+        std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+        AllocateMarked(*pager, 5);
+        ASSERT_TRUE(pager->Commit().IsOk());
+        EXPECT_GT(disk.wal->size(), 0u);
+    }
+    // The database file alone holds everything now.
+    EXPECT_EQ(Marker(*Pager::Open(std::make_unique<MemoryFile>(disk.db)).Value(), PageId(1)), 5);
+}
+
+TEST(PagerTest, ALogFromAnotherDatabaseIsIgnored)
+{
+    Disk disk;
+    Disk other;
+    {
+        std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+        ASSERT_TRUE(pager->Commit().IsOk());
+        std::unique_ptr<Pager> stranger = Pager::Create(other.Db(), other.Wal()).Value();
+        AllocateMarked(*stranger, 9);
+        ASSERT_TRUE(stranger->Commit().IsOk());
+        other.Crash(stranger); // its log keeps the frame
+        disk.Crash(pager);
+    }
+    Result<std::unique_ptr<Pager>> mixed =
+        Pager::Open(disk.Db(), std::make_unique<MemoryFile>(other.wal));
+    ASSERT_TRUE(mixed.IsOk()) << mixed.GetStatus();
+    EXPECT_EQ((*mixed)->PageCount(), 1u);
+}
+
+TEST(PagerTest, ReadersSeeTheSnapshotTheyBegan)
+{
+    std::unique_ptr<Pager> writer = MustCreate(NewBytes());
+    const PageId page = AllocateMarked(*writer, 1);
+    ASSERT_TRUE(writer->Commit().IsOk());
+    std::unique_ptr<Pager> reader = Pager::Connect(writer->Store()).Value();
+    ASSERT_TRUE(reader->Begin().IsOk());
+    EXPECT_EQ(Marker(*reader, page), 1);
+    writer->Write(page).Value().Data()[kPageHeaderSize] = std::byte{2};
+    EXPECT_EQ(Marker(*reader, page), 1); // not committed yet
+    ASSERT_TRUE(writer->Commit().IsOk());
+    EXPECT_EQ(Marker(*reader, page), 1); // committed after the reader's snapshot
+    ASSERT_TRUE(reader->Commit().IsOk());
+    EXPECT_EQ(reader->Begin().Value(), true); // the next one sees that something changed
+    EXPECT_EQ(Marker(*reader, page), 2);
+}
+
+TEST(PagerTest, OneConnectionWritesAtATime)
+{
+    std::unique_ptr<Pager> first = MustCreate(NewBytes());
+    std::unique_ptr<Pager> second = Pager::Connect(first->Store()).Value();
+    AllocateMarked(*first, 1);
+    EXPECT_EQ(second->Allocate(PageType::kSlotted).GetStatus().Message(),
+              "the database is locked: another connection is writing to it");
+    ASSERT_TRUE(first->Commit().IsOk());
+    // Its snapshot predates the commit, so it may not write until it starts again.
+    EXPECT_EQ(second->Allocate(PageType::kSlotted).GetStatus().Message(),
+              "the database changed since this transaction began; roll back and try again");
+    second->Rollback();
+    EXPECT_TRUE(second->Allocate(PageType::kSlotted).IsOk());
+}
+
+TEST(PagerTest, RollingBackToASavepointRestoresPagesEvenAfterTheyLeftTheCache)
+{
+    // Two pages of cache: changed pages go to the log as frames all the time.
+    std::unique_ptr<Pager> pager = MustCreate(NewBytes(), {.cache_pages = 2});
+    std::vector<PageId> pages;
+    for (std::uint8_t i = 0; i < 6; ++i)
+    {
+        pages.push_back(AllocateMarked(*pager, i));
+    }
+    const std::size_t savepoint = pager->Savepoint().Value();
+    for (std::uint8_t i = 0; i < 6; ++i)
+    {
+        pager->Write(pages[i]).Value().Data()[kPageHeaderSize] = std::byte{99};
+    }
+    AllocateMarked(*pager, 50);
+    EXPECT_EQ(pager->PageCount(), 8u);
+    EXPECT_EQ(pager->RollbackTo(savepoint).Value(), true);
+    EXPECT_EQ(pager->PageCount(), 7u);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    for (std::uint8_t i = 0; i < 6; ++i)
+    {
+        EXPECT_EQ(Marker(*pager, pages[i]), i);
+    }
 }
 
 TEST(PagerTest, EachHeaderWriteBumpsTheChangeCounter)
@@ -343,9 +494,13 @@ TEST(PagerTest, EachHeaderWriteBumpsTheChangeCounter)
     EXPECT_EQ(pager->Header().change_counter, 1u);
 }
 
-// A random workload over a Pager, checked against a map of what every page should hold.
-// With `inject_faults`, I/O operations fail at random; a failed operation must change nothing,
-// and once the faults stop, everything must still match.
+// A random workload of transactions over a Pager, checked against a model of what every page
+// should hold, committed and in the transaction. The cache is tiny, so changed pages keep going
+// to the log mid-transaction; savepoints come and go; and now and then the machine crashes, each
+// unsynced sector surviving or not by chance, and the database must come back as the last commit
+// left it. With `inject_faults`, I/O operations also fail at random: a failed page operation
+// changes nothing, a failed commit either can be tried again or stops the database, which then
+// recovers to the state before or after that commit.
 class PagerWorkload
 {
 public:
@@ -355,8 +510,8 @@ public:
         const std::uint32_t sizes[] = {512, 1024, 4096};
         options_.page_size = sizes[Pick(3)];
         options_.cache_pages = 2 + Pick(14);
-        auto file = MakeFile();
-        Result<std::unique_ptr<Pager>> pager = Pager::Create(std::move(file), options_);
+        options_.checkpoint_frames = 1 + Pick(64);
+        Result<std::unique_ptr<Pager>> pager = Pager::Create(disk_.Db(), disk_.Wal(), options_);
         EXPECT_TRUE(pager.IsOk()) << pager.GetStatus();
         pager_ = std::move(pager).Value();
     }
@@ -367,35 +522,43 @@ public:
         {
             if (inject_faults_ && Pick(20) == 0)
             {
-                faults_->FailOperations(static_cast<FileOperation>(Pick(5)), Pick(4), 1 + Pick(3));
+                FaultInjectingFile *file = Pick(2) == 0 ? disk_.db_faults : disk_.wal_faults;
+                file->FailOperations(static_cast<FileOperation>(Pick(5)), Pick(4), 1 + Pick(3));
             }
             Step();
             ASSERT_EQ(pager_->Cache().PinnedFrameCount(), 0u);
-            ASSERT_EQ(pager_->PageCount(), 1 + pages_.size() + free_.size());
-            ASSERT_EQ(pager_->FreePageCount(), free_.size());
+            ASSERT_EQ(pager_->PageCount(), 1 + working_.pages.size() + working_.free.size());
+            ASSERT_EQ(pager_->FreePageCount(), working_.free.size());
         }
-        faults_->ClearFaults();
-        ASSERT_TRUE(pager_->Flush().IsOk());
-        ReopenAndCheck();
+        ClearFaults();
+        ASSERT_TRUE(pager_->Commit().IsOk());
+        committed_ = working_;
+        CrashAndCheck(true);
     }
 
 private:
+    struct State
+    {
+        std::map<PageId, std::vector<std::byte>> pages; // live pages' bodies
+        std::set<PageId> free;
+        bool operator==(const State &) const = default;
+    };
+
     std::size_t Pick(std::size_t n)
     {
         return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng_);
     }
 
-    std::unique_ptr<File> MakeFile()
+    void ClearFaults()
     {
-        auto file = std::make_unique<FaultInjectingFile>(std::make_unique<MemoryFile>(bytes_));
-        faults_ = file.get();
-        return file;
+        disk_.db_faults->ClearFaults();
+        disk_.wal_faults->ClearFaults();
     }
 
     PageId RandomPage()
     {
-        auto it = pages_.begin();
-        std::advance(it, static_cast<std::ptrdiff_t>(Pick(pages_.size())));
+        auto it = working_.pages.begin();
+        std::advance(it, static_cast<std::ptrdiff_t>(Pick(working_.pages.size())));
         return it->first;
     }
 
@@ -411,10 +574,17 @@ private:
         return false;
     }
 
+    // The model's transaction is gone: back to the last commit.
+    void ForgetTransaction()
+    {
+        working_ = committed_;
+        savepoints_.clear();
+    }
+
     void Step()
     {
         const std::size_t choice = Pick(100);
-        if (pages_.empty() || (choice < 25 && pages_.size() < 300))
+        if (working_.pages.empty() || (choice < 22 && working_.pages.size() < 300))
         {
             Result<WriteGuard> page = pager_->Allocate(PageType::kSlotted);
             if (!Succeeded(page.GetStatus()))
@@ -422,26 +592,26 @@ private:
                 return;
             }
             const PageId id = page->Id();
-            ASSERT_FALSE(pages_.contains(id));
-            if (!free_.erase(id))
+            ASSERT_FALSE(working_.pages.contains(id));
+            if (!working_.free.erase(id))
             {
-                ASSERT_EQ(id.Value(), 1 + pages_.size() + free_.size());
+                ASSERT_EQ(id.Value(), 1 + working_.pages.size() + working_.free.size());
             }
             std::vector<std::byte> body =
                 test::RandomBytes(rng_, options_.page_size - kPageHeaderSize);
             std::ranges::copy(body, page->Data().begin() + kPageHeaderSize);
-            pages_[id] = std::move(body);
+            working_.pages[id] = std::move(body);
         }
-        else if (choice < 40)
+        else if (choice < 32)
         {
             const PageId id = RandomPage();
             if (Succeeded(pager_->Free(id)))
             {
-                pages_.erase(id);
-                free_.insert(id);
+                working_.pages.erase(id);
+                working_.free.insert(id);
             }
         }
-        else if (choice < 70)
+        else if (choice < 55)
         {
             const PageId id = RandomPage();
             Result<WriteGuard> page = pager_->Write(id, PageType::kSlotted);
@@ -449,7 +619,7 @@ private:
             {
                 return;
             }
-            std::vector<std::byte> &body = pages_[id];
+            std::vector<std::byte> &body = working_.pages[id];
             const std::size_t offset = Pick(body.size());
             const std::vector<std::byte> patch =
                 test::RandomBytes(rng_, std::min<std::size_t>(1 + Pick(64), body.size() - offset));
@@ -457,56 +627,146 @@ private:
             std::ranges::copy(patch, page->Data().begin() +
                                          static_cast<std::ptrdiff_t>(kPageHeaderSize + offset));
         }
-        else if (choice < 95)
+        else if (choice < 75)
         {
             const PageId id = RandomPage();
             Result<ReadGuard> page = pager_->Read(id, PageType::kSlotted);
             if (Succeeded(page.GetStatus()))
             {
-                ASSERT_TRUE(std::ranges::equal(page->Data().subspan(kPageHeaderSize), pages_[id]))
+                ASSERT_TRUE(
+                    std::ranges::equal(page->Data().subspan(kPageHeaderSize), working_.pages[id]))
                     << "page " << id;
             }
         }
-        else if (choice < 98)
+        else if (choice < 80)
         {
-            static_cast<void>(Succeeded(pager_->Flush()));
+            Result<std::size_t> number = pager_->Savepoint();
+            if (Succeeded(number.GetStatus()))
+            {
+                ASSERT_EQ(*number, savepoints_.size());
+                savepoints_.push_back(working_);
+            }
         }
-        else if (Succeeded(pager_->Flush()))
+        else if (choice < 85 && !savepoints_.empty())
         {
-            ReopenAndCheck();
+            const std::size_t number = Pick(savepoints_.size());
+            Result<bool> undone = pager_->RollbackTo(number);
+            if (Succeeded(undone.GetStatus()))
+            {
+                working_ = savepoints_[number];
+                savepoints_.resize(number + 1);
+            }
+            else
+            {
+                ASSERT_FALSE(pager_->InTransaction()); // it rolled everything back instead
+                ForgetTransaction();
+            }
+        }
+        else if (choice < 87 && !savepoints_.empty())
+        {
+            const std::size_t number = Pick(savepoints_.size());
+            pager_->Release(number);
+            savepoints_.resize(number);
+        }
+        else if (choice < 94)
+        {
+            Commit();
+        }
+        else if (choice < 97)
+        {
+            pager_->Rollback();
+            ForgetTransaction();
+        }
+        else
+        {
+            CrashAndCheck(false);
         }
     }
 
-    void ReopenAndCheck()
+    void Commit()
     {
-        pager_.reset();
-        Result<std::unique_ptr<Pager>> pager = Pager::Open(MakeFile(), options_);
-        while (!pager.IsOk())
+        const Status status = pager_->Commit();
+        if (Succeeded(status))
         {
-            ASSERT_TRUE(Succeeded(pager.GetStatus()) || inject_faults_);
-            faults_->ClearFaults();
-            pager = Pager::Open(MakeFile(), options_);
+            committed_ = working_;
+            savepoints_.clear();
+            return;
         }
+        if (pager_->InTransaction())
+        {
+            return; // the last frame wasn't written: the transaction goes on
+        }
+        // The store stopped: recovery decides whether the commit happened.
+        ASSERT_FALSE(pager_->Store()->Failure().IsOk());
+        const State before = committed_;
+        disk_.Crash(pager_, &rng_);
+        ClearFaults();
+        Reopen();
+        const State found = Read();
+        ASSERT_TRUE(found == before || found == working_)
+            << "the database recovered to neither the state before the commit nor after it";
+        committed_ = found;
+        ForgetTransaction();
+    }
+
+    // Crashes (or, with `clean`, closes) and checks that the last commit is what comes back.
+    void CrashAndCheck(bool clean)
+    {
+        if (clean)
+        {
+            pager_.reset();
+        }
+        else
+        {
+            disk_.Crash(pager_, &rng_);
+        }
+        ClearFaults();
+        Reopen();
+        ForgetTransaction();
+        ASSERT_TRUE(Read() == committed_) << "the last commit didn't survive";
+    }
+
+    void Reopen()
+    {
+        Result<std::unique_ptr<Pager>> pager = Pager::Open(disk_.Db(), disk_.Wal(), options_);
+        ASSERT_TRUE(pager.IsOk()) << pager.GetStatus();
         pager_ = std::move(pager).Value();
-        ASSERT_EQ(pager_->PageCount(), 1 + pages_.size() + free_.size());
-        faults_->ClearFaults();
-        for (const auto &[id, body] : pages_)
+    }
+
+    // The database as the pager has it, read without faults.
+    State Read()
+    {
+        State state;
+        for (std::uint32_t i = 1; i < pager_->PageCount(); ++i)
         {
-            Result<ReadGuard> page = pager_->Read(id, PageType::kSlotted);
-            ASSERT_TRUE(page.IsOk()) << page.GetStatus();
-            ASSERT_TRUE(std::ranges::equal(page->Data().subspan(kPageHeaderSize), body))
-                << "page " << id;
+            Result<ReadGuard> page = pager_->Read(PageId(i));
+            EXPECT_TRUE(page.IsOk()) << page.GetStatus();
+            if (!page.IsOk())
+            {
+                return state;
+            }
+            if (GetPageType(page->Data()) == PageType::kFree)
+            {
+                state.free.insert(PageId(i));
+            }
+            else
+            {
+                const std::span<const std::byte> body = page->Data().subspan(kPageHeaderSize);
+                state.pages[PageId(i)] = std::vector<std::byte>(body.begin(), body.end());
+            }
         }
+        pager_->Rollback();
+        return state;
     }
 
     std::mt19937_64 rng_;
     bool inject_faults_;
     PagerOptions options_;
-    std::shared_ptr<MemoryFile::Bytes> bytes_ = std::make_shared<MemoryFile::Bytes>();
-    FaultInjectingFile *faults_ = nullptr;
+    Disk disk_;
     std::unique_ptr<Pager> pager_;
-    std::map<PageId, std::vector<std::byte>> pages_; // live pages' bodies
-    std::set<PageId> free_;
+    State committed_;
+    State working_;
+    std::vector<State> savepoints_; // the model's state at each savepoint
 };
 
 TEST(PagerModelTest, RandomOperationsMatchAModel)
@@ -520,7 +780,7 @@ TEST(PagerModelTest, RandomOperationsMatchAModel)
     }
 }
 
-TEST(PagerModelTest, IoErrorsNeverLoseOrDamageData)
+TEST(PagerModelTest, IoErrorsNeverLoseOrDamageCommittedData)
 {
     const std::uint64_t seed = test::TestSeed();
     SCOPED_TRACE(test::DescribeSeed(seed));

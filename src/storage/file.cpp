@@ -18,6 +18,7 @@
 #else
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -95,6 +96,10 @@ Status WindowsError(std::string_view what, const std::string &path)
     else if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND)
     {
         error = ErrorCode::kNotFound;
+    }
+    else if (code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION)
+    {
+        error = ErrorCode::kBusy;
     }
     return Status(error, std::string(what) + " " + path + ": " +
                              std::system_category().message(static_cast<int>(code)));
@@ -376,6 +381,24 @@ public:
             }
         }
         return Status::Ok();
+    }
+
+    Result<bool> TryLock() override
+    {
+        // flock locks belong to the open file, not the process (unlike fcntl's), so even a second
+        // open in this process is refused, and closing another descriptor doesn't drop the lock.
+        while (flock(fd_, LOCK_EX | LOCK_NB) != 0)
+        {
+            if (errno == EWOULDBLOCK)
+            {
+                return false;
+            }
+            if (errno != EINTR)
+            {
+                return PosixError("can't lock", path_, errno);
+            }
+        }
+        return true;
     }
 
 private:

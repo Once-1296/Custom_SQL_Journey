@@ -46,7 +46,28 @@ public:
     {
         faults_[Index(op)] = {skip, count};
     }
-    void ClearFaults() { faults_ = {}; }
+    void ClearFaults()
+    {
+        faults_ = {};
+        crash_after_ = kForever;
+    }
+    // Every operation fails from now on: the machine has lost power. Destroying a database
+    // then changes nothing in the file, as a crash wouldn't; SimulateCrash() comes next.
+    void FailEverything()
+    {
+        for (std::size_t op = 0; op < faults_.size(); ++op)
+        {
+            faults_[op] = {0, kForever};
+        }
+    }
+    // After `operations` more operations of any kind succeed, every one fails (a crash at that
+    // point: see FailEverything). Several files can share one countdown, so the crash point
+    // counts the operations on all of them.
+    void CrashAfter(std::shared_ptr<std::uint64_t> operations)
+    {
+        countdown_ = std::move(operations);
+        crash_after_ = 0;
+    }
 
     // Operations of kind `op` attempted so far, failed ones included.
     std::uint64_t OperationCount(FileOperation op) const { return counts_[Index(op)]; }
@@ -120,6 +141,8 @@ public:
         return inner_->Truncate(size);
     }
 
+    Result<bool> TryLock() override { return inner_->TryLock(); }
+
     Status Sync() override
     {
         MAPSQL_RETURN_IF_ERROR(Attempt(FileOperation::kSync));
@@ -141,6 +164,15 @@ private:
     Status Attempt(FileOperation op)
     {
         ++counts_[Index(op)];
+        if (crash_after_ == 0 && countdown_ != nullptr)
+        {
+            if (*countdown_ == 0)
+            {
+                ++failures_;
+                return Status(ErrorCode::kIoError, "injected crash");
+            }
+            --*countdown_;
+        }
         Fault &fault = faults_[Index(op)];
         if (fault.skip > 0)
         {
@@ -186,8 +218,34 @@ private:
     std::array<Fault, 5> faults_{};
     std::array<std::uint64_t, 5> counts_{};
     std::uint64_t failures_ = 0;
+    std::uint64_t crash_after_ = kForever; // 0 while a countdown runs
+    std::shared_ptr<std::uint64_t> countdown_;
     std::map<std::uint64_t, std::vector<std::byte>> durable_;
     std::uint64_t durable_size_ = 0;
+};
+
+// A File that forwards to one the test keeps, so the test can still reach it (to simulate a
+// crash, say) after the database that used it is gone, as a disk outlives a process.
+class SharedFile final : public File
+{
+public:
+    explicit SharedFile(std::shared_ptr<File> target) : target_(std::move(target)) {}
+
+    Status ReadAt(std::uint64_t offset, std::span<std::byte> out) override
+    {
+        return target_->ReadAt(offset, out);
+    }
+    Status WriteAt(std::uint64_t offset, std::span<const std::byte> data) override
+    {
+        return target_->WriteAt(offset, data);
+    }
+    Result<std::uint64_t> Size() override { return target_->Size(); }
+    Status Truncate(std::uint64_t size) override { return target_->Truncate(size); }
+    Status Sync() override { return target_->Sync(); }
+    Result<bool> TryLock() override { return target_->TryLock(); }
+
+private:
+    std::shared_ptr<File> target_;
 };
 
 } // namespace mapsql::test

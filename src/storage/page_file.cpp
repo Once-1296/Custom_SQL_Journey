@@ -22,6 +22,7 @@ constexpr std::size_t kPageSizeOffset = 36;
 constexpr std::size_t kPageCountOffset = 40;
 constexpr std::size_t kFreeHeadOffset = 44;
 constexpr std::size_t kFreeCountOffset = 48;
+constexpr std::size_t kDatabaseIdOffset = 52;
 constexpr std::size_t kChangeCounterOffset = 56;
 constexpr std::size_t kRootsOffset = 64;
 
@@ -108,6 +109,7 @@ void EncodeFileHeader(const FileHeader &header, std::span<std::byte> page)
     StoreLe(page.data() + kPageCountOffset, header.page_count);
     StorePageId(page.data() + kFreeHeadOffset, header.free_list_head);
     StoreLe(page.data() + kFreeCountOffset, header.free_page_count);
+    StoreLe(page.data() + kDatabaseIdOffset, header.database_id);
     StoreLe(page.data() + kChangeCounterOffset, header.change_counter);
     for (std::size_t i = 0; i < kRootSlotCount; ++i)
     {
@@ -138,6 +140,11 @@ Result<std::uint32_t> ReadPageSize(std::span<const std::byte> prefix)
     return page_size;
 }
 
+std::uint32_t ReadDatabaseId(std::span<const std::byte> prefix) noexcept
+{
+    return LoadLe<std::uint32_t>(prefix.data() + kDatabaseIdOffset);
+}
+
 Result<FileHeader> DecodeFileHeader(std::span<const std::byte> page)
 {
     MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t page_size, ReadPageSize(page));
@@ -150,6 +157,7 @@ Result<FileHeader> DecodeFileHeader(std::span<const std::byte> page)
     header.page_count = LoadLe<std::uint32_t>(page.data() + kPageCountOffset);
     header.free_list_head = LoadPageId(page.data() + kFreeHeadOffset);
     header.free_page_count = LoadLe<std::uint32_t>(page.data() + kFreeCountOffset);
+    header.database_id = ReadDatabaseId(page);
     header.change_counter = LoadLe<std::uint64_t>(page.data() + kChangeCounterOffset);
     for (std::size_t i = 0; i < kRootSlotCount; ++i)
     {

@@ -12,21 +12,34 @@
 namespace mapsql
 {
 
+// Where a buffer pool's pages come from, and where changed ones go when it evicts them: a
+// PageFile, or a connection's transaction (storage/pager.h).
+class PageIo
+{
+public:
+    virtual ~PageIo() = default;
+    virtual std::uint32_t PageSize() const noexcept = 0;
+    // Reads page `id` into `out` (PageSize() bytes).
+    virtual Status ReadPage(PageId id, std::span<std::byte> out) = 0;
+    // Writes `page` (PageSize() bytes) as page `id`, setting its checksum.
+    virtual Status WritePage(PageId id, std::span<std::byte> page) = 0;
+};
+
 // A database file seen as an array of pages, each protected by a checksum. It does no caching:
 // the buffer pool sits on top.
-class PageFile
+class PageFile final : public PageIo
 {
 public:
     PageFile(std::unique_ptr<File> file, std::uint32_t page_size);
 
-    std::uint32_t PageSize() const noexcept { return page_size_; }
+    std::uint32_t PageSize() const noexcept override { return page_size_; }
     File &GetFile() noexcept { return *file_; }
 
     // Reads page `id` into `out` (PageSize() bytes) and checks its checksum: kCorruption if it
     // doesn't match.
-    Status ReadPage(PageId id, std::span<std::byte> out);
+    Status ReadPage(PageId id, std::span<std::byte> out) override;
     // Sets the checksum of `page` (PageSize() bytes), then writes it as page `id`.
-    Status WritePage(PageId id, std::span<std::byte> page);
+    Status WritePage(PageId id, std::span<std::byte> page) override;
     Status Sync();
 
 private:
@@ -48,7 +61,8 @@ inline constexpr std::size_t kRootSlotCount = 16;
 //         40     4  page count, page 0 included
 //         44     4  first page of the free list (0xFFFFFFFF if it's empty)
 //         48     4  free page count
-//         52     4  reserved, 0
+//         52     4  database ID: random, so a write-ahead log is applied only to its own
+//                   database (0 in files from before Part 9)
 //         56     8  change counter: incremented every time the header is written
 //         64    64  16 root page IDs (0xFFFFFFFF if unused)
 struct FileHeader
@@ -58,6 +72,7 @@ struct FileHeader
     std::uint32_t page_count = 1;
     PageId free_list_head;
     std::uint32_t free_page_count = 0;
+    std::uint32_t database_id = 0;
     std::uint64_t change_counter = 0;
     std::array<PageId, kRootSlotCount> roots{};
 
@@ -70,6 +85,9 @@ void EncodeFileHeader(const FileHeader &header, std::span<std::byte> page);
 // Checks that `prefix`, the first bytes of a file (at least kMinPageSize), start a MapSQL database
 // this build can read, and returns its page size.
 Result<std::uint32_t> ReadPageSize(std::span<const std::byte> prefix);
+// The database ID in such a prefix, which a torn write of page 0 never changes: it is in the
+// page's first sector, and stays the same for the life of the file.
+std::uint32_t ReadDatabaseId(std::span<const std::byte> prefix) noexcept;
 
 // Reads a header written by EncodeFileHeader, checking that its fields make sense.
 Result<FileHeader> DecodeFileHeader(std::span<const std::byte> page);

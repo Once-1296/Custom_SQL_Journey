@@ -42,9 +42,8 @@ void PageGuard<kAccess>::Release() noexcept
 template class PageGuard<Access::kRead>;
 template class PageGuard<Access::kWrite>;
 
-BufferPool::BufferPool(PageFile &file, std::size_t frame_count)
-    : file_(file), page_size_(file.PageSize()), frames_(frame_count),
-      memory_(frame_count * file.PageSize())
+BufferPool::BufferPool(PageIo &file, std::size_t frame_count)
+    : file_(file), page_size_(file.PageSize()), frames_(frame_count), memory_(frame_count)
 {
     assert(frame_count > 0);
     empty_frames_.reserve(frame_count);
@@ -131,6 +130,10 @@ Result<FrameId> BufferPool::TakeFrame()
     {
         const FrameId id = empty_frames_.back();
         empty_frames_.pop_back();
+        if (memory_[id.Value()] == nullptr)
+        {
+            memory_[id.Value()] = std::make_unique<std::byte[]>(page_size_);
+        }
         return id;
     }
     // Two sweeps are enough: the first clears every unpinned frame's second-chance bit.
@@ -183,6 +186,59 @@ Status BufferPool::FlushAll()
     return Status::Ok();
 }
 
+Status BufferPool::Flush(PageId id)
+{
+    const auto it = page_table_.find(id);
+    if (it == page_table_.end() || !frames_[it->second.Value()].dirty)
+    {
+        return Status::Ok();
+    }
+    assert(!frames_[it->second.Value()].writer && "a page is written back while being changed");
+    return WriteBack(it->second);
+}
+
+std::vector<PageId> BufferPool::DirtyPages() const
+{
+    std::vector<PageId> pages;
+    for (const Frame &frame : frames_)
+    {
+        if (frame.page.IsValid() && frame.dirty)
+        {
+            pages.push_back(frame.page);
+        }
+    }
+    std::sort(pages.begin(), pages.end());
+    return pages;
+}
+
+bool BufferPool::IsDirty(PageId id) const
+{
+    const auto it = page_table_.find(id);
+    return it != page_table_.end() && frames_[it->second.Value()].dirty;
+}
+
+void BufferPool::Discard(PageId id)
+{
+    const auto it = page_table_.find(id);
+    if (it == page_table_.end())
+    {
+        return;
+    }
+    const FrameId frame = it->second;
+    assert(frames_[frame.Value()].pins == 0 && "a page is discarded while in use");
+    page_table_.erase(it);
+    frames_[frame.Value()] = Frame{};
+    empty_frames_.push_back(frame);
+}
+
+void BufferPool::DiscardAll()
+{
+    while (!page_table_.empty())
+    {
+        Discard(page_table_.begin()->first);
+    }
+}
+
 std::size_t BufferPool::PinnedFrameCount() const noexcept
 {
     return static_cast<std::size_t>(
@@ -201,7 +257,7 @@ void BufferPool::Unpin(FrameId id) noexcept
 
 std::span<std::byte> BufferPool::FrameData(FrameId id) noexcept
 {
-    return std::span<std::byte>(memory_).subspan(id.Value() * page_size_, page_size_);
+    return {memory_[id.Value()].get(), page_size_};
 }
 
 } // namespace mapsql

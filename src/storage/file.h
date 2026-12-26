@@ -30,6 +30,11 @@ public:
     virtual Status Truncate(std::uint64_t size) = 0;
     // Returns once everything written so far is on stable storage.
     virtual Status Sync() = 0;
+    // Takes an exclusive lock on the file, held while this object stays open, so that no other
+    // process can lock it too: false if another process holds one. Advisory: only other MapSQL
+    // processes look. Files in memory always get it; on Windows, OpenOsFile's sharing mode
+    // already keeps other processes from opening the file to write.
+    virtual Result<bool> TryLock() { return true; }
 
 protected:
     File() = default;
@@ -45,6 +50,7 @@ enum class OpenMode : std::uint8_t
 // Opens a file in the operating system's file system for reading and writing. `path` is UTF-8.
 // A new file can be read and written by its owner only (0600 on POSIX), since a database holds
 // its users' password keys and the server's key; on Windows it gets its folder's permissions.
+// On Windows a file another process has open fails with kBusy.
 Result<std::unique_ptr<File>> OpenOsFile(const std::string &path, OpenMode mode);
 
 // Deletes a file from the operating system's file system.

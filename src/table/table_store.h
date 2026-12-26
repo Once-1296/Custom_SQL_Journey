@@ -43,8 +43,8 @@ struct RowBatch
 //
 // Rows are only ever appended: deleting one sets its bit in the row group's delete bitmap.
 //
-// Until the write-ahead log (Part 9), a failure in the middle of Append() leaves the table
-// half-changed; the store then refuses all further changes until the database is reopened.
+// A failure in the middle of Append() leaves the table half-changed until the transaction rolls
+// back (which replaces this object); until then the store refuses all further changes.
 class TableStore
 {
 public:

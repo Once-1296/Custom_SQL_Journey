@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <unordered_map>
@@ -41,8 +42,8 @@ enum class Access : std::uint8_t
 // the page changed, so it is written back before it leaves memory. Guards are move-only.
 //
 // A page can have one WriteGuard or any number of ReadGuards at a time, never both, so no guard
-// sees its page change underneath it. MapSQL is single-threaded until Part 9, so this is checked
-// with assertions rather than waited for.
+// sees its page change underneath it. A pool belongs to one connection, which one thread uses at
+// a time, so this is checked with assertions rather than waited for.
 template <Access kAccess>
 class PageGuard
 {
@@ -81,15 +82,16 @@ private:
 using ReadGuard = PageGuard<Access::kRead>;
 using WriteGuard = PageGuard<Access::kWrite>;
 
-// Caches pages of a PageFile in a fixed number of frames. When every frame is full, the CLOCK
-// algorithm picks a page to evict: a hand sweeps the frames, skipping pinned ones and giving
-// recently used ones a second chance. A changed page is written back before it is evicted.
+// Caches pages from a PageIo in up to a fixed number of frames, each frame's memory taken when it
+// is first used. When every frame is full, the CLOCK algorithm picks a page to evict: a hand
+// sweeps the frames, skipping pinned ones and giving recently used ones a second chance. A
+// changed page is written back before it is evicted.
 //
 // Page 0, the file header, is the Pager's business and never goes through the pool.
 class BufferPool
 {
 public:
-    BufferPool(PageFile &file, std::size_t frame_count);
+    BufferPool(PageIo &file, std::size_t frame_count);
     ~BufferPool();
     BufferPool(const BufferPool &) = delete;
     BufferPool &operator=(const BufferPool &) = delete;
@@ -102,6 +104,15 @@ public:
 
     // Writes every changed page to the file. Doesn't sync.
     Status FlushAll();
+    // Writes one changed page, which nothing may be writing to, if it is cached and changed.
+    Status Flush(PageId id);
+    // The changed pages, by number.
+    std::vector<PageId> DirtyPages() const;
+    bool IsDirty(PageId id) const;
+    // Forgets a cached page, changed or not, without writing it. Nothing may hold a guard on it.
+    void Discard(PageId id);
+    // Forgets every cached page.
+    void DiscardAll();
 
     const BufferPoolStats &Stats() const noexcept { return stats_; }
     std::size_t FrameCount() const noexcept { return frames_.size(); }
@@ -129,10 +140,10 @@ private:
     void Unpin(FrameId id) noexcept;
     std::span<std::byte> FrameData(FrameId id) noexcept;
 
-    PageFile &file_;
+    PageIo &file_;
     std::size_t page_size_;
     std::vector<Frame> frames_;
-    std::vector<std::byte> memory_;
+    std::vector<std::unique_ptr<std::byte[]>> memory_; // per frame, once used
     std::vector<FrameId> empty_frames_;
     std::unordered_map<PageId, FrameId> page_table_;
     std::size_t hand_ = 0;

@@ -56,10 +56,12 @@ add_library(mapsql_objects OBJECT
     storage/file.cpp
     storage/overflow.cpp
     storage/page_file.cpp
+    storage/page_store.cpp
     storage/pager.cpp
     storage/record.cpp
     storage/slotted_page.cpp
     storage/value_codec.cpp
+    storage/wal.cpp
     table/column_page.cpp
     table/table_store.cpp
     types/datetime.cpp
