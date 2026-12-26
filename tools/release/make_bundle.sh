@@ -13,7 +13,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 build=$(cd "${1:-$root/build/release}" && pwd)
-dist=${2:-$root/dist}
+dist=$(mkdir -p "${2:-$root/dist}" && cd "${2:-$root/dist}" && pwd)
 version=$("$build/tools/cli/mapsql" --version | awk '{print $NF}')
 name=mapsql-$version-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)
 work=$(mktemp -d)
@@ -66,11 +66,11 @@ tar -C "$work" -czf "$dist/$name.tar.gz" "$name"
 amalgamation=$work/mapsql-$version-amalgamation
 mkdir -p "$amalgamation"
 cp "$build/amalgamation/mapsql.cpp" "$root/include/mapsql.h" "$root/include/mapsql.hpp" "$amalgamation/"
-(cd "$work" && zip -qr "$dist/mapsql-$version-amalgamation.zip" "$(basename "$amalgamation")")
+(cd "$work" && python3 -m zipfile -c "$dist/mapsql-$version-amalgamation.zip" "$(basename "$amalgamation")")
 
 examples=$work/mapsql-$version-examples
 mkdir -p "$examples"
 cp -r "$bundle/examples/." "$examples/"
-(cd "$work" && zip -qr "$dist/mapsql-$version-examples.zip" "$(basename "$examples")")
+(cd "$work" && python3 -m zipfile -c "$dist/mapsql-$version-examples.zip" "$(basename "$examples")")
 
 (cd "$dist" && sha256sum mapsql-"$version"-* > SHA256SUMS && ls -la)
