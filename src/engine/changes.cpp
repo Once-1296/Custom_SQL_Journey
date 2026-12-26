@@ -632,6 +632,10 @@ Status ChangeApplier::Apply(PlanKind kind, Table &table, std::span<const RowId> 
         {
             MAPSQL_RETURN_IF_ERROR(table.CheckRow(row));
         }
+        if (kind == PlanKind::kDelete)
+        {
+            return table.DeleteMany(ids);
+        }
         for (std::size_t i = 0; i < std::max(ids.size(), rows.size()); ++i)
         {
             switch (kind)

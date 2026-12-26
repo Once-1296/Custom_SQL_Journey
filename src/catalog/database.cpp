@@ -565,6 +565,23 @@ Status Table::Delete(RowId id)
     return store_->Delete(id);
 }
 
+Status Table::DeleteMany(std::span<const RowId> ids)
+{
+    // A zone map keeps its bounds when rows go (ZoneMapIndex::Remove does nothing).
+    const bool values =
+        std::any_of(indexes_.begin(), indexes_.end(), [](const std::unique_ptr<TableIndex> &index)
+                    { return index->Kind() != IndexKind::kZoneMap; });
+    for (std::size_t i = 0; i < ids.size() && values; ++i)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const std::vector<Value> row, Get(ids[i]));
+        for (const std::unique_ptr<TableIndex> &index : indexes_)
+        {
+            MAPSQL_RETURN_IF_ERROR(index->Remove(row, ids[i]));
+        }
+    }
+    return store_->DeleteMany(ids);
+}
+
 Result<RowId> Table::Update(RowId id, std::span<const Value> row)
 {
     MAPSQL_RETURN_IF_ERROR(CheckRow(row));

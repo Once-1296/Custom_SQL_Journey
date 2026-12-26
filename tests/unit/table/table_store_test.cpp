@@ -470,12 +470,51 @@ TEST(TableStoreModelTest, RandomOperationsMatchAModel)
                 ASSERT_EQ(id->Value(), next_id++);
                 model[id->Value()] = std::move(row);
             }
-            else if (choice < 75)
+            else if (choice < 70)
             {
                 auto it = model.begin();
                 std::advance(it, static_cast<std::ptrdiff_t>(pick(0, model.size() - 1)));
                 ASSERT_TRUE(store->Delete(RowId(it->first)).IsOk());
                 model.erase(it);
+            }
+            else if (choice < 75)
+            {
+                // Several rows at once, in any order, now and then one that isn't live: those
+                // before it go, as one by one, and it fails.
+                std::vector<RowId> ids;
+                for (std::size_t n = pick(1, 40); n > 0; --n)
+                {
+                    ids.push_back(RowId(pick(0, next_id + 1)));
+                }
+                if (pick(0, 1) == 0)
+                {
+                    std::sort(ids.begin(), ids.end());
+                }
+                std::set<std::uint64_t> seen;
+                std::size_t live = 0;
+                while (live < ids.size() && model.contains(ids[live].Value()) &&
+                       seen.insert(ids[live].Value()).second)
+                {
+                    ++live;
+                }
+                const Status deleted = store->DeleteMany(ids);
+                for (std::size_t i = 0; i < live; ++i)
+                {
+                    model.erase(ids[i].Value());
+                }
+                if (live == ids.size())
+                {
+                    ASSERT_TRUE(deleted.IsOk()) << deleted;
+                }
+                else
+                {
+                    ASSERT_EQ(deleted.Code(), ErrorCode::kNotFound);
+                    // A failed change leaves the store refusing others until a rollback; start
+                    // again from the file as it is.
+                    store.reset();
+                    disk.Reopen();
+                    store = TableStore::Open(disk.Get(), root, types, layout).Value();
+                }
             }
             else if (choice < 92)
             {

@@ -95,6 +95,9 @@ public:
     Result<RowId> Append(std::span<const Value> row);
     // Deletes a live row: kNotFound if there is none with that ID.
     Status Delete(RowId id);
+    // Deletes these live rows, writing each row group's bitmap once per run of its rows: what
+    // Delete does row by row. kNotFound (with the rows before it deleted) for one that isn't live.
+    Status DeleteMany(std::span<const RowId> ids);
     Result<bool> IsLive(RowId id);
     // The listed columns of a live row, in the order listed.
     Status Get(RowId id, std::span<const std::uint32_t> columns, std::vector<Value> &out);

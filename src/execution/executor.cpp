@@ -1739,6 +1739,10 @@ public:
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
         MAPSQL_ASSIGN_OR_RETURN(DataChunk input, Drain(*child_));
+        if (kind_ == PlanKind::kDelete)
+        {
+            return InitDelete(std::move(input));
+        }
         // INSERT's input is the rows; UPDATE's and DELETE's start with the row ID.
         const bool has_id = kind_ != PlanKind::kInsert;
         std::vector<RowId> ids;
@@ -1791,6 +1795,40 @@ public:
     Result<bool> Next(DataChunk &out) override { return emitter_.Next(out); }
 
 private:
+    // DELETE: the IDs come from the first column, and the rest (the old rows, for RETURNING) go
+    // out as they came, without a Value made for each.
+    Status InitDelete(DataChunk input)
+    {
+        std::vector<RowId> ids;
+        ids.reserve(input.size);
+        for (std::size_t row = 0; row < input.size; ++row)
+        {
+            ids.emplace_back(static_cast<std::uint64_t>(input.columns[0].GetInteger(row)));
+        }
+        if (changes_ != nullptr)
+        {
+            MAPSQL_RETURN_IF_ERROR((*changes_)(kind_, table_, ids, {}));
+        }
+        else
+        {
+            MAPSQL_RETURN_IF_ERROR(table_.DeleteMany(ids));
+        }
+        DataChunk output;
+        if (input.columns.empty())
+        {
+            output.Initialize(Types()); // no rows came, not even the ID column
+        }
+        else
+        {
+            output.columns.assign(std::make_move_iterator(input.columns.begin() + 1),
+                                  std::make_move_iterator(input.columns.end()));
+            output.size = input.size;
+        }
+        const std::size_t count = output.size;
+        emitter_.Reset(std::move(output), Identity(count));
+        return Status::Ok();
+    }
+
     PlanKind kind_;
     Table &table_;
     OperatorPtr child_;

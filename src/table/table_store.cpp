@@ -513,6 +513,62 @@ Result<std::vector<bool>> TableStore::ReadDeleted(const RowGroupInfo &info)
     return deleted;
 }
 
+Status TableStore::DeleteMany(std::span<const RowId> ids)
+{
+    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    std::int64_t deleted = 0;
+    Status failed = Status::Ok();
+    for (std::size_t i = 0; i < ids.size() && failed.IsOk();)
+    {
+        const std::uint64_t index = ids[i].Value() / layout_.row_group_size;
+        if (!ids[i].IsValid() || index >= row_groups_.size())
+        {
+            failed = NoSuchRow(ids[i]);
+            break;
+        }
+        const PageId page = row_groups_[index];
+        MAPSQL_ASSIGN_OR_RETURN(RowGroupInfo info, ReadInfo(page));
+        std::vector<std::byte> bits(BitmapBytes(layout_.row_group_size));
+        if (info.bitmap.IsValid())
+        {
+            MAPSQL_ASSIGN_OR_RETURN(bits, ReadOverflow(pager_, info.bitmap, bits.size()));
+        }
+        std::uint32_t marked = 0;
+        for (; i < ids.size() && ids[i].Value() / layout_.row_group_size == index; ++i)
+        {
+            const std::uint64_t offset = ids[i].Value() % layout_.row_group_size;
+            if (offset >= info.rows || BitAt(bits, offset))
+            {
+                failed = NoSuchRow(ids[i]);
+                break;
+            }
+            bits[offset / 8] |= static_cast<std::byte>(1u << (offset % 8));
+            ++marked;
+        }
+        if (marked > 0)
+        {
+            if (info.bitmap.IsValid())
+            {
+                MAPSQL_RETURN_IF_ERROR(RewriteOverflow(pager_, info.bitmap, bits));
+            }
+            else
+            {
+                MAPSQL_ASSIGN_OR_RETURN(info.bitmap, WriteOverflow(pager_, bits));
+            }
+            info.deleted += marked;
+            MAPSQL_RETURN_IF_ERROR(WriteInfo(page, info));
+            deleted += marked;
+            live_rows_ -= marked;
+        }
+    }
+    // The rows deleted before a failure stay deleted, as one by one; the root counts them too.
+    if (deleted > 0)
+    {
+        MAPSQL_RETURN_IF_ERROR(UpdateRoot(-deleted, false));
+    }
+    return failed;
+}
+
 Result<bool> TableStore::IsLive(RowId id)
 {
     const std::uint64_t index = id.Value() / layout_.row_group_size;
