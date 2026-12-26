@@ -294,6 +294,25 @@ SELECT count(*) FROM accounts
 ----
 6
 
+# A statement that fails after changing something rolls back, and the connection's next one
+# still sees the latest commit.
+statement error a row of accounts breaks the CHECK constraint accounts_balance_check: balance >= 0
+FOR i IN 1 TO 2 DO
+  INSERT INTO accounts VALUES (100 + i, 'loop', 2 - 2 * i);
+END FOR
+
+connection default
+
+statement ok
+INSERT INTO accounts VALUES (30, 'zoe', 1)
+
+connection other
+
+query I
+SELECT count(*) FROM accounts WHERE id IN (30, 101)
+----
+1
+
 # Schema changes reach other connections too.
 connection default
 

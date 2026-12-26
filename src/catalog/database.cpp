@@ -753,11 +753,15 @@ Status Database::Commit()
 
 Status Database::Rollback()
 {
-    if (pager_->Rollback())
+    if (!pager_->Rollback())
     {
-        return Reload();
+        return Status::Ok();
     }
-    return Status::Ok();
+    // Reloading reads in a transaction of its own, which must end too: the next statement
+    // starts from the latest commit, not from the snapshot the reload read.
+    Status reloaded = Reload();
+    pager_->Rollback();
+    return reloaded;
 }
 
 Result<std::size_t> Database::Savepoint()
@@ -771,8 +775,9 @@ Status Database::RollbackTo(std::size_t savepoint)
     Result<bool> undone = pager_->RollbackTo(savepoint);
     if (!undone.IsOk())
     {
-        // The whole transaction was rolled back instead.
+        // The whole transaction was rolled back instead; the reload's own transaction ends too.
         static_cast<void>(Reload());
+        pager_->Rollback();
         return undone.GetStatus();
     }
     return *undone ? Reload() : Status::Ok();
