@@ -1,0 +1,3058 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A SQL database whose physical storage layout you choose, with ACID transactions, indexes, a server and bindings for six languages.">
+      
+      
+        <meta name="author" content="Awwab Wadekar">
+      
+      
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/lexical-structure/">
+      
+      
+        <link rel="prev" href="../../results/testing/">
+      
+      
+        <link rel="next" href="../expressions/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Lexical structure - MapSQL</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="cyan">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#lexical-structure" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="MapSQL" class="md-header__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            MapSQL
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Lexical structure
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="cyan"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="cyan"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guide/layouts/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../languages/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Languages
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../examples/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Examples
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../results/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Results
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../internals/storage/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Internals
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../decisions/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Decisions
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../release-notes/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Release notes
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="MapSQL" class="md-nav__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    MapSQL
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/indexes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Indexes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/transactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Transactions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/scripting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scripting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Users and privileges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running a server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../languages/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Languages
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Languages
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/cpp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C++
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/python/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/javascript/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JavaScript
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/go/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Go
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../results/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Results
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/apps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Example apps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing campaigns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#at-a-glance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        At a glance
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#source-text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Source text
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Source text">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#encoding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Encoding
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#lines-and-columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lines and columns
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whitespace-and-comments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Whitespace and comments
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Names">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#unquoted-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unquoted names
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quoted-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quoted names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keywords" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keywords
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#literals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Literals
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Literals">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#strings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Strings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#numbers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Numbers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#blobs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Blobs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#true-false-and-null" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TRUE, FALSE and NULL
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#parameters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Parameters
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operators-and-punctuation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operators and punctuation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#statement-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statement boundaries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lexical-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lexical errors
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Lexical errors">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-errors-are-shown" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How errors are shown
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exact-token-grammar" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exact token grammar
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Layout maps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../c-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Internals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#at-a-glance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        At a glance
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#source-text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Source text
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Source text">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#encoding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Encoding
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#lines-and-columns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lines and columns
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whitespace-and-comments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Whitespace and comments
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Names">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#unquoted-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unquoted names
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#quoted-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Quoted names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keywords" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keywords
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#literals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Literals
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Literals">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#strings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Strings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#numbers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Numbers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#blobs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Blobs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#true-false-and-null" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TRUE, FALSE and NULL
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#parameters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Parameters
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operators-and-punctuation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operators and punctuation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#statement-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statement boundaries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lexical-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lexical errors
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Lexical errors">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-errors-are-shown" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How errors are shown
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exact-token-grammar" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exact token grammar
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="lexical-structure">Lexical structure<a class="headerlink" href="#lexical-structure" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Status: v0, accepted on 2026-12-24.</strong> The lexer is built and tested against this page; the test
+files in <code>tests/lexer/</code> follow its sections.</p>
+</blockquote>
+<p>Before MapSQL can understand a query, a script or a string passed through a language binding, it
+splits the text into <strong>tokens</strong>: keywords, names, literals, operators and punctuation. This page
+defines those rules. Later chapters define how tokens combine into statements, what types literals
+get, and what operators do.</p>
+<h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1">-- A line comment.</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="k">SELECT</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="ss">"Customer Name"</span><span class="p">,</span><span class="w"> </span><span class="n">amount</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">2</span><span class="p">.</span><span class="mi">5</span><span class="n">e</span><span class="o">-</span><span class="mi">1</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">quarter</span><span class="w"> </span><span class="cm">/* block comments /* nest */ */</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">o</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="k">WHERE</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'it''s shipped'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">region</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">:</span><span class="n">region</span><span class="p">;</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Text</th>
+<th>Token</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SELECT</code>, <code>AS</code>, <code>FROM</code>, <code>WHERE</code>, <code>AND</code></td>
+<td>keywords, in any letter case</td>
+</tr>
+<tr>
+<td><code>o</code>, <code>id</code>, <code>amount</code>, <code>quarter</code>, <code>orders</code>, <code>status</code></td>
+<td>names, folded to lowercase</td>
+</tr>
+<tr>
+<td><code>"Customer Name"</code></td>
+<td>a quoted name, kept exactly as written</td>
+</tr>
+<tr>
+<td><code>2.5e-1</code></td>
+<td>a number</td>
+</tr>
+<tr>
+<td><code>'it''s shipped'</code></td>
+<td>a string whose value is <code>it's shipped</code></td>
+</tr>
+<tr>
+<td><code>?</code>, <code>:region</code></td>
+<td>parameters, filled in by the application</td>
+</tr>
+<tr>
+<td><code>.</code> <code>,</code> <code>*</code> <code>=</code> <code>&gt;</code> <code>;</code></td>
+<td>operators and punctuation</td>
+</tr>
+<tr>
+<td><code>-- …</code>, <code>/* … */</code></td>
+<td>comments</td>
+</tr>
+</tbody>
+</table>
+<h2 id="decisions">Decisions<a class="headerlink" href="#decisions" title="Permanent link">&para;</a></h2>
+<p>These are the choices that shape how MapSQL reads text, with the alternatives that were considered.
+They were reviewed and accepted on 2026-12-24.</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Rule</th>
+<th>Alternatives</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Letter case of names</td>
+<td>Unquoted names fold to lowercase. Quoted names are exact</td>
+<td>Keep the spelling and compare case-insensitively (SQLite); fold to uppercase (standard SQL, Oracle)</td>
+<td>Each name has one spelling inside the database, the rule is easy to predict, and quoting gives exact control. PostgreSQL does the same</td>
+</tr>
+<tr>
+<td>Non-ASCII letters in names</td>
+<td>Allowed only in quoted names (for now)</td>
+<td>Allow Unicode letters unquoted</td>
+<td>Avoids look-alike characters (Cyrillic <code>а</code> vs Latin <code>a</code>) and invisible ones. This can be relaxed later without breaking existing code</td>
+</tr>
+<tr>
+<td>Strings</td>
+<td>Only <code>''</code> is special; a backslash is an ordinary character</td>
+<td>Backslash escapes (<code>E'\n'</code> in PostgreSQL, <code>'\n'</code> in MySQL)</td>
+<td>Standard SQL. Windows paths and regular expressions stay readable. Escape strings can be added later as a separate <code>E'…'</code> form</td>
+</tr>
+<tr>
+<td>Block comments</td>
+<td>They nest</td>
+<td>No nesting (SQLite, C)</td>
+<td>You can comment out code that already contains comments</td>
+</tr>
+<tr>
+<td>Number spellings</td>
+<td><code>_</code> digit separators; <code>0x</code>, <code>0o</code> and <code>0b</code> prefixes</td>
+<td>Decimal digits only</td>
+<td>Readable large numbers and bit masks, spelled the same as in PostgreSQL 16, Python, Rust and JavaScript</td>
+</tr>
+<tr>
+<td>Negative numbers</td>
+<td><code>-5</code> is the minus operator applied to <code>5</code></td>
+<td>Negative literals made by the lexer (as in v1)</td>
+<td><code>a-5</code> must stay a subtraction</td>
+</tr>
+<tr>
+<td>Parameters</td>
+<td><code>?</code>, <code>?N</code> and <code>:name</code></td>
+<td>Also <code>@name</code>, <code>$name</code>, <code>$1</code></td>
+<td><code>?</code> and <code>:name</code> work with the SQLite drivers in all six target languages, so habits carry over. <code>@</code> and <code>$</code> stay free for later</td>
+</tr>
+<tr>
+<td>Name length</td>
+<td>At most 255 bytes; a longer name is an error</td>
+<td>Truncate (PostgreSQL cuts names at 63 bytes)</td>
+<td>Silent truncation can make two different names collide</td>
+</tr>
+<tr>
+<td>"Not equal"</td>
+<td>Both <code>&lt;&gt;</code> and <code>!=</code></td>
+<td>Only <code>&lt;&gt;</code> (standard SQL)</td>
+<td><code>!=</code> is what most programmers type</td>
+</tr>
+<tr>
+<td>Powers</td>
+<td><code>**</code> raises to a power (<code>2 ** 10</code> is 1024); <code>^</code> is bitwise XOR</td>
+<td><code>^</code> for powers (PostgreSQL)</td>
+<td><code>^</code> keeps its meaning from C and v1, and <code>**</code> reads like Python. A <code>POWER()</code> function will exist too</td>
+</tr>
+<tr>
+<td>Reserved keywords</td>
+<td>Only the core clause words (61 of them)</td>
+<td>Reserve every keyword</td>
+<td>Common column names such as <code>key</code>, <code>user</code>, <code>type</code> and <code>value</code> work unquoted</td>
+</tr>
+<tr>
+<td>Unused characters</td>
+<td><code>@</code>, <code>#</code>, <code>$</code>, <code>`</code>, <code>[</code>, <code>]</code>, <code>{</code>, <code>}</code>, <code>\</code> and a lone <code>!</code> are errors</td>
+<td>Ignore them, or give them meanings now</td>
+<td>They're kept free for later syntax (JSON paths, arrays). Giving them a meaning later can't change what working code means</td>
+</tr>
+</tbody>
+</table>
+<h2 id="source-text">Source text<a class="headerlink" href="#source-text" title="Permanent link">&para;</a></h2>
+<h3 id="encoding">Encoding<a class="headerlink" href="#encoding" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Text is UTF-8. A byte-order mark at the very start is ignored.</li>
+<li>Invalid UTF-8 is an error.</li>
+<li>The NUL character (U+0000) is not allowed anywhere. Binary data belongs in a <a href="#blobs">blob literal</a>.</li>
+<li>Outside string literals, quoted names and comments, only ASCII characters may appear.</li>
+</ul>
+<h3 id="lines-and-columns">Lines and columns<a class="headerlink" href="#lines-and-columns" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A line ends at LF, at CR LF, or at a lone CR.</li>
+<li>Error messages give positions as <code>line:column</code>, both counted from 1. A column counts characters
+  (Unicode code points), so <code>é</code> and a tab are one column each.</li>
+</ul>
+<h2 id="whitespace-and-comments">Whitespace and comments<a class="headerlink" href="#whitespace-and-comments" title="Permanent link">&para;</a></h2>
+<p><strong>Whitespace</strong> is space, tab, line feed, carriage return, form feed and vertical tab.</p>
+<p><strong>Comments</strong> come in two forms:</p>
+<ul>
+<li><code>--</code> starts a comment that runs to the end of the line.</li>
+<li><code>/*</code> starts a block comment that runs to the matching <code>*/</code>. A block comment may span lines and may
+  contain other block comments: <code>/* outer /* inner */ still a comment */</code>.</li>
+</ul>
+<p>Whitespace and comments separate tokens and otherwise have no meaning. The lexer still keeps them
+(as <em>trivia</em> attached to the neighboring tokens), so the formatter, the shell's highlighting and
+editor tools can reproduce the text exactly.</p>
+<blockquote>
+<p><strong>Watch out:</strong> <code>--</code> always starts a comment, so <code>x--1</code> is <code>x</code> followed by a comment. Write
+<code>x - -1</code>.</p>
+</blockquote>
+<h2 id="names">Names<a class="headerlink" href="#names" title="Permanent link">&para;</a></h2>
+<p>Names (identifiers) refer to tables, columns, functions, variables and other objects.</p>
+<h3 id="unquoted-names">Unquoted names<a class="headerlink" href="#unquoted-names" title="Permanent link">&para;</a></h3>
+<p>An unquoted name is a letter (<code>A</code>–<code>Z</code>, <code>a</code>–<code>z</code>) or underscore, followed by any number of letters,
+digits and underscores.</p>
+<ul>
+<li><strong>Case-insensitive.</strong> The name is folded to lowercase: <code>Orders</code>, <code>ORDERS</code> and <code>orders</code> all mean
+  <code>orders</code>. Folding uses ASCII rules only, so the result never depends on the computer's language
+  settings.</li>
+<li><strong>Results show the folded name.</strong> <code>SELECT Amount FROM orders</code> produces a column called <code>amount</code>.
+  To keep capitals, quote the alias: <code>SELECT amount AS "Amount"</code>.</li>
+<li>A word that is a <a href="#keywords">keyword</a> is read as that keyword.</li>
+<li>At most 255 bytes long.</li>
+</ul>
+<h3 id="quoted-names">Quoted names<a class="headerlink" href="#quoted-names" title="Permanent link">&para;</a></h3>
+<p>A quoted name is any text between double quotes.</p>
+<ul>
+<li><strong>Exact and case-sensitive.</strong> <code>"Orders"</code> and <code>orders</code> are different names; <code>"orders"</code> and <code>orders</code>
+  are the same name.</li>
+<li>It may contain any character except NUL, including spaces, keywords and non-ASCII letters:
+  <code>"order date"</code>, <code>"select"</code>, <code>"café"</code>.</li>
+<li>Two double quotes stand for one: <code>"say ""hi"""</code> is the name <code>say "hi"</code>.</li>
+<li>It must not be empty, and it can be at most 255 bytes long.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Written</th>
+<th>Name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>users</code></td>
+<td><code>users</code></td>
+</tr>
+<tr>
+<td><code>Users</code></td>
+<td><code>users</code></td>
+</tr>
+<tr>
+<td><code>"Users"</code></td>
+<td><code>Users</code></td>
+</tr>
+<tr>
+<td><code>"users"</code></td>
+<td><code>users</code></td>
+</tr>
+<tr>
+<td><code>"two words"</code></td>
+<td><code>two words</code></td>
+</tr>
+<tr>
+<td><code>"say ""hi"""</code></td>
+<td><code>say "hi"</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="keywords">Keywords<a class="headerlink" href="#keywords" title="Permanent link">&para;</a></h2>
+<p>Keywords are words with a fixed meaning, such as <code>SELECT</code>, <code>FROM</code> and <code>WHERE</code>. Like unquoted names,
+they are case-insensitive: <code>select</code>, <code>Select</code> and <code>SELECT</code> are the same keyword.</p>
+<ul>
+<li>A <strong>reserved</strong> keyword can only be used as a name when it is quoted: <code>SELECT "order" FROM t</code>.</li>
+<li>Every other keyword is a keyword only where the grammar expects one, and an ordinary name
+  everywhere else. That is why a column can be called <code>key</code>, <code>user</code> or <code>index</code>.</li>
+</ul>
+<p>The reserved keywords in v0 are the core SQL clause words below. The grammar chapters add keywords
+as each statement is specified, including the scripting, transaction and access-control ones, and
+decide which of those are reserved.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>ALL        ALTER      AND        AS         ASC        BETWEEN
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>BY         CASE       CAST       CHECK      CONSTRAINT CREATE
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>CROSS      DEFAULT    DELETE     DESC       DISTINCT   DROP
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>ELSE       END        EXCEPT     EXISTS     FALSE      FOREIGN
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>FROM       FULL       GROUP      HAVING     IN         INNER
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>INSERT     INTERSECT  INTO       IS         JOIN       LEFT
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>LIKE       LIMIT      NOT        NULL       OFFSET     ON
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>OR         ORDER      OUTER      PRIMARY    REFERENCES RIGHT
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>SELECT     SET        TABLE      THEN       TRUE       UNION
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>UNIQUE     UPDATE     USING      VALUES     WHEN       WHERE
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>WITH
+</code></pre></div>
+<h2 id="literals">Literals<a class="headerlink" href="#literals" title="Permanent link">&para;</a></h2>
+<h3 id="strings">Strings<a class="headerlink" href="#strings" title="Permanent link">&para;</a></h3>
+<p>A string literal is text between single quotes.</p>
+<ul>
+<li>Two single quotes stand for one: <code>'it''s'</code> is the string <code>it's</code>.</li>
+<li>A string may span lines; its line breaks are part of the value, exactly as written.</li>
+<li>A backslash is an ordinary character: <code>'C:\temp'</code> is <code>C:\temp</code>.</li>
+<li>It may contain any character except NUL.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Written</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>'hello'</code></td>
+<td><code>hello</code></td>
+</tr>
+<tr>
+<td><code>''</code></td>
+<td>the empty string</td>
+</tr>
+<tr>
+<td><code>'it''s'</code></td>
+<td><code>it's</code></td>
+</tr>
+<tr>
+<td><code>'C:\temp'</code></td>
+<td><code>C:\temp</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="numbers">Numbers<a class="headerlink" href="#numbers" title="Permanent link">&para;</a></h3>
+<p><strong>Integers</strong> can be written in four bases.</p>
+<table>
+<thead>
+<tr>
+<th>Base</th>
+<th>Examples</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decimal</td>
+<td><code>42</code>, <code>007</code>, <code>1_000_000</code></td>
+<td>42, 7, 1000000</td>
+</tr>
+<tr>
+<td>Hexadecimal</td>
+<td><code>0xFF</code>, <code>0x_dead_beef</code></td>
+<td>255, 3735928559</td>
+</tr>
+<tr>
+<td>Octal</td>
+<td><code>0o755</code></td>
+<td>493</td>
+</tr>
+<tr>
+<td>Binary</td>
+<td><code>0b1010_0101</code></td>
+<td>165</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Decimal numbers</strong> have a fractional part, an exponent, or both: <code>3.14</code>, <code>.5</code>, <code>5.</code>, <code>1e6</code>,
+<code>2.5E-3</code>, <code>6.022_140e23</code>.</p>
+<ul>
+<li><code>_</code> may separate digits. It goes between two digits or right after a <code>0x</code>, <code>0o</code> or <code>0b</code> prefix,
+  never twice in a row, and it doesn't change the value.</li>
+<li>Prefixes and exponent markers are case-insensitive: <code>0XFF</code> and <code>1E6</code> are fine.</li>
+<li><strong>A number has no sign.</strong> <code>-5</code> is the minus operator applied to <code>5</code>. The parser folds such pairs,
+  so <code>-9223372036854775808</code> still fits in a 64-bit integer.</li>
+<li><strong>A number can't run straight into a name.</strong> <code>123abc</code>, <code>0x1G</code> and <code>1_</code> are errors.</li>
+<li>How big a literal may be, and which type it gets, is defined in the Types chapter. The lexer only
+  checks the spelling.</li>
+</ul>
+<h3 id="blobs">Blobs<a class="headerlink" href="#blobs" title="Permanent link">&para;</a></h3>
+<p>A blob literal is <code>X</code> or <code>x</code> immediately followed by single-quoted hexadecimal digits, two per byte,
+with no spaces: <code>X'CAFE'</code> is the two bytes <code>CA FE</code>, and <code>X''</code> is an empty blob.</p>
+<h3 id="true-false-and-null">TRUE, FALSE and NULL<a class="headerlink" href="#true-false-and-null" title="Permanent link">&para;</a></h3>
+<p><code>TRUE</code>, <code>FALSE</code> and <code>NULL</code> are keywords, read in any letter case like every keyword.</p>
+<h2 id="parameters">Parameters<a class="headerlink" href="#parameters" title="Permanent link">&para;</a></h2>
+<p>A parameter is a placeholder that an application fills in when it runs a prepared statement.</p>
+<table>
+<thead>
+<tr>
+<th>Written</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>?</code></td>
+<td>the next positional parameter</td>
+</tr>
+<tr>
+<td><code>?3</code></td>
+<td>positional parameter number 3 (from 1 to 65535)</td>
+</tr>
+<tr>
+<td><code>:region</code></td>
+<td>the parameter named <code>region</code></td>
+</tr>
+</tbody>
+</table>
+<p>A parameter name follows the spelling rules of unquoted names but is <strong>not</strong> folded: <code>:Region</code> and
+<code>:region</code> are different parameters. Applications supply parameters from their own case-sensitive
+names, such as Python dictionary keys.</p>
+<h2 id="operators-and-punctuation">Operators and punctuation<a class="headerlink" href="#operators-and-punctuation" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>+</code> <code>-</code> <code>*</code> <code>/</code> <code>%</code></td>
+<td>arithmetic; <code>*</code> also means "all columns" in <code>SELECT *</code></td>
+</tr>
+<tr>
+<td><code>**</code></td>
+<td>raises to a power: <code>2 ** 10</code> is 1024</td>
+</tr>
+<tr>
+<td><code>=</code></td>
+<td>equality; assignment in <code>SET</code> and <code>LET</code></td>
+</tr>
+<tr>
+<td><code>&lt;&gt;</code> <code>!=</code></td>
+<td>not equal (two spellings of one operator)</td>
+</tr>
+<tr>
+<td><code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td>
+<td>ordering comparisons</td>
+</tr>
+<tr>
+<td><code>\|\|</code></td>
+<td>string concatenation</td>
+</tr>
+<tr>
+<td><code>&amp;</code> <code>\|</code> <code>^</code> <code>~</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code></td>
+<td>bitwise AND, OR, XOR, NOT, shift left and shift right</td>
+</tr>
+<tr>
+<td><code>::</code></td>
+<td>cast shorthand: <code>price::BIGINT</code> means <code>CAST(price AS BIGINT)</code></td>
+</tr>
+<tr>
+<td><code>(</code> <code>)</code></td>
+<td>grouping and argument lists</td>
+</tr>
+<tr>
+<td><code>,</code></td>
+<td>separates list items</td>
+</tr>
+<tr>
+<td><code>.</code></td>
+<td>qualifies a name: <code>orders.id</code></td>
+</tr>
+<tr>
+<td><code>;</code></td>
+<td>ends a statement</td>
+</tr>
+</tbody>
+</table>
+<p>Operator precedence is defined in the Expressions chapter.</p>
+<p><strong>Longest match.</strong> The lexer always reads the longest token that fits. <code>&lt;=</code> is one token rather than
+<code>&lt;</code> and <code>=</code>, and <code>a&lt;-1</code> is <code>a</code>, <code>&lt;</code>, <code>-</code> and <code>1</code>, because <code>&lt;-</code> is not a token. Likewise <code>**</code> is one
+token, and <code>***</code> is <code>**</code> followed by <code>*</code>.</p>
+<h2 id="statement-boundaries">Statement boundaries<a class="headerlink" href="#statement-boundaries" title="Permanent link">&para;</a></h2>
+<p>A <code>;</code> ends a statement. Statements that contain other statements, such as scripting blocks written
+<code>IF … END IF;</code> or <code>FOR … END FOR;</code>, end at the <code>;</code> after their closing keyword. That is why the
+shell asks the parser, not just the lexer, whether your input is complete before it runs it.</p>
+<h2 id="lexical-errors">Lexical errors<a class="headerlink" href="#lexical-errors" title="Permanent link">&para;</a></h2>
+<p>The lexer reports every error it finds and then carries on, so one mistake doesn't hide the next.
+Each error points at the exact text that caused it. The wording below is indicative; the tests pin
+down the exact messages.</p>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>Example</th>
+<th>Message (roughly)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unterminated string</td>
+<td><code>'abc</code></td>
+<td>unterminated string literal</td>
+</tr>
+<tr>
+<td>Unterminated quoted name</td>
+<td><code>"abc</code></td>
+<td>unterminated quoted name</td>
+</tr>
+<tr>
+<td>Empty quoted name</td>
+<td><code>""</code></td>
+<td>empty quoted name</td>
+</tr>
+<tr>
+<td>Unterminated block comment</td>
+<td><code>/* abc</code></td>
+<td>unterminated block comment</td>
+</tr>
+<tr>
+<td>Unused character</td>
+<td><code>@</code>, <code>#</code>, <code>$</code>, <code>[</code>, <code>{</code>, <code>\</code></td>
+<td>unexpected character <code>@</code></td>
+</tr>
+<tr>
+<td>A lone <code>!</code></td>
+<td><code>!x</code></td>
+<td>unexpected character <code>!</code> (use <code>NOT</code>, or <code>!=</code> for "not equal")</td>
+</tr>
+<tr>
+<td>Non-ASCII outside quotes</td>
+<td><code>café</code></td>
+<td>unexpected character <code>é</code> (U+00E9); quote names that use non-ASCII letters</td>
+</tr>
+<tr>
+<td>A number running into a name</td>
+<td><code>123abc</code>, <code>0x1G</code></td>
+<td>invalid number</td>
+</tr>
+<tr>
+<td>A misplaced underscore</td>
+<td><code>1_</code>, <code>1__0</code></td>
+<td><code>_</code> must separate digits</td>
+</tr>
+<tr>
+<td>Missing digits</td>
+<td><code>0x</code>, <code>0x_</code>, <code>1e</code>, <code>1e+</code></td>
+<td>missing digits</td>
+</tr>
+<tr>
+<td>A digit outside the base</td>
+<td><code>0b102</code>, <code>0o8</code></td>
+<td>invalid digit for a binary/octal number</td>
+</tr>
+<tr>
+<td>An odd number of blob digits</td>
+<td><code>X'ABC'</code></td>
+<td>a blob needs two hex digits per byte</td>
+</tr>
+<tr>
+<td>A non-hex blob character</td>
+<td><code>X'GG'</code></td>
+<td>invalid character in blob literal</td>
+</tr>
+<tr>
+<td>Unterminated blob</td>
+<td><code>X'AB</code></td>
+<td>unterminated blob literal</td>
+</tr>
+<tr>
+<td>A space-like character</td>
+<td>U+00A0 (no-break space)</td>
+<td>unexpected space-like character U+00A0; use an ordinary space</td>
+</tr>
+<tr>
+<td>A parameter number out of range</td>
+<td><code>?0</code>, <code>?65536</code></td>
+<td>parameter numbers run from 1 to 65535</td>
+</tr>
+<tr>
+<td>A long name</td>
+<td>256 or more bytes</td>
+<td>name longer than 255 bytes</td>
+</tr>
+<tr>
+<td>Invalid UTF-8</td>
+<td>the byte <code>FF</code></td>
+<td>invalid UTF-8</td>
+</tr>
+<tr>
+<td>A NUL character</td>
+<td>U+0000</td>
+<td>NUL characters are not allowed</td>
+</tr>
+</tbody>
+</table>
+<p>An unterminated string, quoted name, blob or comment runs to the end of the text, and the error
+points at where it started.</p>
+<h3 id="how-errors-are-shown">How errors are shown<a class="headerlink" href="#how-errors-are-shown" title="Permanent link">&para;</a></h3>
+<p>Errors are printed in the style of the Rust compiler, with the line and a marker under the problem:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>error: unterminated string literal
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a> --&gt; query.sql:2:14
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>  |
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>2 | WHERE name = 'Ada;
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>  |              ^ the string starts here and is never closed
+</code></pre></div>
+<h2 id="exact-token-grammar">Exact token grammar<a class="headerlink" href="#exact-token-grammar" title="Permanent link">&para;</a></h2>
+<p>For implementers and reviewers, the same rules in EBNF. <code>{ … }</code> repeats zero or more times, <code>[ … ]</code>
+is optional and <code>|</code> separates alternatives.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">letter        </span><span class="o">=</span> <span class="s2">"A"</span> <span class="err">…</span> <span class="s2">"Z"</span> <span class="p">|</span> <span class="s2">"a"</span> <span class="err">…</span> <span class="s2">"z"</span> <span class="p">;</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="k">digit         </span><span class="o">=</span> <span class="s2">"0"</span> <span class="err">…</span> <span class="s2">"9"</span> <span class="p">;</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="k">hex_digit     </span><span class="o">=</span> <span class="k">digit </span><span class="p">|</span> <span class="s2">"A"</span> <span class="err">…</span> <span class="s2">"F"</span> <span class="p">|</span> <span class="s2">"a"</span> <span class="err">…</span> <span class="s2">"f"</span> <span class="p">;</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="k">oct_digit     </span><span class="o">=</span> <span class="s2">"0"</span> <span class="err">…</span> <span class="s2">"7"</span> <span class="p">;</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="k">bin_digit     </span><span class="o">=</span> <span class="s2">"0"</span> <span class="p">|</span> <span class="s2">"1"</span> <span class="p">;</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="k">unquoted_name </span><span class="o">=</span> <span class="p">(</span> <span class="k">letter </span><span class="p">|</span> <span class="s2">"_"</span> <span class="p">)</span> <span class="p">{</span> <span class="k">letter </span><span class="p">|</span> <span class="k">digit </span><span class="p">|</span> <span class="s2">"_"</span> <span class="p">}</span> <span class="p">;</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="k">quoted_name   </span><span class="o">=</span> <span class="s1">'"'</span> <span class="p">{</span> <span class="k">character - </span><span class="p">(</span> <span class="s1">'"'</span> <span class="p">|</span> <span class="k">NUL </span><span class="p">)</span> <span class="p">|</span> <span class="s1">'""'</span> <span class="p">}</span> <span class="s1">'"'</span> <span class="p">;</span>      <span class="cm">(* not empty *)</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="k">string        </span><span class="o">=</span> <span class="s2">"'"</span> <span class="p">{</span> <span class="k">character - </span><span class="p">(</span> <span class="s2">"'"</span> <span class="p">|</span> <span class="k">NUL </span><span class="p">)</span> <span class="p">|</span> <span class="s2">"''"</span> <span class="p">}</span> <span class="s2">"'"</span> <span class="p">;</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="k">blob          </span><span class="o">=</span> <span class="p">(</span> <span class="s2">"X"</span> <span class="p">|</span> <span class="s2">"x"</span> <span class="p">)</span> <span class="s2">"'"</span> <span class="p">{</span> <span class="k">hex_digit hex_digit </span><span class="p">}</span> <span class="s2">"'"</span> <span class="p">;</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="k">digits        </span><span class="o">=</span> <span class="k">digit </span><span class="p">{</span> <span class="p">[</span> <span class="s2">"_"</span> <span class="p">]</span> <span class="k">digit </span><span class="p">}</span> <span class="p">;</span>
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="k">integer       </span><span class="o">=</span> <span class="k">digits</span>
+<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>              <span class="p">|</span> <span class="s2">"0"</span> <span class="p">(</span> <span class="s2">"x"</span> <span class="p">|</span> <span class="s2">"X"</span> <span class="p">)</span> <span class="p">[</span> <span class="s2">"_"</span> <span class="p">]</span> <span class="k">hex_digit </span><span class="p">{</span> <span class="p">[</span> <span class="s2">"_"</span> <span class="p">]</span> <span class="k">hex_digit </span><span class="p">}</span>
+<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>              <span class="p">|</span> <span class="s2">"0"</span> <span class="p">(</span> <span class="s2">"o"</span> <span class="p">|</span> <span class="s2">"O"</span> <span class="p">)</span> <span class="p">[</span> <span class="s2">"_"</span> <span class="p">]</span> <span class="k">oct_digit </span><span class="p">{</span> <span class="p">[</span> <span class="s2">"_"</span> <span class="p">]</span> <span class="k">oct_digit </span><span class="p">}</span>
+<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>              <span class="p">|</span> <span class="s2">"0"</span> <span class="p">(</span> <span class="s2">"b"</span> <span class="p">|</span> <span class="s2">"B"</span> <span class="p">)</span> <span class="p">[</span> <span class="s2">"_"</span> <span class="p">]</span> <span class="k">bin_digit </span><span class="p">{</span> <span class="p">[</span> <span class="s2">"_"</span> <span class="p">]</span> <span class="k">bin_digit </span><span class="p">}</span> <span class="p">;</span>
+<a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="k">decimal       </span><span class="o">=</span> <span class="k">digits </span><span class="s2">"."</span> <span class="p">[</span> <span class="k">digits </span><span class="p">]</span> <span class="p">[</span> <span class="k">exponent </span><span class="p">]</span>
+<a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a>              <span class="p">|</span> <span class="s2">"."</span> <span class="k">digits </span><span class="p">[</span> <span class="k">exponent </span><span class="p">]</span>
+<a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>              <span class="p">|</span> <span class="k">digits exponent </span><span class="p">;</span>
+<a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="k">exponent      </span><span class="o">=</span> <span class="p">(</span> <span class="s2">"e"</span> <span class="p">|</span> <span class="s2">"E"</span> <span class="p">)</span> <span class="p">[</span> <span class="s2">"+"</span> <span class="p">|</span> <span class="s2">"-"</span> <span class="p">]</span> <span class="k">digits </span><span class="p">;</span>
+<a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>
+<a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="k">parameter     </span><span class="o">=</span> <span class="s2">"?"</span> <span class="p">{</span> <span class="k">digit </span><span class="p">}</span> <span class="p">|</span> <span class="s2">":"</span> <span class="k">unquoted_name </span><span class="p">;</span>
+<a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a>
+<a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="k">operator      </span><span class="o">=</span> <span class="s2">"+"</span> <span class="p">|</span> <span class="s2">"-"</span> <span class="p">|</span> <span class="s2">"*"</span> <span class="p">|</span> <span class="s2">"**"</span> <span class="p">|</span> <span class="s2">"/"</span> <span class="p">|</span> <span class="s2">"%"</span> <span class="p">|</span> <span class="s2">"="</span> <span class="p">|</span> <span class="s2">"&lt;&gt;"</span> <span class="p">|</span> <span class="s2">"!="</span> <span class="p">|</span> <span class="s2">"&lt;"</span> <span class="p">|</span> <span class="s2">"&lt;="</span> <span class="p">|</span> <span class="s2">"&gt;"</span> <span class="p">|</span> <span class="s2">"&gt;="</span>
+<a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a>              <span class="p">|</span> <span class="s2">"||"</span> <span class="p">|</span> <span class="s2">"&amp;"</span> <span class="p">|</span> <span class="s2">"|"</span> <span class="p">|</span> <span class="s2">"^"</span> <span class="p">|</span> <span class="s2">"~"</span> <span class="p">|</span> <span class="s2">"&lt;&lt;"</span> <span class="p">|</span> <span class="s2">"&gt;&gt;"</span> <span class="p">|</span> <span class="s2">"::"</span> <span class="p">;</span>
+<a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a><span class="k">punctuation   </span><span class="o">=</span> <span class="s2">"("</span> <span class="p">|</span> <span class="s2">")"</span> <span class="p">|</span> <span class="s2">","</span> <span class="p">|</span> <span class="s2">"."</span> <span class="p">|</span> <span class="s2">";"</span> <span class="p">;</span>
+<a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a>
+<a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="k">line_comment  </span><span class="o">=</span> <span class="s2">"--"</span> <span class="p">{</span> <span class="k">character - line_break </span><span class="p">}</span> <span class="p">;</span>
+<a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a><span class="k">block_comment </span><span class="o">=</span> <span class="s2">"/*"</span> <span class="p">{</span> <span class="k">block_comment </span><span class="p">|</span> <span class="ni">? any text without "/*" or "*/" ?</span> <span class="p">}</span> <span class="s2">"*/"</span> <span class="p">;</span>
+</code></pre></div>
+<p>Where these rules overlap, the longest match wins. A number followed directly by a letter, digit or
+underscore it can't absorb is an error.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../../results/testing/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Testing campaigns">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Testing campaigns
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../expressions/" class="md-footer__link md-footer__link--next" aria-label="Next: Expressions">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Expressions
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.footer", "navigation.indexes", "search.highlight", "search.suggest", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
