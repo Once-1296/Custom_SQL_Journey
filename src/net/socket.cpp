@@ -46,6 +46,12 @@ bool WouldBlock()
     return WSAGetLastError() == WSAEWOULDBLOCK;
 }
 
+bool PeerClosed()
+{
+    const int error = WSAGetLastError();
+    return error == WSAECONNRESET || error == WSAECONNABORTED;
+}
+
 // Winsock needs starting once per process.
 Status StartNetwork()
 {
@@ -84,6 +90,11 @@ bool WouldBlock()
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 }
 
+bool PeerClosed()
+{
+    return errno == ECONNRESET || errno == EPIPE;
+}
+
 Status StartNetwork()
 {
     return Status::Ok();
@@ -107,8 +118,15 @@ void Prepare(RawHandle raw)
 #endif
 }
 
+// A failed send or receive. The other side closing the connection is the same however the
+// system reports it: an end of file, or (macOS and Windows, when the request was already on its
+// way) a reset.
 Status Failed(const std::string &what)
 {
+    if (PeerClosed())
+    {
+        return Status(ErrorCode::kIoError, "the connection was closed");
+    }
     return Status(ErrorCode::kIoError, what + ": " + LastError());
 }
 
