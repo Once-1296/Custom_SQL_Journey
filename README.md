@@ -25,7 +25,8 @@ column groups or PAX), while queries stay plain SQL.
 **[Example apps](examples/apps/README.md)**
 
 The finished v1 (`bsql`) lives on [`main`](https://github.com/Once-1296/Custom_SQL_Journey/tree/main)
-and in the v1.0.1 release.
+and on the [`releases/v_1_0_1`](https://github.com/Once-1296/Custom_SQL_Journey/tree/releases/v_1_0_1)
+branch.
 
 ## Quick start
 
