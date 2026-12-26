@@ -21,7 +21,8 @@ done
 git archive --format=zip --prefix=shop-examples/ -o "$downloads/shop-examples.zip" HEAD:examples \
     c cpp go javascript python rust README.md expected.txt
 if [[ "${1:-}" == deploy ]]; then
-    mike deploy --update-aliases "${2:?the version to deploy}" latest
+    # A copy, not a symlink, for "latest": GitHub Pages may not follow symlinks.
+    mike deploy --update-aliases --alias-type=copy "${2:?the version to deploy}" latest
 else
     mkdocs build "${@:2}"
 fi
