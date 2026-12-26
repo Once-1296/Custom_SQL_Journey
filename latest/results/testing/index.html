@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/results/testing/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/results/testing/">
       
       
         <link rel="prev" href="../apps/">
@@ -1108,6 +1108,8 @@
       
         
       
+        
+      
     
     
     
@@ -1163,6 +1165,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -2023,7 +2053,7 @@ released code repeated each kind of run.</p>
 <tbody>
 <tr>
 <td>Linux GCC, Linux GCC + ASan + UBSan, Linux Clang + ASan + UBSan, macOS Clang, Windows MSVC</td>
-<td>the whole suite, about 920 tests, warnings as errors</td>
+<td>the whole suite, about 970 tests, warnings as errors</td>
 </tr>
 <tr>
 <td><code>tests/sql/*.test</code> (18 files)</td>
@@ -2084,8 +2114,9 @@ partitioning: the rows equal those where a predicate is TRUE, plus NOT, plus NUL
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span>--gtest_filter<span class="o">=</span><span class="s1">'SqliteDifferentialTest.*'</span><span class="w">          </span><span class="c1"># one run: 50,000 queries</span>
 </code></pre></div>
 <h2 id="crash-recovery-at-every-io-point">Crash recovery at every I/O point<a class="headerlink" href="#crash-recovery-at-every-io-point" title="Permanent link">&para;</a></h2>
-<p>A workload of fourteen transactions (DDL, indexes, a loop, savepoints, <code>TRY</code>, <code>ALTER TABLE</code>,
-users, a drop) does 26,456 I/O operations on the database file and its log. For each one, the
+<p>A workload of eighteen transactions (DDL, indexes, a loop, savepoints, <code>TRY</code>, <code>ALTER TABLE</code>,
+users, a drop, and since Part 12 three <code>VACUUM</code>s, one of them rolled back) does 30,160 I/O
+operations on the database file and its log (26,456 before the <code>VACUUM</code>s). For each one, the
 workload runs on a fresh database that loses power at that operation: everything after it fails,
 and every sector written since its file's last sync keeps or loses its change at random. A fifth
 of the runs lose power again during recovery. Reopening must give exactly the state after the
@@ -2113,6 +2144,11 @@ tables.</p>
 <tr>
 <td>2.0 final round, on the released code, seed 9</td>
 <td style="text-align: right;">26,477</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Part 12, with <code>VACUUM</code> shrinking the file, seed 20261224</td>
+<td style="text-align: right;">30,160</td>
 <td style="text-align: right;">0</td>
 </tr>
 </tbody>

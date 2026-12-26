@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/statements/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/statements/">
       
       
         <link rel="prev" href="../functions/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1158,6 +1160,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -2537,12 +2567,21 @@ their kind.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="k">show          </span><span class="o">=</span> <span class="s2">"SHOW"</span> <span class="s2">"TABLES"</span> <span class="p">|</span> <span class="s2">"SHOW"</span> <span class="s2">"COLUMNS"</span> <span class="s2">"FROM"</span> <span class="k">name_chain </span><span class="p">|</span> <span class="s2">"SHOW"</span> <span class="s2">"LAYOUT"</span> <span class="k">name_chain</span>
 <a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>              <span class="p">|</span> <span class="s2">"SHOW"</span> <span class="s2">"INDEXES"</span> <span class="p">[</span> <span class="s2">"FROM"</span> <span class="k">name_chain </span><span class="p">]</span> <span class="p">;</span>
 <a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="k">explain       </span><span class="o">=</span> <span class="s2">"EXPLAIN"</span> <span class="k">statement </span><span class="p">;</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="k">vacuum        </span><span class="o">=</span> <span class="s2">"VACUUM"</span> <span class="p">[</span> <span class="k">name_chain </span><span class="p">]</span> <span class="p">;</span>
+</code></pre></div>
+<p><code>VACUUM</code> writes a table again (every table, without a name), with its rows, indexes and
+constraints as they were, in the current <a href="../../internals/storage/#records">record format</a>: a file
+from MapSQL 2.0 keeps its tables' wide records until then, and <code>VACUUM</code> gives them compact ones,
+about a tenth smaller for rows of short text. The pages it frees go back to the file's free list.
+Only superusers run it.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="k">VACUUM</span><span class="p">;</span><span class="w">            </span><span class="c1">-- every table</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="k">VACUUM</span><span class="w"> </span><span class="n">orders</span><span class="p">;</span><span class="w">     </span><span class="c1">-- one</span>
 </code></pre></div>
 <h2 id="statement-keywords">Statement keywords<a class="headerlink" href="#statement-keywords" title="Permanent link">&para;</a></h2>
 <p>A statement is recognized by its first word. These words start statements: <code>SELECT</code>, <code>WITH</code>,
 <code>VALUES</code>, <code>(</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, <code>TRUNCATE</code>, <code>CREATE</code>, <code>DROP</code>, <code>ALTER</code>, <code>BEGIN</code>,
 <code>COMMIT</code>, <code>ROLLBACK</code>, <code>SAVEPOINT</code>, <code>RELEASE</code>, <code>GRANT</code>, <code>REVOKE</code>, <code>LET</code>, <code>SET</code>, <code>IF</code>, <code>WHILE</code>, <code>FOR</code>,
-<code>BREAK</code>, <code>CONTINUE</code>, <code>RETURN</code>, <code>RAISE</code>, <code>TRY</code>, <code>CALL</code>, <code>SHOW</code> and <code>EXPLAIN</code>.</p>
+<code>BREAK</code>, <code>CONTINUE</code>, <code>RETURN</code>, <code>RAISE</code>, <code>TRY</code>, <code>CALL</code>, <code>SHOW</code>, <code>EXPLAIN</code> and <code>VACUUM</code>.</p>
 <h2 id="decisions">Decisions<a class="headerlink" href="#decisions" title="Permanent link">&para;</a></h2>
 <p>These choices, with the alternatives considered, were reviewed and accepted on 2026-12-24.</p>
 <table>

@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/bindings/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/bindings/">
       
       
         <link rel="prev" href="../c-api/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1158,6 +1160,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -2078,7 +2108,7 @@ and the test suite checks that each prints the same output in both modes.</p>
 </table>
 <p>Packages for each language's registry (PyPI, npm, crates.io, Go modules) are not made yet: each
 binding is built from this repository by CMake, which builds the ones whose tools are installed,
-and the 2.0.0 Linux bundle carries the built Python and JavaScript packages and the Go and Rust
+and the Linux bundle carries the built Python and JavaScript packages and the Go and Rust
 sources. On Windows only C, C++ and (in release builds) Python are built so far.</p>
 <h2 id="values">Values<a class="headerlink" href="#values" title="Permanent link">&para;</a></h2>
 <p>How each MapSQL type looks in each language. Where a language has no exact decimal or date type,
@@ -2188,7 +2218,9 @@ failure throws <code>mapsql::cpp::Error</code>, with <code>Code()</code>, <code>
 and <code>std::optional</code> of those, by number or by <code>":name"</code>; <code>BindAll</code> binds in order. <code>Text(i)</code> is
 an empty <code>std::optional</code> for NULL. Transactions: <code>mapsql::cpp::Transaction tx(db);</code> runs BEGIN and
 rolls back when destroyed unless <code>tx.Commit()</code> ran; <code>db.Transaction([&amp;] { ... })</code> commits when the
-function returns and rolls back if it throws; <code>db.InTransaction()</code> says whether one is open.</p>
+function returns and rolls back if it throws; <code>db.InTransaction()</code> says whether one is open.
+Batches: <code>statement.BindAll(...).AddBatch()</code> for each row, then <code>statement.RunBatch()</code> (the rows
+changed; see <a href="../c-api/#batches">batches</a>).</p>
 <h2 id="python">Python<a class="headerlink" href="#python" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mapsql</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
@@ -2201,7 +2233,9 @@ function returns and rolls back if it throws; <code>db.InTransaction()</code> sa
 </code></pre></div>
 <p>A DB-API 2.0 (PEP 249) driver, as a C extension module: <code>apilevel</code> "2.0", <code>threadsafety</code> 1
 (threads may share the module, not a connection), <code>paramstyle</code> "qmark", with <code>:name</code> parameters
-taking a mapping. <code>mapsql.connect(uri, password=None)</code>; cursors have <code>execute</code>, <code>executemany</code>,
+taking a mapping. <code>mapsql.connect(uri, password=None)</code>; cursors have <code>execute</code>, <code>executemany</code>
+(in batches of a thousand rows, through <a href="../c-api/#batches"><code>mapsql_run_batch</code></a>: a batch that
+fails changes nothing, those before it stay in the transaction),
 <code>fetchone</code>, <code>fetchmany</code>, <code>fetchall</code>, iteration, <code>description</code> (the type code is the type as SQL
 writes it, which compares equal to <code>STRING</code>, <code>NUMBER</code>, <code>DATETIME</code> and <code>BINARY</code>; a DECIMAL's
 precision and scale are filled in) and <code>rowcount</code> (-1 for a statement that changes no rows).

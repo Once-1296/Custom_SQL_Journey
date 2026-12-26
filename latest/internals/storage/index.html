@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/internals/storage/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/internals/storage/">
       
       
         <link rel="prev" href="../../reference/server/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1158,6 +1160,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -2273,7 +2303,7 @@ database file is the same on every machine.</p>
 <tr>
 <td>13</td>
 <td>3</td>
-<td>Reserved, 0</td>
+<td>Reserved, 0, except in a table root page, where byte 13 is the table's record version (below)</td>
 </tr>
 </tbody>
 </table>
@@ -2422,7 +2452,16 @@ header (0xFFFFFFFF on the last), and the file header points at the first. <code>
 first free page, or adds a page at the end of the file when the list is empty. A reused page comes
 back zeroed. Freeing a page that is already free is reported as <code>Corruption</code>, because it would
 otherwise make the list loop.</p>
-<p>The file never shrinks yet; a later <code>VACUUM</code> can move pages and truncate it.</p>
+<p><code>VACUUM</code> gives space back. While it runs the pager <strong>compacts</strong>: it keeps the free pages in
+memory and hands out the lowest-numbered one, so each table written again fills the space at the
+front of the file that the old rows left. Only the first copy has to go past the old end, so that
+table is written once more, into the space freed since, and then the catalog's own tables, whose
+rows changed as the tables moved. At the end the free pages at the end of the file are dropped
+from it (the header's page count goes down) and the rest are linked again, lowest first. The
+checkpoint that writes the new header then truncates the database file, after syncing it, so a
+crash in between leaves a file longer than its header says, which opening accepts. Rolling back
+ends compacting with everything else, and a commit while compacting is refused, since the free
+list in the file isn't kept up to date until it ends.</p>
 <h2 id="the-write-ahead-log">The write-ahead log<a class="headerlink" href="#the-write-ahead-log" title="Permanent link">&para;</a></h2>
 <p>Changes never go into the database file directly. A transaction appends the pages it changed to
 a second file, the <strong>write-ahead log</strong> (<code>shop.db-wal</code> next to <code>shop.db</code>), as <strong>frames</strong>, and marks
@@ -2706,21 +2745,50 @@ value's length (u64). Values are at most 1 GiB.</p>
 <li><strong>Null bitmap</strong>: (<em>n</em> + 7) / 8 bytes. Bit <em>i</em> (in byte <em>i</em> / 8, counting from the low bit) is set
    when column <em>i</em> is <code>NULL</code>.</li>
 <li><strong>Fixed area</strong>: each column in order. A fixed-size type takes its size; a variable-size type
-   takes 8 bytes, a u32 offset of its bytes within the record and a u32 length. When the length's
-   top bit is set, the bytes are an overflow reference. A <code>NULL</code> keeps its space, filled with
-   zeros.</li>
+   takes an <strong>entry</strong>, the offset of its bytes within the record and their length. When the
+   length's top bit is set, the bytes are an overflow reference. A <code>NULL</code> keeps its space, filled
+   with zeros.</li>
 <li><strong>Variable area</strong>: the bytes of the variable-size values.</li>
 </ol>
 <p>Every column starts at a known offset, so one column can be read without decoding the others. When
 a record would be bigger than its page allows, its largest variable-size values move to overflow
 chains, one at a time, until it fits.</p>
-<p>For example, <code>(INTEGER 5, TEXT 'ab', BIGINT NULL)</code> is 23 bytes:</p>
+<p>Records come in two versions, which differ only in their entries:</p>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Entry</th>
+<th>Used by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1, compact</td>
+<td>4 bytes: a u16 offset and a u16 length</td>
+<td>Tables made since MapSQL 2.1 in files whose pages are 32 KiB or smaller</td>
+</tr>
+<tr>
+<td>0, wide</td>
+<td>8 bytes: a u32 offset and a u32 length</td>
+<td>Tables MapSQL 2.0 made, and tables in files of 64 KiB pages</td>
+</tr>
+</tbody>
+</table>
+<p>A u16's top bit is the overflow flag, so a compact entry reaches 32,767 bytes, which is enough for
+any record in a page of up to 32 KiB. Each table keeps its version in byte 13 of its root page,
+where MapSQL 2.0 wrote 0: a file from 2.0 opens, reads and changes as it is, its tables still
+writing wide records. <code>VACUUM</code> (or <code>ALTER TABLE ... SET LAYOUT</code>) writes a table again, with
+compact records. The four bytes saved for each variable-size value of each row are about a tenth of
+a typical row of short text.</p>
+<p>For example, <code>(INTEGER 5, TEXT 'ab', BIGINT NULL)</code> is 19 bytes as a compact record:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>04                          null bitmap: column 2 is NULL
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>05 00 00 00                 INTEGER 5
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>15 00 00 00  02 00 00 00    TEXT: offset 21, length 2
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>11 00  02 00                TEXT: offset 17, length 2
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>00 00 00 00 00 00 00 00     the NULL BIGINT's space
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>61 62                       'ab'
 </code></pre></div>
+<p>and 23 as a wide one, whose entry is <code>15 00 00 00  02 00 00 00</code> (offset 21, length 2).</p>
 <h2 id="tables">Tables<a class="headerlink" href="#tables" title="Permanent link">&para;</a></h2>
 <p>A table's rows are stored as its <a href="../../reference/layouts/">layout map</a> says (<code>src/table/</code>). The
 rows are cut into row groups; each row group has a page recording its counts and, for each column

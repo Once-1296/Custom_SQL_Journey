@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/results/apps/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/results/apps/">
       
       
         <link rel="prev" href="../benchmarks/">
@@ -1108,6 +1108,8 @@
       
         
       
+        
+      
     
     
     
@@ -1163,6 +1165,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -2155,9 +2185,10 @@
 <h1 id="example-apps-results">Example apps: results<a class="headerlink" href="#example-apps-results" title="Permanent link">&para;</a></h1>
 <p>Each <a href="../../examples/">example app</a> measures one kind of application, on MapSQL and, where its
 language has one built in, on SQLite, and checks that every engine gives the same answers. These
-are the numbers measured for the 2.0.0 release, by <code>examples/apps/run_all.sh</code> on one machine (an
-Intel Core i5-13450HX laptop, files on its NVMe SSD). The ratios matter more than the absolute
-numbers.</p>
+are the numbers measured for 2.1.0 (2026-12-27), by
+<code>examples/apps/run_all.sh</code> on one machine (an Intel Core i5-13450HX laptop, files on its NVMe
+SSD); the Go app's are from its own run, since in the full run it starts while the disk is still
+busy with the JavaScript app's million writes. The ratios matter more than the absolute numbers.</p>
 <h2 id="what-they-show">What they show<a class="headerlink" href="#what-they-show" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2170,45 +2201,47 @@ numbers.</p>
 <tbody>
 <tr>
 <td>JavaScript analytics, 1,000,000 page views</td>
-<td><strong>A zone map keeps a dashboard fast as data grows.</strong> "The last hour by page" takes the same time at 100,000 and 1,000,000 events on the column layout with a zone map, while a scan (row layout, no index) grows tenfold.</td>
-<td>column + zone map 8.4 → 7.9 ms; row 9.8 → 81.5 ms; node:sqlite with a B-tree index 15.1 ms</td>
+<td><strong>A zone map keeps a dashboard fast as data grows.</strong> "The last hour by page" takes the same time at 100,000 and 1,000,000 events on the column layout with a zone map, while a scan (row layout, no index) grows sixfold.</td>
+<td>column + zone map 3.39 → 2.97 ms; row 5.91 → 37.4 ms; node:sqlite with a B-tree index 15.5 ms</td>
 </tr>
 <tr>
 <td>JavaScript analytics</td>
 <td><strong>Column scans beat SQLite at dashboard aggregates.</strong> "Views by country" reads two columns of every row.</td>
-<td>107 ms vs node:sqlite 260 ms at 1,000,000 events (<strong>2.4×</strong>); 9.6 vs 24.3 ms at 100,000</td>
+<td>53 ms vs node:sqlite 260 ms at 1,000,000 events (<strong>4.9×</strong>); 5.2 vs 24.3 ms at 100,000 (4.7×)</td>
 </tr>
 <tr>
 <td>Python inventory, 20,000 orders</td>
-<td><strong>Reports are faster on MapSQL; order taking is faster on SQLite.</strong> Each order is a transaction of several single-row statements, SQLite's strength.</td>
-<td>sales report 4.7 ms vs 9.0 ms (<strong>1.9×</strong>); orders 1,224/s vs 1,911/s (SQLite 1.6×)</td>
+<td><strong>Orders and reports are faster on MapSQL; looking up one order's total is faster on SQLite.</strong> Each order is a synced transaction of several single-row statements.</td>
+<td>orders 1,307/s vs 564/s (<strong>2.3×</strong>); sales report 1.79 ms vs 9.23 ms (<strong>5.2×</strong>); order totals 116 k/s vs 170 k/s (SQLite 1.5×). At 2,000 orders SQLite takes orders faster (1,241/s vs 816/s)</td>
 </tr>
 <tr>
 <td>C++ bulk loader, 1,000,000 readings</td>
 <td><strong>Transactions decide write throughput.</strong> Every commit waits for the disk.</td>
-<td>a commit per row 1,094 rows/s; batches of 1,000 49,000 rows/s (<strong>45×</strong>); one transaction 53,000 rows/s</td>
+<td>a commit per row 1,406 rows/s; transactions of 1,000 155,874 rows/s (<strong>111×</strong>); one transaction 184,118 rows/s</td>
 </tr>
 <tr>
 <td>C++ bulk loader</td>
 <td><strong>The column layout speeds up a report on one column.</strong></td>
-<td>89.7 ms vs 113.9 ms on the row layout (1.27×)</td>
+<td>19.5 ms vs 91.5 ms on the row layout (<strong>4.7×</strong>)</td>
 </tr>
 <tr>
 <td>Go orders, 10 seconds</td>
 <td><strong>Readers never wait for the writer, and never see half an order.</strong> One writer places orders while four readers report from snapshots.</td>
-<td>3,697 orders (370/s, each synced), 7,435 reports (744/s) at the same time, 0 torn, 0 retries</td>
+<td>4,069 orders (407/s, each synced), 7,826 reports (783/s) at the same time, 0 torn, 0 retries</td>
 </tr>
 <tr>
 <td>Rust ledger, 50,000 transfers</td>
 <td><strong>Savepoints undo one failed step and keep the batch.</strong> A CHECK constraint refuses overdrafts.</td>
-<td>42,742 done and 7,258 refused at 10,894/s; the money adds up exactly</td>
+<td>42,742 done and 7,258 refused at 10,329/s; the money adds up exactly</td>
 </tr>
 </tbody>
 </table>
-<p>Ingest is SQLite's: node:sqlite loads events 14 to 17 times faster, and that gap is the same one the
-<a href="../benchmarks/">benchmarks</a> show for bulk loading.</p>
+<p>Ingest is still SQLite's here: node:sqlite loads events 2.5 to 3.6 times faster than the row
+layout and 8 to 11 times faster than the column layout, because the JavaScript binding has no batch
+call yet. Through the C API's batches, which Python's <code>executemany</code> uses too, MapSQL loads as
+fast as SQLite when each commit takes a thousand rows (see the <a href="../benchmarks/">benchmarks</a>).</p>
 <h2 id="python-inventory">Python inventory<a class="headerlink" href="#python-inventory" title="Permanent link">&para;</a></h2>
-<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-26: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
+<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-27: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
 local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <h3 id="2000-orders">2000 orders<a class="headerlink" href="#2000-orders" title="Permanent link">&para;</a></h3>
 <table>
@@ -2223,21 +2256,21 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <tbody>
 <tr>
 <td>MapSQL row</td>
-<td style="text-align: right;">883</td>
-<td style="text-align: right;">49138</td>
-<td style="text-align: right;">0.91</td>
+<td style="text-align: right;">801</td>
+<td style="text-align: right;">33979</td>
+<td style="text-align: right;">0.74</td>
 </tr>
 <tr>
 <td>MapSQL column</td>
-<td style="text-align: right;">802</td>
-<td style="text-align: right;">54625</td>
-<td style="text-align: right;">0.88</td>
+<td style="text-align: right;">816</td>
+<td style="text-align: right;">48161</td>
+<td style="text-align: right;">0.36</td>
 </tr>
 <tr>
 <td>sqlite3 3.55.0</td>
-<td style="text-align: right;">1258</td>
-<td style="text-align: right;">98126</td>
-<td style="text-align: right;">1.57</td>
+<td style="text-align: right;">1241</td>
+<td style="text-align: right;">78737</td>
+<td style="text-align: right;">1.55</td>
 </tr>
 </tbody>
 </table>
@@ -2255,27 +2288,27 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <tbody>
 <tr>
 <td>MapSQL row</td>
-<td style="text-align: right;">1224</td>
-<td style="text-align: right;">81650</td>
-<td style="text-align: right;">4.77</td>
+<td style="text-align: right;">1307</td>
+<td style="text-align: right;">115725</td>
+<td style="text-align: right;">3.36</td>
 </tr>
 <tr>
 <td>MapSQL column</td>
-<td style="text-align: right;">1172</td>
-<td style="text-align: right;">80607</td>
-<td style="text-align: right;">4.67</td>
+<td style="text-align: right;">1033</td>
+<td style="text-align: right;">79216</td>
+<td style="text-align: right;">1.79</td>
 </tr>
 <tr>
 <td>sqlite3 3.55.0</td>
-<td style="text-align: right;">1911</td>
-<td style="text-align: right;">162279</td>
-<td style="text-align: right;">8.99</td>
+<td style="text-align: right;">564</td>
+<td style="text-align: right;">169901</td>
+<td style="text-align: right;">9.23</td>
 </tr>
 </tbody>
 </table>
 <p>The same answers everywhere: yes</p>
 <h2 id="javascript-analytics">JavaScript analytics<a class="headerlink" href="#javascript-analytics" title="Permanent link">&para;</a></h2>
-<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-26: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
+<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-27: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
 local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <h3 id="100000-page-views">100,000 page views<a class="headerlink" href="#100000-page-views" title="Permanent link">&para;</a></h3>
 <table>
@@ -2291,24 +2324,24 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <tbody>
 <tr>
 <td>MapSQL row</td>
-<td style="text-align: right;">52,597</td>
-<td style="text-align: right;">9.78</td>
-<td style="text-align: right;">10.6</td>
-<td style="text-align: right;">7.7</td>
+<td style="text-align: right;">152,712</td>
+<td style="text-align: right;">5.91</td>
+<td style="text-align: right;">8.5</td>
+<td style="text-align: right;">4.5</td>
 </tr>
 <tr>
 <td>MapSQL column</td>
-<td style="text-align: right;">45,685</td>
-<td style="text-align: right;">8.40</td>
-<td style="text-align: right;">9.6</td>
-<td style="text-align: right;">7.3</td>
+<td style="text-align: right;">50,505</td>
+<td style="text-align: right;">3.39</td>
+<td style="text-align: right;">5.2</td>
+<td style="text-align: right;">1.8</td>
 </tr>
 <tr>
 <td>node:sqlite</td>
-<td style="text-align: right;">742,226</td>
-<td style="text-align: right;">15.30</td>
+<td style="text-align: right;">546,236</td>
+<td style="text-align: right;">15.80</td>
 <td style="text-align: right;">24.3</td>
-<td style="text-align: right;">6.8</td>
+<td style="text-align: right;">7.0</td>
 </tr>
 </tbody>
 </table>
@@ -2327,45 +2360,45 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <tbody>
 <tr>
 <td>MapSQL row</td>
-<td style="text-align: right;">44,346</td>
-<td style="text-align: right;">81.50</td>
-<td style="text-align: right;">123.4</td>
-<td style="text-align: right;">90.2</td>
+<td style="text-align: right;">218,957</td>
+<td style="text-align: right;">37.35</td>
+<td style="text-align: right;">87.3</td>
+<td style="text-align: right;">45.2</td>
 </tr>
 <tr>
 <td>MapSQL column</td>
-<td style="text-align: right;">54,418</td>
-<td style="text-align: right;">7.86</td>
-<td style="text-align: right;">107.2</td>
-<td style="text-align: right;">82.0</td>
+<td style="text-align: right;">66,155</td>
+<td style="text-align: right;">2.97</td>
+<td style="text-align: right;">53.2</td>
+<td style="text-align: right;">17.7</td>
 </tr>
 <tr>
 <td>node:sqlite</td>
-<td style="text-align: right;">735,284</td>
-<td style="text-align: right;">15.08</td>
-<td style="text-align: right;">259.6</td>
-<td style="text-align: right;">81.1</td>
+<td style="text-align: right;">540,449</td>
+<td style="text-align: right;">15.50</td>
+<td style="text-align: right;">260.3</td>
+<td style="text-align: right;">81.6</td>
 </tr>
 </tbody>
 </table>
 <p>The same answers everywhere: yes</p>
 <h2 id="go-orders">Go orders<a class="headerlink" href="#go-orders" title="Permanent link">&para;</a></h2>
-<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-26: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
+<p>Measured on its own (<code>go run . -seconds 10</code>, as <code>examples/apps/run_all.sh</code> runs it; in the full run, right after the JavaScript app's million writes, it placed 282 a second) on 2026-12-27: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
 local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>orders placed:       3697 (370 a second, each a synced transaction; 0 retries)
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>reports read:        7435 (744 a second, by 4 readers at the same time)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>orders placed:       4069 (407 a second, each a synced transaction; 0 retries)
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>reports read:        7826 (783 a second, by 4 readers at the same time)
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>reports that saw half an order: 0
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>totals match the lines: true (3697 orders)
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>totals match the lines: true (4069 orders)
 </code></pre></div>
 <h2 id="rust-ledger">Rust ledger<a class="headerlink" href="#rust-ledger" title="Permanent link">&para;</a></h2>
-<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-26: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
+<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-27: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
 local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>transfers done:    42742 (10894 a second, in batches of 1000)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>transfers done:    42742 (10329 a second, in batches of 1000)
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>transfers refused: 7258 (would have overdrawn an account; undone, the batch went on)
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>money at the start 1000000, at the end 1000000: the same
 </code></pre></div>
 <h2 id="c-bulk-loader">C++ bulk loader<a class="headerlink" href="#c-bulk-loader" title="Permanent link">&para;</a></h2>
-<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-26: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
+<p>Measured with <code>examples/apps/run_all.sh</code> on 2026-12-27: Linux x86_64, 16 threads, 13th Gen Intel(R) Core(TM) i5-13450HX; files on a
 local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <h3 id="loading-1000000-readings">Loading 1000000 readings<a class="headerlink" href="#loading-1000000-readings" title="Permanent link">&para;</a></h3>
 <table>
@@ -2378,15 +2411,15 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <tbody>
 <tr>
 <td>a commit per row (each synced; 2000 rows)</td>
-<td style="text-align: right;">1094</td>
+<td style="text-align: right;">1406</td>
 </tr>
 <tr>
 <td>one transaction</td>
-<td style="text-align: right;">53018</td>
+<td style="text-align: right;">184118</td>
 </tr>
 <tr>
 <td>transactions of 1,000 rows</td>
-<td style="text-align: right;">48998</td>
+<td style="text-align: right;">155874</td>
 </tr>
 </tbody>
 </table>
@@ -2402,17 +2435,17 @@ local NVMe disk. Your numbers will differ; the ratios are what to look at.</p>
 <tbody>
 <tr>
 <td>row</td>
-<td style="text-align: right;">113.9</td>
+<td style="text-align: right;">91.5</td>
 <td style="text-align: right;">24.7999</td>
 </tr>
 <tr>
 <td>column</td>
-<td style="text-align: right;">89.7</td>
+<td style="text-align: right;">19.5</td>
 <td style="text-align: right;">24.7999</td>
 </tr>
 <tr>
 <td>pax</td>
-<td style="text-align: right;">118.6</td>
+<td style="text-align: right;">61.0</td>
 <td style="text-align: right;">24.7999</td>
 </tr>
 </tbody>

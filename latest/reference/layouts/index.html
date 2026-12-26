@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/layouts/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/layouts/">
       
       
         <link rel="prev" href="../statements/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1158,6 +1160,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -2258,8 +2288,10 @@ is an error.</p>
 </code></pre></div>
 <h3 id="big-values">Big values<a class="headerlink" href="#big-values" title="Permanent link">&para;</a></h3>
 <p>A <code>TEXT</code> or <code>BLOB</code> value too big to keep in its page moves to a chain of overflow pages, and the
-page keeps a 12-byte reference. In row format this happens when a record would take more than a
-quarter of a page; in column format, for any value over an eighth of a page.</p>
+page keeps a 12-byte reference. In row format this happens to any value over a quarter of a page,
+and then, if a row would still not fit in a page, to its longest values; a row of many short
+values stays whole in its page. In column format, it happens to any value over an eighth of a
+page.</p>
 <h2 id="what-show-layout-prints">What <code>SHOW LAYOUT</code> prints<a class="headerlink" href="#what-show-layout-prints" title="Permanent link">&para;</a></h2>
 <p><code>SHOW LAYOUT</code> prints the map with every default spelled out. Feeding its output back to
 <code>ALTER TABLE … SET LAYOUT</code> gives the same layout.</p>

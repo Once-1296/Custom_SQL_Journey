@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/examples/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/examples/">
       
       
         <link rel="prev" href="../languages/rust/">
@@ -1175,6 +1175,8 @@
       
         
       
+        
+      
     
     
     
@@ -1227,6 +1229,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -1940,7 +1970,7 @@ the same answers. Download one, or get them all in the release bundle, where the
 </table>
 <p>Their measured results are in <a href="../results/apps/">Results: example apps</a>. Each zip has the app's
 README with its command; they expect MapSQL from the release bundle (<code>$MAPSQL</code> below):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MAPSQL</span><span class="o">=</span>/path/to/mapsql-2.0.0-linux-x86_64<span class="w"> </span><span class="nv">LD_LIBRARY_PATH</span><span class="o">=</span><span class="nv">$MAPSQL</span>/lib
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MAPSQL</span><span class="o">=</span>/path/to/mapsql-2.1.0-linux-x86_64<span class="w"> </span><span class="nv">LD_LIBRARY_PATH</span><span class="o">=</span><span class="nv">$MAPSQL</span>/lib
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nv">PYTHONPATH</span><span class="o">=</span><span class="nv">$MAPSQL</span>/python<span class="w"> </span>python3<span class="w"> </span>load_test.py<span class="w">                   </span><span class="c1"># python-inventory</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="nv">MAPSQL_NODE</span><span class="o">=</span><span class="nv">$MAPSQL</span>/node<span class="w"> </span>node<span class="w"> </span>analytics.js<span class="w">                       </span><span class="c1"># js-analytics</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nv">CPATH</span><span class="o">=</span><span class="nv">$MAPSQL</span>/include<span class="w"> </span><span class="nv">LIBRARY_PATH</span><span class="o">=</span><span class="nv">$MAPSQL</span>/lib<span class="w"> </span>go<span class="w"> </span>run<span class="w"> </span>.<span class="w">          </span><span class="c1"># go-orders (see go.mod)</span>

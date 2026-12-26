@@ -1,139 +1,143 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/decisions/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/decisions/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/examples/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/examples/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/getting-started/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/getting-started/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/release-notes/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/release-notes/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/access-control/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/access-control/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/indexes/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/indexes/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/layouts/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/layouts/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/performance/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/performance/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/scripting/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/scripting/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/server/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/server/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/transactions/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/transactions/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/internals/protocol/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/internals/protocol/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/internals/storage/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/internals/storage/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/languages/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/languages/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/languages/c/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/languages/c/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/languages/cpp/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/languages/cpp/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/languages/go/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/languages/go/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/languages/javascript/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/languages/javascript/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/languages/python/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/languages/python/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/languages/rust/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/languages/rust/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/bindings/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/bindings/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/c-api/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/c-api/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/expressions/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/expressions/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/functions/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/functions/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/layouts/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/layouts/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/lexical-structure/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/lexical-structure/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/server/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/server/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/statements/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/statements/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/reference/types/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/types/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/results/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/results/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/results/apps/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/results/apps/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/results/benchmarks/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/results/benchmarks/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
     <url>
-         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.0/results/testing/</loc>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/results/case-studies/</loc>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
+         <loc>https://once-1296.github.io/Custom_SQL_Journey/2.1/results/testing/</loc>
          <lastmod>2026-12-26</lastmod>
     </url>
 </urlset>

@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/">
       
       
       
@@ -1184,6 +1184,8 @@
       
         
       
+        
+      
     
     
     
@@ -1236,6 +1238,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -1940,8 +1970,8 @@ protocol, and bindings for C, C++, Python, JavaScript, Go and Rust.</p>
   privileges, the server, performance.</li>
 <li><strong><a href="languages/">Languages</a></strong>: a guide per binding, with complete programs.</li>
 <li><strong><a href="examples/">Examples</a></strong>: five downloadable apps that measure what each feature buys.</li>
-<li><strong><a href="results/">Results</a></strong>: the benchmark against SQLite, the apps' numbers, and the
-  testing campaigns.</li>
+<li><strong><a href="results/">Results</a></strong>: case studies of where MapSQL fits, the benchmark against
+  SQLite, the apps' numbers, and the testing campaigns.</li>
 <li><strong><a href="reference/statements/">Reference</a></strong>: the language, the C API, the server and the
   storage format, byte by byte.</li>
 </ul>
@@ -1965,7 +1995,7 @@ protocol, and bindings for C, C++, Python, JavaScript, Go and Rust.</p>
 </tr>
 <tr>
 <td><strong>Transactions</strong></td>
-<td><code>BEGIN</code>, <code>COMMIT</code>, <code>ROLLBACK</code>, savepoints; one writer with snapshot readers (serializable); a page-level write-ahead log, checkpoints and crash recovery, checked by crashing at every one of 26,456 I/O points. <a href="guide/transactions/">Guide</a></td>
+<td><code>BEGIN</code>, <code>COMMIT</code>, <code>ROLLBACK</code>, savepoints; one writer with snapshot readers (serializable); a page-level write-ahead log, checkpoints and crash recovery, checked by crashing at every one of 30,160 I/O points. <a href="guide/transactions/">Guide</a></td>
 </tr>
 <tr>
 <td><strong>Indexes</strong></td>
@@ -1987,16 +2017,19 @@ protocol, and bindings for C, C++, Python, JavaScript, Go and Rust.</p>
 </table>
 <h2 id="how-it-compares">How it compares<a class="headerlink" href="#how-it-compares" title="Permanent link">&para;</a></h2>
 <p>Measured against SQLite 3.55.0 on a million rows, with the same durability
-(<a href="results/benchmarks/">every number</a>):</p>
+(<a href="results/benchmarks/">every number</a>; <a href="results/case-studies/">where MapSQL fits</a>):</p>
 <ul>
-<li><strong>2.5× faster at grouped aggregation</strong> (column layout), and <strong>2× faster at synced commits</strong>.</li>
-<li><strong>Zone maps make a time window 141× faster</strong> than a scan, an index makes a lookup 2,300×
-  faster, and the speedups grow with the table.</li>
-<li><strong>In the <a href="results/apps/">example apps</a></strong>, a dashboard's "last hour" query stays at 8 ms from
-  100,000 to 1,000,000 events thanks to a zone map (SQLite with an index: 15 ms), and a report
-  over every row runs 2.4× faster than on SQLite.</li>
-<li><strong>SQLite is faster at single-row work</strong>: 7× at key lookups, 18× at bulk loading. MapSQL is
-  young; its strengths are scans, aggregates, layouts and commits.</li>
+<li><strong>54× faster at a quarter's summary of time-ordered events</strong>: a zone map finds the row groups,
+  and their totals answer <code>count</code>, <code>max</code> and <code>sum</code> without reading rows.</li>
+<li><strong>10.5× faster at a report over a 48-column table</strong> (column layout; 4.3× with a hybrid layout
+  that keeps the hot columns together for single-order screens), <strong>6.4× at grouped
+  aggregation</strong>, <strong>3.5× at retention deletes</strong> (row layout), <strong>2.1× at synced commits</strong>.</li>
+<li><strong>In the <a href="results/apps/">example apps</a></strong>, a dashboard's "last hour" query stays at 3 ms from
+  100,000 to 1,000,000 events thanks to a zone map (SQLite with an index: 15.5 ms), and a report
+  over every row runs 4.9× faster than on SQLite.</li>
+<li><strong>SQLite is faster at single-row work on big tables</strong>: 3.6× at key lookups and 2.5× at bulk
+  loading in one transaction (with a commit every thousand rows, batches keep up). MapSQL's
+  strengths are scans, aggregates, time ranges, layouts and commits.</li>
 </ul>
 <h2 id="the-project">The project<a class="headerlink" href="#the-project" title="Permanent link">&para;</a></h2>
 <p>MapSQL is version 2 of <em>Custom SQL Journey</em>, a learning project that became a database people can

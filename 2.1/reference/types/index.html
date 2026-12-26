@@ -1,0 +1,2702 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A SQL database whose physical storage layout you choose, with ACID transactions, indexes, a server and bindings for six languages.">
+      
+      
+        <meta name="author" content="Awwab Wadekar">
+      
+      
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/reference/types/">
+      
+      
+        <link rel="prev" href="../expressions/">
+      
+      
+        <link rel="next" href="../functions/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Types and values - MapSQL</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="cyan">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#types-and-values" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="MapSQL" class="md-header__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            MapSQL
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Types and values
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="cyan"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="cyan"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guide/layouts/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../languages/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Languages
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../examples/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Examples
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../results/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Results
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../lexical-structure/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../internals/storage/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Internals
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../decisions/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Decisions
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../release-notes/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Release notes
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="MapSQL" class="md-nav__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    MapSQL
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/indexes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Indexes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/transactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Transactions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/scripting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scripting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Users and privileges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running a server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../languages/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Languages
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Languages
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/cpp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C++
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/python/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/javascript/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JavaScript
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/go/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Go
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../results/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Results
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/apps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Example apps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing campaigns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lexical-structure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#null" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NULL
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#literal-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Literal types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#conversions-between-numeric-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Conversions between numeric types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operators
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#explicit-conversions-cast" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explicit conversions: CAST
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#later-decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Later decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Layout maps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../c-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Internals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#null" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NULL
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#literal-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Literal types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#conversions-between-numeric-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Conversions between numeric types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Operators
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#explicit-conversions-cast" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explicit conversions: CAST
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#later-decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Later decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="types-and-values">Types and values<a class="headerlink" href="#types-and-values" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Status: v0, accepted on 2026-12-24</strong>, with later decisions (accepted on 2026-12-26) at the end. Part 2
+stores values exactly as described here, and Part 4's binder and executor implement the rules for
+operators, conversions and NULL; <code>tests/expressions/</code> pins them down, one expression per line.
+The functions are in their own chapter, <a href="../functions/">Functions</a>.</p>
+</blockquote>
+<p>Every value in MapSQL has a type, and MapSQL checks types strictly: it won't silently turn text into
+a number or a number into text. When a conversion is needed, you write it with <code>CAST</code>.</p>
+<h2 id="the-types">The types<a class="headerlink" href="#the-types" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Also written</th>
+<th>Values</th>
+<th>Stored in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BOOLEAN</code></td>
+<td><code>BOOL</code></td>
+<td><code>TRUE</code> or <code>FALSE</code></td>
+<td>1 byte</td>
+</tr>
+<tr>
+<td><code>SMALLINT</code></td>
+<td></td>
+<td>−32,768 to 32,767</td>
+<td>2 bytes</td>
+</tr>
+<tr>
+<td><code>INTEGER</code></td>
+<td><code>INT</code></td>
+<td>−2³¹ to 2³¹ − 1</td>
+<td>4 bytes</td>
+</tr>
+<tr>
+<td><code>BIGINT</code></td>
+<td></td>
+<td>−2⁶³ to 2⁶³ − 1</td>
+<td>8 bytes</td>
+</tr>
+<tr>
+<td><code>REAL</code></td>
+<td></td>
+<td>32-bit IEEE 754 floating point</td>
+<td>4 bytes</td>
+</tr>
+<tr>
+<td><code>DOUBLE</code></td>
+<td><code>FLOAT</code></td>
+<td>64-bit IEEE 754 floating point</td>
+<td>8 bytes</td>
+</tr>
+<tr>
+<td><code>DECIMAL(p, s)</code></td>
+<td><code>NUMERIC(p, s)</code></td>
+<td>exact numbers with <code>p</code> digits, <code>s</code> of them after the point</td>
+<td>8 bytes</td>
+</tr>
+<tr>
+<td><code>TEXT</code></td>
+<td></td>
+<td>UTF-8 text of any length</td>
+<td>its bytes</td>
+</tr>
+<tr>
+<td><code>VARCHAR(n)</code></td>
+<td></td>
+<td><code>TEXT</code> of at most <code>n</code> characters</td>
+<td>its bytes</td>
+</tr>
+<tr>
+<td><code>BLOB</code></td>
+<td></td>
+<td>bytes</td>
+<td>its bytes</td>
+</tr>
+<tr>
+<td><code>DATE</code></td>
+<td></td>
+<td>0001-01-01 to 9999-12-31</td>
+<td>4 bytes</td>
+</tr>
+<tr>
+<td><code>TIME</code></td>
+<td></td>
+<td>00:00:00 to 23:59:59.999999</td>
+<td>8 bytes</td>
+</tr>
+<tr>
+<td><code>TIMESTAMP</code></td>
+<td></td>
+<td>a date and a time of day, to the microsecond, without a time zone</td>
+<td>8 bytes</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>DECIMAL(p, s)</code> needs 1 ≤ <code>p</code> ≤ 18 and 0 ≤ <code>s</code> ≤ <code>p</code>. <code>DECIMAL(p)</code> means <code>DECIMAL(p, 0)</code> and plain
+  <code>DECIMAL</code> means <code>DECIMAL(18, 0)</code>. The value is stored as a 64-bit integer scaled by 10^<code>s</code>.</li>
+<li><code>VARCHAR(n)</code> counts characters (Unicode code points), and 1 ≤ <code>n</code> ≤ 10,485,760. Storing a longer
+  text is an error; MapSQL never truncates silently.</li>
+<li><code>DATE</code> is stored as days since 1970-01-01, <code>TIME</code> as microseconds since midnight, and <code>TIMESTAMP</code>
+  as microseconds since 1970-01-01 00:00:00.</li>
+<li><code>REAL</code> and <code>DOUBLE</code> hold finite numbers only: an operation whose result would be infinite or not a
+  number is an error. There is no negative zero: a result of −0.0 is 0.</li>
+<li>Type names are ordinary names, matched case-insensitively: <code>bigint</code>, <code>BigInt</code> and <code>BIGINT</code> are the
+  same type.</li>
+</ul>
+<h2 id="null">NULL<a class="headerlink" href="#null" title="Permanent link">&para;</a></h2>
+<p><code>NULL</code> means "no value". Every type can hold <code>NULL</code> unless a column is declared <code>NOT NULL</code>.</p>
+<ul>
+<li>Almost every operator gives <code>NULL</code> when an operand is <code>NULL</code>: <code>1 + NULL</code> and <code>NULL = NULL</code> are both
+  <code>NULL</code>.</li>
+<li>Conditions use three-valued logic: <code>TRUE</code>, <code>FALSE</code> and <code>NULL</code> (unknown). <code>WHERE</code>, <code>HAVING</code>, <code>ON</code>
+  and <code>CHECK</code> keep a row only when the condition is <code>TRUE</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th><code>a</code></th>
+<th><code>b</code></th>
+<th><code>a AND b</code></th>
+<th><code>a OR b</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TRUE</td>
+<td>TRUE</td>
+<td>TRUE</td>
+<td>TRUE</td>
+</tr>
+<tr>
+<td>TRUE</td>
+<td>FALSE</td>
+<td>FALSE</td>
+<td>TRUE</td>
+</tr>
+<tr>
+<td>TRUE</td>
+<td>NULL</td>
+<td>NULL</td>
+<td>TRUE</td>
+</tr>
+<tr>
+<td>FALSE</td>
+<td>FALSE</td>
+<td>FALSE</td>
+<td>FALSE</td>
+</tr>
+<tr>
+<td>FALSE</td>
+<td>NULL</td>
+<td>FALSE</td>
+<td>NULL</td>
+</tr>
+<tr>
+<td>NULL</td>
+<td>NULL</td>
+<td>NULL</td>
+<td>NULL</td>
+</tr>
+</tbody>
+</table>
+<p><code>NOT NULL</code> is <code>NULL</code>. To test for <code>NULL</code>, use <code>IS NULL</code> and <code>IS NOT NULL</code>. <code>IS DISTINCT FROM</code> treats
+two <code>NULL</code>s as equal: <code>NULL IS DISTINCT FROM NULL</code> is <code>FALSE</code>.</p>
+<p>When sorting, <code>NULL</code> counts as the smallest value: <code>ORDER BY x</code> puts <code>NULL</code>s first and
+<code>ORDER BY x DESC</code> puts them last. <code>NULLS FIRST</code> and <code>NULLS LAST</code> choose explicitly. <code>GROUP BY</code>,
+<code>DISTINCT</code>, <code>UNION</code>, <code>INTERSECT</code> and <code>EXCEPT</code> treat <code>NULL</code>s as equal to each other, so all <code>NULL</code>s
+form one group.</p>
+<h2 id="literal-types">Literal types<a class="headerlink" href="#literal-types" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Literal</th>
+<th>Type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An integer (<code>42</code>, <code>0xFF</code>, <code>1_000</code>)</td>
+<td><code>BIGINT</code>. One that doesn't fit is an error. <code>-9223372036854775808</code> works, because the minus is folded first.</td>
+</tr>
+<tr>
+<td>A decimal without an exponent (<code>3.14</code>)</td>
+<td><code>DECIMAL(p, s)</code>, with <code>p</code> its digit count and <code>s</code> the digits after the point. Leading zeros don't count: <code>0.05</code> is <code>DECIMAL(2, 2)</code>. One with more than 18 digits becomes <code>DOUBLE</code>.</td>
+</tr>
+<tr>
+<td>A decimal with an exponent (<code>1e6</code>, <code>2.5E-3</code>)</td>
+<td><code>DOUBLE</code>. One too large for <code>DOUBLE</code> is an error; one too small becomes 0.</td>
+</tr>
+<tr>
+<td>A string (<code>'abc'</code>)</td>
+<td><code>TEXT</code></td>
+</tr>
+<tr>
+<td>A blob (<code>X'CAFE'</code>)</td>
+<td><code>BLOB</code></td>
+</tr>
+<tr>
+<td><code>TRUE</code>, <code>FALSE</code></td>
+<td><code>BOOLEAN</code></td>
+</tr>
+<tr>
+<td><code>NULL</code></td>
+<td>the type its context needs, e.g. the column it's inserted into. Where nothing says, it keeps a type of its own, shown as <code>NULL</code>: <code>typeof(NULL)</code> is <code>'NULL'</code>. An operator treats it as the other operand's type, and two of them as <code>BIGINT</code> (<code>TEXT</code> for <code>\|\|</code>).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="conversions-between-numeric-types">Conversions between numeric types<a class="headerlink" href="#conversions-between-numeric-types" title="Permanent link">&para;</a></h2>
+<p>Numeric types convert implicitly, from narrower to wider, when an operator mixes them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>SMALLINT → INTEGER → BIGINT → DECIMAL → DOUBLE        REAL → DOUBLE
+</code></pre></div>
+<p>Nothing else converts implicitly: there are no implicit conversions between text and numbers,
+between booleans and numbers, or between text and dates.</p>
+<h2 id="operators">Operators<a class="headerlink" href="#operators" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Operator</th>
+<th>Operands</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>+</code> <code>-</code> <code>*</code></td>
+<td>numbers</td>
+<td>the wider operand type; integer overflow is an error</td>
+</tr>
+<tr>
+<td><code>/</code></td>
+<td>numbers</td>
+<td>integers divide toward zero (<code>7 / 2</code> is <code>3</code>); dividing by zero is an error</td>
+</tr>
+<tr>
+<td><code>%</code></td>
+<td>integers</td>
+<td>the remainder, with the sign of the left operand; <code>% 0</code> is an error</td>
+</tr>
+<tr>
+<td><code>**</code></td>
+<td>numbers</td>
+<td><code>DOUBLE</code></td>
+</tr>
+<tr>
+<td>unary <code>-</code></td>
+<td>numbers</td>
+<td>the same type; <code>-(-9223372036854775808)</code> is an error</td>
+</tr>
+<tr>
+<td><code>\|\|</code></td>
+<td>two <code>TEXT</code>s, or two <code>BLOB</code>s</td>
+<td>the same type</td>
+</tr>
+<tr>
+<td><code>&amp;</code> <code>\|</code> <code>^</code> <code>~</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code></td>
+<td>integers</td>
+<td>the wider operand type</td>
+</tr>
+<tr>
+<td><code>=</code> <code>&lt;&gt;</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td>
+<td>two values of comparable types (below)</td>
+<td><code>BOOLEAN</code></td>
+</tr>
+<tr>
+<td><code>AND</code> <code>OR</code> <code>NOT</code></td>
+<td><code>BOOLEAN</code>s</td>
+<td><code>BOOLEAN</code></td>
+</tr>
+<tr>
+<td><code>LIKE</code></td>
+<td><code>TEXT</code>s</td>
+<td><code>BOOLEAN</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>DECIMAL</code> arithmetic is exact. <code>+</code> and <code>-</code> keep the larger scale, <code>*</code> adds the scales, and <code>/</code>
+produces a scale of at least 6, rounding half away from zero. A result that needs more than 18
+digits is an error. In detail, with integers counting as <code>DECIMAL(5, 0)</code> (<code>SMALLINT</code>),
+<code>DECIMAL(10, 0)</code> (<code>INTEGER</code>) or <code>DECIMAL(18, 0)</code> (<code>BIGINT</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Result type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DECIMAL(p1, s1) + DECIMAL(p2, s2)</code>, and <code>-</code></td>
+<td>scale max(s1, s2); precision: the most whole digits of either, plus that scale, plus 1 for a carry</td>
+</tr>
+<tr>
+<td><code>DECIMAL(p1, s1) * DECIMAL(p2, s2)</code></td>
+<td><code>DECIMAL(p1 + p2, s1 + s2)</code>; with more than 18 digits after the point, the product is rounded to 18</td>
+</tr>
+<tr>
+<td><code>DECIMAL(p1, s1) / DECIMAL(p2, s2)</code></td>
+<td><code>DECIMAL(18, max(6, s1, s2))</code></td>
+</tr>
+</tbody>
+</table>
+<p>Every precision and scale is capped at 18. A <code>BIGINT</code> too large for <code>DECIMAL(18, 0)</code> can't mix with
+a <code>DECIMAL</code>: <code>9223372036854775807 + 0.5</code> is an error.</p>
+<p><strong>Shifts.</strong> <code>x &lt;&lt; n</code> and <code>x &gt;&gt; n</code> have the type of <code>x</code>. A negative <code>n</code> shifts the other way; shifting
+by 64 or more gives 0, or -1 when a negative <code>x</code> is shifted right. A left shift wraps around to the
+type's width, as the other bitwise operators do: <code>CAST(1 AS SMALLINT) &lt;&lt; 15</code> is -32768.</p>
+<p><strong>What gets evaluated.</strong> <code>AND</code> evaluates its right side only where the left isn't <code>FALSE</code>, and <code>OR</code>
+only where it isn't <code>TRUE</code>. <code>CASE</code> evaluates a condition only where no earlier one was <code>TRUE</code>, and a
+result only where it is the result. <code>IN (a, b, ...)</code> evaluates its elements in order, each only
+where no earlier one matched. So <code>CASE WHEN x = 0 THEN 0 ELSE 1 / x END</code> never divides by zero,
+while in <code>NULL AND 1 / 0 = 1</code> the division does run.</p>
+<p><strong>Comparable types:</strong>
+- Any two numbers compare.
+- <code>TEXT</code> compares with <code>TEXT</code> by Unicode code point.
+- <code>BLOB</code> compares with <code>BLOB</code> byte by byte.
+- <code>FALSE</code> &lt; <code>TRUE</code>.
+- <code>DATE</code>, <code>TIME</code> and <code>TIMESTAMP</code> compare within their own type, and a <code>DATE</code> compares with a
+  <code>TIMESTAMP</code> as midnight of that day.</p>
+<p>Comparing anything else, such as text with a number, is a type error.</p>
+<p>Integers and <code>DECIMAL</code>s of any scale compare exactly, without converting:
+<code>99999999999999999 &lt; 99999999999999999.1</code> is <code>TRUE</code>. A <code>REAL</code> or <code>DOUBLE</code> on either side makes both
+<code>DOUBLE</code> (two <code>REAL</code>s stay <code>REAL</code>), which can round the other side: <code>9007199254740993 =
+9007199254740992e0</code> is <code>TRUE</code>.</p>
+<p><strong>LIKE</strong> matches a whole string against a pattern: <code>%</code> matches any run of characters (even an empty
+one) and <code>_</code> matches exactly one character. Matching is case-sensitive. <code>ESCAPE 'c'</code> makes <code>c</code> a
+character that turns a following <code>%</code>, <code>_</code> or <code>c</code> into an ordinary character. The escape must be one
+character, it must be followed by one of those three, and a pattern can't end with it.</p>
+<h2 id="explicit-conversions-cast">Explicit conversions: CAST<a class="headerlink" href="#explicit-conversions-cast" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>From → to</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>number → number</td>
+<td>Allowed. A value out of the target's range is an error. Converting to an integer or to a <code>DECIMAL</code> with fewer digits rounds half away from zero.</td>
+</tr>
+<tr>
+<td>number → <code>TEXT</code></td>
+<td>Integers in plain decimal; <code>DECIMAL</code> with exactly <code>s</code> digits after the point; <code>REAL</code>/<code>DOUBLE</code> as the shortest text that reads back exactly, in plain notation from 0.0001 to below 10¹⁶ with <code>.0</code> on whole numbers (<code>1000000.0</code>, <code>0.0025</code>) and with an exponent beyond (<code>1e+16</code>, <code>1e-05</code>).</td>
+</tr>
+<tr>
+<td><code>TEXT</code> → number</td>
+<td>The text must be a number in literal syntax (no underscores) with an optional sign, optionally surrounded by whitespace: <code>' -12.5 '</code>, <code>'0xFF'</code>, <code>'1e3'</code>. It then converts as a number would, so <code>CAST('2.5' AS INTEGER)</code> is 3. Anything else is an error.</td>
+</tr>
+<tr>
+<td><code>BOOLEAN</code> ↔ <code>TEXT</code></td>
+<td><code>'true'</code> and <code>'false'</code>, in any letter case, optionally surrounded by whitespace; a boolean becomes <code>'TRUE'</code> or <code>'FALSE'</code></td>
+</tr>
+<tr>
+<td><code>BOOLEAN</code> ↔ integer</td>
+<td><code>TRUE</code> is 1 and <code>FALSE</code> is 0; any non-zero integer is <code>TRUE</code></td>
+</tr>
+<tr>
+<td><code>TEXT</code> ↔ <code>DATE</code>/<code>TIME</code>/<code>TIMESTAMP</code></td>
+<td>ISO 8601: <code>'2026-12-24'</code>, <code>'13:45:00'</code> or <code>'13:45:00.25'</code>, <code>'2026-12-24 13:45:00'</code> (a <code>T</code> may replace the space), optionally surrounded by whitespace. Every part has its full number of digits (<code>'2026-1-5'</code> is an error), a time has at most 6 digits after the point, and a timestamp needs its time.</td>
+</tr>
+<tr>
+<td><code>DATE</code> ↔ <code>TIMESTAMP</code></td>
+<td>a date becomes midnight; a timestamp keeps its date</td>
+</tr>
+<tr>
+<td><code>TIMESTAMP</code> → <code>TIME</code></td>
+<td>the time of day</td>
+</tr>
+<tr>
+<td><code>TEXT</code> ↔ <code>BLOB</code></td>
+<td>the UTF-8 bytes; a blob that isn't valid UTF-8 can't become <code>TEXT</code></td>
+</tr>
+<tr>
+<td><code>NULL</code> → any type</td>
+<td><code>NULL</code></td>
+</tr>
+</tbody>
+</table>
+<p>Any conversion not in the table is a type error.</p>
+<h2 id="decisions">Decisions<a class="headerlink" href="#decisions" title="Permanent link">&para;</a></h2>
+<p>These choices, with the alternatives considered, were reviewed and accepted on 2026-12-24.</p>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Alternatives</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Strict typing: no implicit text ↔ number conversion</td>
+<td>SQLite's type affinity, which converts freely</td>
+<td>Mistakes such as comparing <code>'10'</code> with <code>9</code> are caught instead of giving surprising answers</td>
+</tr>
+<tr>
+<td><code>DECIMAL</code> up to 18 digits, stored in 8 bytes</td>
+<td>38 digits in 16 bytes</td>
+<td>18 digits cover money and most measurements, and 64-bit integers keep the arithmetic simple. This can be widened later.</td>
+</tr>
+<tr>
+<td>Decimal literals are exact <code>DECIMAL</code></td>
+<td><code>DOUBLE</code>, as in SQLite</td>
+<td><code>0.1 + 0.2 = 0.3</code> should be true</td>
+</tr>
+<tr>
+<td>Integer literals are <code>BIGINT</code></td>
+<td>The narrowest type that fits</td>
+<td>One rule, and no surprise overflow from <code>INTEGER</code> arithmetic on literals</td>
+</tr>
+<tr>
+<td><code>VARCHAR(n)</code> counts characters and never truncates</td>
+<td>Count bytes; truncate silently</td>
+<td>Matches what people mean by "length", and keeps data from disappearing</td>
+</tr>
+<tr>
+<td>No time zones in v0</td>
+<td><code>TIMESTAMP WITH TIME ZONE</code></td>
+<td>It can be added as a separate type without changing <code>TIMESTAMP</code></td>
+</tr>
+<tr>
+<td>Binary (code point) text ordering</td>
+<td>Locale-aware collation</td>
+<td>Results are the same on every machine. Collations can come later.</td>
+</tr>
+<tr>
+<td>No infinities or NaN</td>
+<td>IEEE special values</td>
+<td>Every stored number can be compared and printed</td>
+</tr>
+<tr>
+<td><code>NULL</code> sorts as the smallest value</td>
+<td><code>NULL</code> as the largest (PostgreSQL, Oracle)</td>
+<td>What SQLite, MySQL and SQL Server do. Either way some query surprises someone, and matching SQLite suits a project whose C API and test oracle are SQLite's</td>
+</tr>
+</tbody>
+</table>
+<h2 id="later-decisions">Later decisions<a class="headerlink" href="#later-decisions" title="Permanent link">&para;</a></h2>
+<p>Reviewed and accepted on 2026-12-26.</p>
+<p>Made while building Part 4.</p>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Alternatives</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>REAL</code>/<code>DOUBLE</code> print in plain notation from 0.0001 to below 10¹⁶, with <code>.0</code> on whole numbers, and with an exponent beyond (<code>1000000.0</code>, <code>1e+16</code>), as Python's <code>repr</code> does</td>
+<td>Always the shortest text, which turns one million into <code>1e+06</code>; PostgreSQL's style without <code>.0</code></td>
+<td>Readable numbers, and a <code>DOUBLE</code> never looks like an integer (SQLite and DuckDB also print <code>3.0</code>)</td>
+</tr>
+<tr>
+<td>No negative zero: −0.0 becomes 0</td>
+<td>Keep IEEE's −0.0, which prints as <code>-0.0</code></td>
+<td><code>0.0</code> and <code>-0.0</code> compare equal, so keeping both would only surprise <code>GROUP BY</code>, <code>DISTINCT</code> and the shell</td>
+</tr>
+<tr>
+<td>A <code>DOUBLE</code> literal too small to represent, such as <code>1e-400</code>, is 0</td>
+<td>An error, as in PostgreSQL</td>
+<td>Arithmetic rounds tiny results to 0 too, so a literal behaves like the same number computed</td>
+</tr>
+<tr>
+<td><code>CAST(text AS number)</code> accepts a sign, hexadecimal, octal and binary, and rounds like a number conversion (<code>'2.5'</code> → 3)</td>
+<td>Only plain decimal digits; an error for <code>'2.5'</code> as an integer</td>
+<td>One rule: the text means the number it spells, and then converts like any number</td>
+</tr>
+<tr>
+<td>Date and time text must use every digit (<code>2026-01-05</code>), at most 6 digits after the point, and a timestamp needs a time</td>
+<td>Accept <code>2026-1-5</code>, round extra digits, or read a date alone as midnight</td>
+<td>One exact form per value, so a typo is an error rather than a guess. <code>CAST(CAST(d AS DATE) AS TIMESTAMP)</code> turns a date into midnight</td>
+</tr>
+<tr>
+<td>An untyped <code>NULL</code> has a type of its own, shown as <code>NULL</code>, until its context gives it one; operators treat it as the other operand's type, and two of them as <code>BIGINT</code> (<code>TEXT</code> for <code>\|\|</code>)</td>
+<td>Make it <code>TEXT</code> (SQLite reports <code>null</code>, PostgreSQL <code>text</code> or <code>unknown</code>)</td>
+<td><code>SELECT NULL</code> stays honest about having no type, and <code>NULL + 1</code> is simply a <code>BIGINT</code></td>
+</tr>
+<tr>
+<td><code>DECIMAL</code> result types as in the table under "Operators", capped at 18 digits, with integers counting as <code>DECIMAL(5, 0)</code>, <code>(10, 0)</code> or <code>(18, 0)</code></td>
+<td>PostgreSQL's unbounded <code>numeric</code>; SQL Server's rules, which reduce the scale to make room</td>
+<td>The rules are short and predictable, and an overflow is an error rather than lost digits</td>
+</tr>
+<tr>
+<td>Integers and <code>DECIMAL</code>s compare exactly; a <code>REAL</code> or <code>DOUBLE</code> makes the comparison <code>DOUBLE</code></td>
+<td>Compare everything as <code>DOUBLE</code></td>
+<td>Exact numbers should compare exactly; floats are approximate anyway</td>
+</tr>
+<tr>
+<td><code>CAST(TRUE AS TEXT)</code> is <code>'TRUE'</code></td>
+<td><code>'true'</code> (PostgreSQL)</td>
+<td>It matches how the shell shows booleans</td>
+</tr>
+<tr>
+<td>Shifts follow SQLite (a negative count shifts the other way, 64 or more gives 0 or -1) and wrap to the type's width</td>
+<td>An error for counts outside 0 to 63, or for bits shifted out</td>
+<td>Shifts are bit manipulation, where wrapping is what people expect; SQLite users get the same answers</td>
+</tr>
+<tr>
+<td><code>**</code> and <code>power()</code> are always <code>DOUBLE</code>; <code>0 ** -1</code> and results that aren't real numbers (<code>(-8) ** 0.5</code>) are errors</td>
+<td>An exact integer power for integers</td>
+<td>One result type, and the errors match the rule that floats are finite</td>
+</tr>
+<tr>
+<td>Dividing by zero is an error for <code>REAL</code> and <code>DOUBLE</code> too</td>
+<td>IEEE infinity, or <code>NULL</code> as in SQLite</td>
+<td>Floats hold finite numbers only</td>
+</tr>
+<tr>
+<td>A LIKE escape must be followed by <code>%</code>, <code>_</code> or itself</td>
+<td>Let it make any character ordinary (PostgreSQL)</td>
+<td>An escape before an ordinary character is almost certainly a mistake in the pattern</td>
+</tr>
+<tr>
+<td><code>AND</code>, <code>OR</code>, <code>CASE</code> and <code>IN</code> evaluate their parts only where needed, as described under "What gets evaluated"</td>
+<td>Evaluate everything, leaving the order unspecified</td>
+<td>Guarding a division with <code>CASE</code> or <code>AND</code> then works reliably</td>
+</tr>
+<tr>
+<td><code>nullif(a, b)</code> has the type of <code>a</code></td>
+<td>The type <code>a</code> and <code>b</code> share (PostgreSQL promotes <code>a</code> in some cases)</td>
+<td>It returns <code>a</code> or <code>NULL</code>, so it has <code>a</code>'s type</td>
+</tr>
+<tr>
+<td><code>sum</code> and <code>avg</code> of <code>REAL</code> and <code>DOUBLE</code> use compensated (Kahan–Babuška–Neumaier) summation, so <code>sum</code> of 1e16, 1 and -1e16 is 1</td>
+<td>Plain addition, which gives 0 there</td>
+<td>Accurate sums at almost no cost, and the answers SQLite gives</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../expressions/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Expressions">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Expressions
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../functions/" class="md-footer__link md-footer__link--next" aria-label="Next: Functions">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Functions
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.footer", "navigation.indexes", "search.highlight", "search.suggest", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

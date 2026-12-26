@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.0/guide/performance/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.1/guide/performance/">
       
       
         <link rel="prev" href="../server/">
@@ -1121,6 +1121,8 @@
       
         
       
+        
+      
     
     
     
@@ -1173,6 +1175,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -1814,18 +1844,29 @@
 hundred to a couple of thousand commits a second is the ceiling on a fast SSD. Loading data
 inside one transaction, or transactions of a thousand rows, is tens of times faster.</p>
 <p><strong>Prepare once, run many times.</strong> Prepared statements (and the bindings' <code>executemany</code>, <code>run</code>,
-<code>Exec</code> with arguments) skip parsing on later runs.</p>
+<code>Exec</code> with arguments) keep their plan between runs: later runs skip parsing, binding and
+planning.</p>
+<p><strong>Load in batches.</strong> <code>mapsql_add_batch</code> and <code>mapsql_run_batch</code> (Python's <code>executemany</code>, C++'s
+<code>AddBatch</code> and <code>RunBatch</code>) run an <code>INSERT ... VALUES (?, ...)</code> for a thousand rows in one go,
+several times faster than a statement per row.</p>
 <p><strong>Store tables for their queries.</strong> Analytics over a few columns of wide tables: <code>USING COLUMN</code>
 or <code>PAX</code>. Lookups and updates of whole rows: <code>row</code>. Both: <code>hybrid</code>. See
 <a href="../layouts/">Choosing a layout</a>.</p>
 <p><strong>Index what you look up.</strong> A B+tree for keys and ranges, hash for exact keys, a zone map for
 columns that grow in order. Every index costs on every write, so index what queries need.</p>
-<p><strong>Keep the cache big enough.</strong> Each connection caches up to 2,048 pages (8 MiB at the default
-4 KiB pages; <code>DatabaseOptions::cache_pages</code>). A transaction bigger than the cache still works: its
-pages go to the log early.</p>
-<p><strong>Mind what's young.</strong> MapSQL's single-row path (parse, bind, plan, execute) costs several
-microseconds; SQLite's costs well under one. For many tiny statements SQLite is faster;
-MapSQL's vectorized executor wins on scans and aggregates.</p>
+<p><strong>Keep the cache big enough.</strong> Each connection caches up to 16,384 pages (64 MiB at the default
+4 KiB pages); <code>?cache_pages=N</code> in the URI (or <code>DatabaseOptions::cache_pages</code>) changes it. Lookups
+slow down once a table is several times bigger than the cache. A transaction bigger than the
+cache still works: its pages go to the log early.</p>
+<p><strong>Give space back with <code>VACUUM</code>.</strong> Deleted rows leave free pages that new rows reuse, but the file
+doesn't shrink by itself. <code>VACUUM</code> writes the tables again at the front of the file and cuts off
+the free end; it also gives tables made by MapSQL 2.0 the smaller records of 2.1. It rewrites
+every row, so run it when the database is quiet.</p>
+<p><strong>Mind what's young.</strong> On a small table a prepared lookup runs at about two thirds of SQLite's
+rate (422 k against 616 k a second at 10,000 rows), but at a million rows it is 3.6 times slower,
+and SQLite loads data in one transaction 2.5 times faster. MapSQL's vectorized executor, layouts, zone maps and per-group
+totals win on scans, aggregates and time ranges; <a href="../../results/case-studies/">Case studies</a>
+compares the two application by application.</p>
 
 
 
