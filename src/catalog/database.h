@@ -235,7 +235,9 @@ struct DatabaseOptions
 {
     // The page size of a new database; an existing one keeps its own.
     std::uint32_t page_size = kDefaultPageSize;
-    std::size_t cache_pages = 2048;
+    // Pages each connection keeps in memory (64 MiB of 4 KiB pages); a frame's memory is only
+    // taken when a page first needs it, so a small database uses little.
+    std::size_t cache_pages = 16384;
     // PBKDF2 rounds for passwords, for a new database (kDefaultPasswordIterations when unset):
     // more is slower to crack and slower to log in, and tests lower it. A database keeps its
     // count in the file; opening one with a different count is an error (SetPasswordIterations

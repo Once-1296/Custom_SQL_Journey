@@ -349,6 +349,14 @@ static void TestOpenMistakes(void)
     mapsql_close(db);
     CHECK_CODE(mapsql_open("file:", NULL, &db), MAPSQL_INVALID_ARGUMENT);
     mapsql_close(db);
+    CHECK_CODE(mapsql_open(":memory:?cache_pages=0", NULL, &db), MAPSQL_INVALID_ARGUMENT);
+    CHECK_TEXT(mapsql_errmsg(db),
+               "the URI :memory:?cache_pages=0 has cache_pages that isn't a positive number");
+    mapsql_close(db);
+    CHECK_CODE(mapsql_open(":memory:?cache_pages=64&password_iterations=1000", NULL, &db),
+               MAPSQL_OK);
+    CHECK_CODE(mapsql_exec(db, "SELECT 1"), MAPSQL_OK);
+    mapsql_close(db);
     CHECK_CODE(mapsql_open("file:/nonexistent-dir/x.db", NULL, &db), MAPSQL_NOT_FOUND);
     mapsql_close(db);
     CHECK(mapsql_close(NULL) == MAPSQL_OK);

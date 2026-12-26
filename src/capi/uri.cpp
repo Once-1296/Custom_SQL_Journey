@@ -96,18 +96,26 @@ Result<Uri> ParseUri(std::string_view text)
             const std::string_view key = option.substr(0, equals);
             const std::string_view value =
                 equals == std::string_view::npos ? std::string_view() : option.substr(equals + 1);
-            if (key != "password_iterations")
+            if (key != "password_iterations" && key != "cache_pages")
             {
                 return InvalidUri(text, "has an unknown option " + std::string(key));
             }
-            std::uint32_t iterations = 0;
+            std::uint32_t number = 0;
             const auto [end, error] =
-                std::from_chars(value.data(), value.data() + value.size(), iterations);
-            if (error != std::errc() || end != value.data() + value.size() || iterations == 0)
+                std::from_chars(value.data(), value.data() + value.size(), number);
+            if (error != std::errc() || end != value.data() + value.size() || number == 0)
             {
-                return InvalidUri(text, "has password_iterations that isn't a positive number");
+                return InvalidUri(text,
+                                  "has " + std::string(key) + " that isn't a positive number");
             }
-            uri.options.password_iterations = iterations;
+            if (key == "cache_pages")
+            {
+                uri.options.cache_pages = number;
+            }
+            else
+            {
+                uri.options.password_iterations = number;
+            }
         }
     }
     if (path.empty())

@@ -44,11 +44,16 @@ The API is plain C; its functions never throw.
 | `:memory:` | a new database in memory, gone when the connection closes |
 | `mapsql://USER@HOST` or `mapsql://USER@HOST:PORT` | a [server](server.md) (port 5480 by default), logging in as USER with `password`, over an encrypted connection |
 
-A file or memory URI may end with `?password_iterations=N`: the PBKDF2 rounds for passwords
-that `CREATE USER` and `ALTER USER` set (100 000 by default; lower only for tests). It counts
-only for a new database, which keeps the count in its file. Opening an existing database with a
-different count fails (`MAPSQL_INVALID_ARGUMENT`); change it with `mapsqld FILE
---password-iterations N` (see [the server](server.md)).
+A file or memory URI may end with options, `?NAME=N&NAME=N`:
+
+- `password_iterations=N`: the PBKDF2 rounds for passwords that `CREATE USER` and `ALTER USER`
+  set (100 000 by default; lower only for tests). It counts only for a new database, which keeps
+  the count in its file. Opening an existing database with a different count fails
+  (`MAPSQL_INVALID_ARGUMENT`); change it with `mapsqld FILE --password-iterations N` (see
+  [the server](server.md)).
+- `cache_pages=N`: how many pages the connection keeps in memory (16 384 by default, 64 MiB of
+  4 KiB pages). Memory is only taken as pages are read, so a small database uses little; a big
+  one reads faster with more.
 
 A server URI may end with `?server_key=KEY`: the server's key as `mapsqld` prints it (64
 hexadecimal digits). The connection then fails with `MAPSQL_PERMISSION_DENIED` unless the server
