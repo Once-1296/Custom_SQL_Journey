@@ -565,8 +565,15 @@ Results RunWideWorkloads(Engine &engine, std::int64_t rows, double budget, std::
                                             }));
     }
 
-    // 3. Changing an order's status, by key.
+    // 3. Changing an order's status, by key: with random numbers of its own, so that every engine
+    // changes the same orders however many fetches the time budget allowed before.
     {
+        std::mt19937_64 keys(seed ^ 0x9e3779b97f4a7c15);
+        const auto pick_key = [&](std::int64_t n)
+        {
+            return static_cast<std::int64_t>(
+                std::uniform_int_distribution<std::int64_t>(0, n - 1)(keys));
+        };
         std::unique_ptr<Statement> update =
             engine.Prepare("UPDATE orders SET status = ?, items = items + 1 WHERE id = ?");
         engine.Exec("BEGIN");
@@ -575,8 +582,8 @@ Results RunWideWorkloads(Engine &engine, std::int64_t rows, double budget, std::
             Time("update an order's status", "rows/s", 5000, 1e9,
                  [&](std::int64_t)
                  {
-                     update->Text(1, kStatuses[static_cast<std::size_t>(pick(4))]);
-                     update->Int(2, pick(rows));
+                     update->Text(1, kStatuses[static_cast<std::size_t>(pick_key(4))]);
+                     update->Int(2, pick_key(rows));
                      update->Run();
                  });
         const Clock::time_point start = Clock::now();
