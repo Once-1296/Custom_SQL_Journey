@@ -52,7 +52,7 @@ const char *kTable = "CREATE TABLE readings (id BIGINT PRIMARY KEY, station BIGI
 int main(int argc, char **argv)
 {
     const long long rows = argc > 1 ? std::stoll(argv[1]) : 200000;
-    std::printf("## Loading %lld readings\n\n| How | rows/s |\n|---|---:|\n", rows);
+    std::printf("### Loading %lld readings\n\n| How | rows/s |\n|---|---:|\n", rows);
     const long long one_by_one = std::min<long long>(rows, 2000); // a commit each is slow: sample
     {
         Database db = Database::Open("file:" + Fresh("load_each.db"));
@@ -104,7 +104,7 @@ int main(int argc, char **argv)
         std::printf("| transactions of 1,000 rows | %.0f |\n", rows / s);
     }
 
-    std::printf("\n## The daily report on each layout\n\n| Layout | report (ms) | answer "
+    std::printf("\n### The daily report on each layout\n\n| Layout | report (ms) | answer "
                 "|\n|---|---:|---:|\n");
     for (const char *layout : {"row", "column", "pax"})
     {
