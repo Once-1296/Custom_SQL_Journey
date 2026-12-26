@@ -29,8 +29,9 @@ Written 2026-12-24 and updated through 2026-12-27 (Part 12, section 7.11).
 4. Part 12 is done on `v2/part_12` (from `v2/part_11`), released as v2.1.0: closing the gap with SQLite and
    finding where MapSQL wins by a wide margin (section 7.11). Its decisions are in `ROADMAP.md`
    (Part 12), its measurements in `tests/bench/results-part12.md`, and where MapSQL fits in
-   `docs/results/case-studies.md`. Part 13 (packages and platforms) comes next. Ask before a
-   release, a tag, a site deploy or a new branch.
+   `docs/results/case-studies.md`. Part 13 (packages and platforms), the roadmap's last part,
+   comes next: section 7.12 is its brief. Ask before a release, a tag, a site deploy, a package
+   upload or a new branch.
 
 ## 1. The project and the people
 
@@ -458,9 +459,10 @@ Verification takes about five minutes.
   server; the 1 GiB frame limit fails a `SELECT *` of about 11 million such rows). A cursor is
   the fix, best done with Part 9's snapshots.
 - **Bindings on Windows**: only C, C++ and Python (release builds). JavaScript needs `node.lib`,
-  Go needs MinGW for cgo, Rust needs a release MapSQL to match its C runtime; Part 11's packaging.
-- **No packages yet** (PyPI, npm, crates.io, a Go module path that works with `go get`): Part 11.
-  Check the names are still free then.
+  Go needs MinGW for cgo, Rust needs a release MapSQL to match its C runtime: Part 13 (section
+  7.12).
+- **No packages yet** (PyPI, npm, crates.io, a Go module path that works with `go get`): Part 13
+  (section 7.12, with the names checked on 2026-12-27).
 
 ---
 
@@ -740,6 +742,46 @@ The plan and every decision are in `ROADMAP.md` (Part 12); the numbers in
   in the server; sorts, joins and aggregates that start over; faster lookups in tables much
   bigger than the cache (row-group directories are read page by page).
 
+### 7.12 Part 13 (packages and platforms): next, not started
+
+The last part of the roadmap (`ROADMAP.md`, Part 13). Nothing of it is built. Start a branch
+`v2/part_13` from `v2/part_12` (2.1.0), and agree the plan with the user first. **Ask before
+publishing anything**: registry uploads are public and can't really be taken back, and they need
+the user's own accounts and tokens (PyPI, npm, crates.io), which they set up and paste in.
+
+What it covers, and what is known so far:
+
+- **PyPI**: the name `mapsql` is free (checked 2026-12-27). The binding is a C extension
+  (`bindings/python/`) that CMake builds and stages into `build/*/bindings/python/stage`; there
+  is no `pyproject.toml` yet. Wheels need one (scikit-build-core suits a CMake build), built per
+  platform with cibuildwheel, with `libmapsql` bundled into each wheel (auditwheel on Linux,
+  delocate on macOS) or linked statically from `libmapsql_core.a`.
+- **npm**: `mapsql` was published by someone else and unpublished in January 2026; find out
+  whether it can be claimed, or use a scope such as `@once-1296/mapsql` (the user decides). The
+  addon is Node-API (`bindings/node/`), so one binary per platform serves every Node version;
+  ship prebuilt binaries (prebuildify, or a package per platform as optional dependencies) so
+  installing needs no compiler.
+- **crates.io**: `mapsql` and `mapsql-sys` are free. `mapsql-sys` links the C library
+  (`links = "mapsql"`); decide whether its build script compiles MapSQL from the amalgamation
+  (`cc` crate; nothing to install first) or finds an installed `libmapsql`.
+- **Go**: the module path is `github.com/Once-1296/Custom_SQL_Journey/bindings/go`. For `go get` of
+  a 2.x version, Go wants the path to end in `/v2` and tags of the form `bindings/go/v2.1.0`; and
+  cgo needs the C library, which the module could carry as the amalgamation so that `go get`
+  builds it.
+- **Windows bindings**: JavaScript, Go and Rust aren't built on Windows yet (section 6 says why);
+  add them to CI's Windows job.
+- **Bundles for more platforms**: `tools/release/make_bundle.sh` makes the Linux x86-64 bundle
+  only; macOS (arm64) and Windows bundles could be CI jobs that upload their files.
+- **Left from Part 12**, to offer the user as part of this or later: batches in the Go, Rust and
+  JavaScript bindings and a batch message in the protocol (so a server runs a batch as one
+  statement); group commit in the server.
+- **The user's review**: Part 12's decisions (the ROADMAP's Part 12 table) were released with
+  2.1.0 but not yet reviewed one by one; point the user at them, the compact-record and
+  upgrade-on-open rows first.
+
+CI note: the macOS job sometimes waits about fifteen minutes for a runner and is cancelled. That
+is GitHub's capacity, not a failure: re-run the job (`gh run rerun <id> --failed`).
+
 ### 7.2 Known limits
 
 - Correlated subqueries rebuild their operators for every outer row (and don't use indexes for the
@@ -785,16 +827,13 @@ the CRC-32C test's check of the table version.
 
 ## 10. What could come next
 
-Part 12 (ROADMAP.md) took on the first group below; what's left of it is listed there and in
-section 7.11. Next is the user's review of Part 12's decisions, then Part 13. The candidates as
-they stood after 2.0:
+**Part 13 is next, and it is the roadmap's last part**: packages and platforms (section 7.12).
+Part 12 took on the single-row speed below; what's left of it is in section 7.11. Other
+candidates, after Part 13 or folded into it if the user wants:
 
-- **Single-row speed**, SQLite's lead in the benchmarks (`docs/results/benchmarks.md`): a
-  prepared plan cache (statements are parsed once now, but bound and planned on every run), a
-  faster path for one-row plans, a bulk-load path that builds pages directly.
-- **Packages**: PyPI wheels, npm, crates.io, a Go module tag, Homebrew; the release only has a
-  Linux x86-64 bundle and the amalgamation.
-- **Windows** builds of the JavaScript, Go and Rust bindings.
+- **Single-row speed, further**: lookups in tables much bigger than the cache (row-group
+  directories are read page by page), sorts, joins and aggregates that start over between runs.
+- **Homebrew** and other package managers, beyond Part 13's PyPI, npm, crates.io and Go.
 - From Part 6: cursors instead of whole results, IPv6, TLS, `mapsql mapsql://...` in the shell.
 - From the security list (section 11): statement timeouts, a rate limit on handshakes, keyed
   hashing for hash indexes.

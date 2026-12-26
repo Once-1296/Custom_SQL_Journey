@@ -186,8 +186,12 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   decisions reviewed.
 
 ### Part 13: Packages and platforms
+The last part. Not started; HANDOFF.md section 7.12 has what is known (names checked on
+2026-12-27, how each binding is built today, what each registry needs).
 - Packages on PyPI, npm, crates.io and Go modules; the JavaScript, Go and Rust bindings on
   Windows; release bundles for more platforms.
+- To offer with it: batches in the Go, Rust and JavaScript bindings and in the protocol, and
+  group commit in the server (left from Part 12).
 
 ## Testing
 
