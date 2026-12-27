@@ -7,7 +7,8 @@ released**: all eleven parts of the roadmap are built, every decision was review
 released as **v2.1.0** (2026-12-27: tag `v2.1.0`, branch `releases/v_2_1_0`, the GitHub release,
 and the site at /2.1/ and /latest/); its decisions are in ROADMAP.md for the user to read
 (section 7.11). **Part 13** (packages and platforms, batches in every binding, group commit) is
-done on `v2/part_13`, to be released as **2.2.0** (section 7.12).
+done on `v2/part_13` and released as **2.2.0** (2026-12-27: tags `v2.2.0` and
+`bindings/go/v2.2.0` on `releases/v_2_2_0`, PyPI, the site at /2.2/ and /latest/; section 7.12).
 Read this file in full before touching code: who you work with and how, what exists, how it fits
 together, how to build and test it, and what could come next (section 10).
 
@@ -803,7 +804,12 @@ by hand from their own accounts (never ask for their tokens); pushing `v2/part_1
   from `docs/javascripts/charts.js`, colours validated for colour-blind readers in both themes,
   a table of numbers under each); `<!-- chart NAME -->` on a page places one. New home page,
   theme colours and styles in `docs/stylesheets/extra.css`, a logo in `docs/assets/`.
-- **To publish 2.2.0** (ask first): merge nothing into main;
+- **Released 2026-12-27** as below. The tag's run published to PyPI (trusted publishing works)
+  but its draft-release job failed (it downloaded the addon folders too; fixed on `v2/part_13`
+  for the next release), so the draft release was made by hand from the run's artifacts. npm
+  and crates.io wait for the user's first uploads; after those, trusted publishing can be set up
+  on both and the repository variables turned on.
+- **How 2.2.0 was published** (ask before the next one): merge nothing into main;
   on `releases/v_2_2_0` commit the Go amalgamation (`git add -f bindings/go/mapsql_amalgamation.cpp
   bindings/go/mapsql.h bindings/go/LICENSE.md`), tag that commit `v2.2.0` and
   `bindings/go/v2.2.0`, push both tags; the workflow drafts the release and publishes to PyPI

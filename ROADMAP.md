@@ -372,6 +372,8 @@ and the first npm and crates.io uploads by hand from their accounts.
 | `VACUUM [table]` moves tables to compact records, superusers only, and gives back the space it frees | Converting on open; a separate migration tool | Converting is a full rewrite, so it runs when asked; the same statement reclaims deleted rows' space, which nothing did before |
 | VACUUM compacts in place: the pager hands out the lowest free page, a table whose copy grew the file is written once more, then the catalog, and the free end of the file is cut off at the next checkpoint | Copying the database into a new file (SQLite's VACUUM); moving pages with pointer maps | Needs no second file and no page-level pointer tracking; a million 2.0 customers: 200 MB -> 162 MB in 4.6 s |
 
-- **Part 13: done** (branch `v2/part_13`), to be released as v2.2.0. Packages, Windows bindings,
-  bundles for five platforms, batches everywhere and group commit; decisions pending review in
-  the bindings and server chapters (`docs/decisions.md`, "Made in Part 13").
+- **Part 13: done, released as v2.2.0** (branch `v2/part_13`; tags `v2.2.0` and
+  `bindings/go/v2.2.0` on `releases/v_2_2_0`, 2026-12-27). Packages, Windows bindings, bundles
+  for five platforms, batches everywhere and group commit; `mapsql` 2.2.0 is on PyPI, the site
+  is at /2.2/ and /latest/. Decisions pending review in the bindings and server chapters
+  (`docs/decisions.md`, "Made in Part 13").
