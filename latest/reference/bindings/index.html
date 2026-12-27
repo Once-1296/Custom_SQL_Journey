@@ -2133,8 +2133,8 @@ and the test suite checks that each prints the same output in both modes.</p>
 </tr>
 <tr>
 <td>JavaScript</td>
-<td><code>npm install mapsql</code></td>
-<td><code>require('mapsql')</code>, for Node, Bun and Deno</td>
+<td><code>npm install @once-1296/mapsql</code></td>
+<td><code>require('@once-1296/mapsql')</code>, for Node, Bun and Deno</td>
 </tr>
 <tr>
 <td>Go</td>
@@ -2167,7 +2167,7 @@ one needs nothing else, on Linux, macOS (13.3 or later) and Windows alike:</p>
 <td>wheels for CPython 3.11–3.14 on Linux x86-64 and ARM64, macOS 14+ (ARM64, x86-64) and Windows x64; elsewhere pip builds the sdist</td>
 </tr>
 <tr>
-<td><code>mapsql</code> on npm</td>
+<td><code>@once-1296/mapsql</code> on npm</td>
 <td>the addon compiles it (node-gyp)</td>
 <td>addons for Linux x64 and arm64 (glibc), macOS arm64 and x64, Windows x64, inside the package; elsewhere its install script builds one</td>
 </tr>
@@ -2331,7 +2331,7 @@ block ends normally, rolls back if it raises, and closes. Errors follow PEP 249'
 RAISE), each with <code>code</code>, <code>code_name</code> and <code>offset</code>. A <code>datetime</code> with a time zone is refused:
 MapSQL's TIMESTAMP has none. The GIL is released while a statement runs.</p>
 <h2 id="javascript">JavaScript<a class="headerlink" href="#javascript" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">const</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">Database</span><span class="p">,</span><span class="w"> </span><span class="nx">decimal</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">require</span><span class="p">(</span><span class="s1">'mapsql'</span><span class="p">);</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">const</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">Database</span><span class="p">,</span><span class="w"> </span><span class="nx">decimal</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">require</span><span class="p">(</span><span class="s1">'@once-1296/mapsql'</span><span class="p">);</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kd">const</span><span class="w"> </span><span class="nx">db</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">Database</span><span class="p">.</span><span class="nx">open</span><span class="p">(</span><span class="s1">'file:shop.db'</span><span class="p">);</span>
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nx">db</span><span class="p">.</span><span class="nx">exec</span><span class="p">(</span><span class="s1">'CREATE TABLE items (id BIGINT PRIMARY KEY, price DECIMAL(8, 2))'</span><span class="p">);</span>
@@ -2345,9 +2345,9 @@ or as one object for <code>:name</code> parameters. Rows are objects keyed by co
 or objects for <code>:name</code> parameters) as one statement, every row or none, and returns <code>{ changes }</code>
 for all of them.</p>
 <p>The package carries addons built for the common platforms (<code>prebuilds/&lt;platform&gt;-&lt;arch&gt;/</code>), so
-<code>npm install</code>, <code>bun add</code> and <code>deno add npm:mapsql</code> need no compiler. Elsewhere its install script
+<code>npm install</code>, <code>bun add</code> and <code>deno add npm:@once-1296/mapsql</code> need no compiler. Elsewhere its install script
 builds one with node-gyp (a C++20 compiler and Python), when npm runs it: newer npm versions
-ask first (<code>npm install-scripts approve mapsql</code>). <code>MAPSQL_NODE_ADDON</code> names an addon to load
+ask first (<code>npm install-scripts approve @once-1296/mapsql</code>). <code>MAPSQL_NODE_ADDON</code> names an addon to load
 instead.</p>
 <p>Integers come back as numbers, and one beyond ±(2⁵³ − 1) throws a <code>RangeError</code> instead of
 silently losing digits; <code>{ bigint: true }</code> (on <code>Database.open</code> or <code>prepare</code>) reads every integer
@@ -2511,9 +2511,11 @@ last.</p>
 </tbody>
 </table>
 <h2 id="decisions-pending-review-part-13">Decisions pending review (Part 13)<a class="headerlink" href="#decisions-pending-review-part-13" title="Permanent link">&para;</a></h2>
-<p>The user chose, at the start of Part 13: the npm name <code>mapsql</code> (unscoped), the wheels, addons and
-bundles made by a release workflow on a tag, PyPI through trusted publishing, and the first npm
-and crates.io uploads by hand from their own accounts.</p>
+<p>The user chose, at the start of Part 13: the wheels, addons and bundles made by a release
+workflow on a tag, PyPI through trusted publishing, and the first npm and crates.io uploads by
+hand from their own accounts. They chose the npm name <code>mapsql</code>; npm refused it at the first
+upload as too close to <code>mssql</code> and <code>mysql</code>, and they chose <code>@once-1296/mapsql</code> (matching the GitHub name
+and the Go module's path).</p>
 <table>
 <thead>
 <tr>

@@ -1943,7 +1943,7 @@
 <h2 id="220-2026-12-27">2.2.0 (2026-12-27)<a class="headerlink" href="#220-2026-12-27" title="Permanent link">&para;</a></h2>
 <p>Part 13, the roadmap's last: MapSQL in every language's package registry, on every platform,
 and a server that shares its syncs.</p>
-<p><strong>Packages.</strong> <code>pip install mapsql</code>, <code>npm install mapsql</code>, <code>cargo add mapsql</code> and <code>go get
+<p><strong>Packages.</strong> <code>pip install mapsql</code>, <code>npm install @once-1296/mapsql</code>, <code>cargo add mapsql</code> and <code>go get
 github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2</code>. Each compiles MapSQL in from the
 amalgamation, so nothing else needs installing: wheels for CPython 3.11 to 3.14 and npm addons
 come prebuilt for Linux (x86-64, ARM64), macOS 14+ (Apple silicon, Intel) and Windows (x64);
@@ -1971,6 +1971,8 @@ engine is faster, every layout against SQLite, what each feature buys as the tab
 before it waiting, and the next batch on that statement inserted them too (Python's
 <code>executemany</code> on a reused cursor). Docs: the timeseries summary is 53× SQLite's rate and the
 wide report 10.6× (2.1's notes rounded them from rounded values to 54× and 10.5×).</p>
+<p>The JavaScript package is <strong><code>@once-1296/mapsql</code></strong>: npm keeps unscoped names that look like other
+packages' (<code>mapsql</code> is close to <code>mssql</code> and <code>mysql</code>) for those packages.</p>
 <p><strong>Upgrading from 2.1.</strong> Files, SQL and the C API are unchanged. Protocol 2 gains the Batch
 message, announced by the server: a 2.2 client still talks to a 2.1 server, and a 2.1 client
 to a 2.2 server. Go programs change their import path to <code>.../bindings/go/v2</code>.</p>
