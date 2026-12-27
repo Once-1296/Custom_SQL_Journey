@@ -18,9 +18,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-    # While Part 13 is built: a run by hand needs the workflow on the default branch, so pushes
-    # to the branch run it instead (building only: everything that publishes waits for a tag).
-    branches: ['v2/part_13']
   workflow_dispatch:
 
 permissions:

@@ -781,7 +781,8 @@ by hand from their own accounts (never ask for their tokens); pushing `v2/part_1
   on a `v*` tag it drafts the GitHub release and publishes to PyPI (environment `pypi`); npm and
   crates.io publish jobs run only once the repository variables NPM_TRUSTED_PUBLISHING /
   CRATES_TRUSTED_PUBLISHING are "true". While Part 13 was built it also ran on pushes to
-  `v2/part_13` (building only); **remove that trigger before the release**.
+  `v2/part_13` (building only); that trigger is gone. A run by hand (`workflow_dispatch`) needs
+  the file on the default branch, which `main` doesn't have.
 - **Batches**: Go `mapsql.Batch` (`CheckNamedValue` lets it through; `execBatch`), Rust
   `add_batch`/`run_batch`, JavaScript `runBatch` (addon `addBatch`/`runBatch`). `mapsql_reset`
   now drops a pending batch (it used to leave rows from a failed bind behind).
@@ -802,7 +803,7 @@ by hand from their own accounts (never ask for their tokens); pushing `v2/part_1
   from `docs/javascripts/charts.js`, colours validated for colour-blind readers in both themes,
   a table of numbers under each); `<!-- chart NAME -->` on a page places one. New home page,
   theme colours and styles in `docs/stylesheets/extra.css`, a logo in `docs/assets/`.
-- **To publish 2.2.0** (ask first): remove release.yml's branch trigger; merge nothing into main;
+- **To publish 2.2.0** (ask first): merge nothing into main;
   on `releases/v_2_2_0` commit the Go amalgamation (`git add -f bindings/go/mapsql_amalgamation.cpp
   bindings/go/mapsql.h bindings/go/LICENSE.md`), tag that commit `v2.2.0` and
   `bindings/go/v2.2.0`, push both tags; the workflow drafts the release and publishes to PyPI
