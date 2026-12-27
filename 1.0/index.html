@@ -844,6 +844,18 @@
 <blockquote>
 <p><em>A hand-built SQL engine in C++ — from raw bytes on disk to an interactive terminal editor.</em></p>
 </blockquote>
+<div class="admonition note">
+<p class="admonition-title">v1.0.2 bug-fix release</p>
+<p><a href="https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v1.0.2">v1.0.2</a> fixes bugs in v1.0.0 and v1.0.1:</p>
+<ul>
+<li>Text (<code>VARCHAR</code>) values were cut to 7 characters when inserted and when shown, including long table names in <code>SHOW TABLES</code>.</li>
+<li>An invalid <code>WHERE</code> clause crashed <code>SELECT</code>, <code>DELETE</code> and <code>UPDATE</code> instead of reporting an error.</li>
+<li>An invalid character in a table or column name could crash <code>CREATE TABLE</code>.</li>
+<li><code>DELETE TABLE</code> printed a success message for a table that does not exist.</li>
+<li>Table names with leading or trailing spaces were trimmed on <code>CREATE TABLE</code> but not when looked up.</li>
+</ul>
+<p>Rows inserted by an older version keep their cut-off text. Insert them again after upgrading.</p>
+</div>
 <hr />
 <h2 id="what-is-this">What is this?<a class="headerlink" href="#what-is-this" title="Permanent link">&para;</a></h2>
 <p><strong><code>bsql</code></strong> is a custom, file-backed relational database engine built entirely from scratch in C++20 — no SQLite, no external DB library, no shortcuts.</p>
