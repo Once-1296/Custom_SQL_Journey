@@ -34,11 +34,14 @@ bool deleteQry(std::vector<Token> &tokens, std::string &Message, catalog *&cata)
         if (wC == nullptr)
         {
             Message += "\n :  Issue in WHERE clause.";
+            return false;
         }
         whereClause = std::move(wC);
     }
     int32_t del_count;
-    cata->DeleteRow(std::get<0>(tokens[2].value), std::move(whereClause),&del_count);
+    std::string tableName = std::get<0>(tokens[2].value);
+    trimSpaces(tableName);
+    cata->DeleteRow(tableName, std::move(whereClause),&del_count);
     std::cout<<"Deleted "<<-del_count<<" rows successfully!"<<std::endl;
     return true;
 }

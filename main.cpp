@@ -17,7 +17,7 @@
 
 namespace {
 
-constexpr const char *VERSION = "1.0.1";
+constexpr const char *VERSION = "1.0.2";
 
 class RawTerminal {
 public:

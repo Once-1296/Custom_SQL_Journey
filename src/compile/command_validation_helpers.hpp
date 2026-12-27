@@ -107,9 +107,13 @@ std::pair<bool, bool> fileExists(std::filesystem::path &dir, std::string &file_p
     return {true,false};
 }
 
+void trimSpaces(std::string &name){
+    while(!name.empty() && name.back() == ' ')name.pop_back();
+    while(!name.empty() && *name.begin() == ' ')name.erase(name.begin());
+}
+
 bool isValidTableName(std::string &tableName, std::string &Message){
-    while(!tableName.empty() &&tableName.back() == ' ')tableName.pop_back();
-    while(!tableName.empty() && *tableName.begin() == ' ')tableName.erase(tableName.begin());
+    trimSpaces(tableName);
     if(tableName.size() == 0){
         Message = "Table Name is empty";
         return false;
@@ -124,7 +128,7 @@ bool isValidTableName(std::string &tableName, std::string &Message){
     }
     for(auto&c:tableName){
         if(!isAlphaNumUS(c) && c!=' '){
-            Message = "Invalid character " + c;
+            Message = std::string("Invalid character ") + c;
             return false;
         }
     }
@@ -148,7 +152,7 @@ bool isValidColName(std::string &colName, std::string &Message){
     }
     for(auto&c:colName){
         if(!isAlphaNumUS(c) && c!=' '){
-            Message = "Invalid character " + c;
+            Message = std::string("Invalid character ") + c;
             return false;
         }
     }

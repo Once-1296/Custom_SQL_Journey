@@ -1,5 +1,5 @@
 #ifndef INSERTION_EXECUTOR_HPP
-#define INERTION_EXECUTOR_HPP
+#define INSERTION_EXECUTOR_HPP
 
 #include "../abstract_executor.hpp"
 
@@ -22,7 +22,7 @@ public:
     {
         // Reset execution cursors to point to the very first record slot
         current_page_id_ = start_page_id_;
-        previous_page_id_ = 0xFFFFFFF;
+        previous_page_id_ = 0xFFFFFFFF;
         pages_scanned_ = 0;
     }
 

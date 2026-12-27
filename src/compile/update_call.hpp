@@ -27,6 +27,7 @@ bool updateQry(std::vector<Token> &tokens, std::string &Message, catalog *&cata)
         return false;
     }
     std::string tableName = std::get<0>(check_TBName.second);
+    trimSpaces(tableName);
     Schema *schema = cata->GetTableSchema(tableName);
     if (cata == nullptr)
     {
@@ -60,6 +61,7 @@ bool updateQry(std::vector<Token> &tokens, std::string &Message, catalog *&cata)
         if (wC == nullptr)
         {
             Message += "\n :  Issue in WHERE clause.";
+            return false;
         }
         whereClause = std::move(wC);
     }

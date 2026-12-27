@@ -66,10 +66,10 @@ public:
             {
                 std::string str_val = val.AsVarchar();
                 // std::cout << str_val << std::endl;
-                char* strx = new char[target_col.length];
-                std::strncpy(strx, str_val.c_str(), sizeof(strx) - 1);
+                char* strx = new char[target_col.length]();
+                std::strncpy(strx, str_val.c_str(), target_col.length - 1);
                 // Explicitly null-terminate the array
-                strx[sizeof(strx) - 1] = '\0';
+                strx[target_col.length - 1] = '\0';
                 // std::cout<<strx<<std::endl;
                 // std::cout<<target_col.length<<std::endl;
                 // Use .data() to safely access the char array pointer of the string

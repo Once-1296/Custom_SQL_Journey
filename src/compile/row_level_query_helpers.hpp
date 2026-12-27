@@ -33,6 +33,7 @@ std::pair<bool, Schema *> fromHelper(std::vector<Token> &tokens, std::string &Me
         return {false, nullptr};
     }
     std::string tableName = std::get<0>(check_TBName.second);
+    trimSpaces(tableName);
     Schema *schema = cata->GetTableSchema(tableName);
     if (schema == nullptr)
     {

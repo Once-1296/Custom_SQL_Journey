@@ -233,12 +233,12 @@ public:
                 std::string x = val.AsVarchar();
                 if (x.length() >= col.length)
                     return nullptr;
-                char* strx = new char[col.length];
+                char* strx = new char[col.length]();
 
-                std::strncpy(strx, x.c_str(), sizeof(strx) - 1);
+                std::strncpy(strx, x.c_str(), col.length - 1);
 
                 // Explicitly null-terminate the array
-                strx[sizeof(strx) - 1] = '\0';
+                strx[col.length - 1] = '\0';
                 // std::cout << strx << std::endl;
                 if (offset + col.length > tuple_size)
                 {

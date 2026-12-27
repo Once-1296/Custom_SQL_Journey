@@ -2,6 +2,17 @@
 
 > *A hand-built SQL engine in C++ — from raw bytes on disk to an interactive terminal editor.*
 
+!!! note "v1.0.2 bug-fix release"
+    [v1.0.2](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v1.0.2) fixes bugs in v1.0.0 and v1.0.1:
+
+    - Text (`VARCHAR`) values were cut to 7 characters when inserted and when shown, including long table names in `SHOW TABLES`.
+    - An invalid `WHERE` clause crashed `SELECT`, `DELETE` and `UPDATE` instead of reporting an error.
+    - An invalid character in a table or column name could crash `CREATE TABLE`.
+    - `DELETE TABLE` printed a success message for a table that does not exist.
+    - Table names with leading or trailing spaces were trimmed on `CREATE TABLE` but not when looked up.
+
+    Rows inserted by an older version keep their cut-off text. Insert them again after upgrading.
+
 ---
 
 ## What is this?

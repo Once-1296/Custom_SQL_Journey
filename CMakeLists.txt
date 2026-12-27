@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(bsql VERSION 1.0.0 LANGUAGES CXX)
+project(bsql VERSION 1.0.2 LANGUAGES CXX)
 
 add_executable(bsql main.cpp)
 target_compile_features(bsql PRIVATE cxx_std_20)

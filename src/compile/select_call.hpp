@@ -58,6 +58,7 @@ bool selectQry(std::vector<Token> &tokens, std::string &Message, catalog *&cata)
         return false;
     }
     std::string tableName = std::get<0>(tokens[impInd[1] + 1].value);
+    trimSpaces(tableName);
     std::vector<std::string> qryCols, outCols;
     Schema *schem = fromRes.second;
     bool selectRes = selectHelper(tokens, Message, cata, schem, impInd[1] - 1, qryCols, outCols, 0);
@@ -93,6 +94,7 @@ bool selectQry(std::vector<Token> &tokens, std::string &Message, catalog *&cata)
         if (wC == nullptr)
         {
             Message += "\n :  Issue in WHERE clause.";
+            return false;
         }
         whereClause = std::move(wC);
     }

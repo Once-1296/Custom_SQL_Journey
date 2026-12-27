@@ -70,6 +70,7 @@ bool showTBSchema(std::vector<Token> &tokens, std::string &Message, catalog *&ca
         return false;
     }
     std::string tableName = std::get<0>(check_TBName.second);
+    trimSpaces(tableName);
     auto res = cata->GetSchemaCols(tableName);
     if (std::get<0>(res) == false)
     {
@@ -111,13 +112,15 @@ bool delTB(std::vector<Token> &tokens, std::string &Message, catalog *&cata)
         return false;
     }
     std::string tableName = std::get<0>(check_TBName.second);
+    trimSpaces(tableName);
     auto res = cata->DeleteTable(tableName);
     if (!res)
     {
         Message = "Table does not exist in database: " + cata->getDBName() + " .";
+        return false;
     }
     std::cout << "Successfully deleted table " + tableName + "." << std::endl;
-    return res;
+    return true;
 }
 
 bool createTB(std::vector<Token> &tokens, std::string &Message, catalog *&cata)
