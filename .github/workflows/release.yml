@@ -269,15 +269,17 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      # The release's files: not the per-platform addons, which are inside the npm package.
       - uses: actions/download-artifact@v4
         with:
+          pattern: '{bundle-*,wheels-*,sdist,npm,crates}'
           path: assets
           merge-multiple: true
       - name: Checksums, notes, and the draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS && cd ..
+          (cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           # The notes: the first section of docs/release-notes.md.
           awk '/^## /{n++} n==1' docs/release-notes.md > notes.md
           tag=${GITHUB_REF_NAME}
