@@ -113,6 +113,31 @@ test('run reports the rows it changed', () => {
   assert.deepEqual(db.prepare('SELECT count(*) AS n FROM other').get(), { n: 2 });
 });
 
+test('runBatch runs every row as one statement: all of them, or none', () => {
+  const db = shop();
+  const insert = db.prepare('INSERT INTO items VALUES (?, ?, ?)');
+  assert.deepEqual(insert.runBatch([[3, 'chair', decimal('45.00')], [4, 'shelf', 80]]),
+    { changes: 2 });
+  assert.throws(() => insert.runBatch([[5, 'rug', 1], [1, 'a second lamp', 1]]),
+    { code: 'ConstraintViolation' });
+  assert.deepEqual(insert.runBatch([]), { changes: 0 });
+  const named = db.prepare('INSERT INTO items VALUES (:id, :name, 1)');
+  named.runBatch([{ id: 6, name: 'stool' }, { name: 'bench', id: 7 }]);
+  assert.deepEqual(db.prepare('SELECT name FROM items ORDER BY id').arrays().all().flat(),
+    ['lamp', 'desk', 'chair', 'shelf', 'stool', 'bench']);
+});
+
+test('a row that can\'t be bound leaves nothing in the batch', () => {
+  const db = shop();
+  const insert = db.prepare('INSERT INTO items VALUES (?, ?, 1)');
+  assert.throws(() => insert.runBatch([[3, 'chair'], [4, Symbol('no')]]), { code: 'InvalidArgument' });
+  assert.throws(() => insert.runBatch([[5, 'rug'], [6]]), { code: 'InvalidArgument' });
+  assert.throws(() => insert.runBatch('not rows'), { code: 'InvalidArgument' });
+  insert.runBatch([[7, 'stool']]);
+  assert.deepEqual(db.prepare('SELECT name FROM items ORDER BY id').arrays().all().flat(),
+    ['lamp', 'desk', 'stool']);
+});
+
 // The C API takes lengths as int, so a longer value is refused rather than cut. The array is
 // never written, so its zeroed pages cost address space only.
 test('a value over 2 GiB is refused', () => {

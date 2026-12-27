@@ -1,5 +1,42 @@
 # The Python binding: the extension module mapsql._mapsql (src/_mapsql.c) and the package around
 # it (mapsql/), staged together in the build tree so the tests can import them.
+#
+# Built on its own (pip, through pyproject.toml), this file compiles MapSQL from the amalgamation
+# into the module instead, so a wheel needs nothing else installed.
+
+cmake_minimum_required(VERSION 3.21)
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    project(mapsql_python LANGUAGES C CXX)
+    set(amalgamation ${CMAKE_CURRENT_SOURCE_DIR}/amalgamation)
+    if(NOT EXISTS ${amalgamation}/mapsql.cpp)
+        message(FATAL_ERROR "The package compiles MapSQL from ${amalgamation}/mapsql.cpp, which "
+                            "isn't there: run tools/package/prepare.py python first")
+    endif()
+    find_package(Python 3.11 REQUIRED COMPONENTS Interpreter Development.Module)
+    find_package(Threads REQUIRED)
+    if(MSVC)
+        # The C runtime linked in, as Node's addons do: Python doesn't ship msvcp140.dll.
+        set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+    endif()
+    Python_add_library(_mapsql MODULE WITH_SOABI src/_mapsql.c ${amalgamation}/mapsql.cpp)
+    target_include_directories(_mapsql PRIVATE ${amalgamation})
+    target_compile_features(_mapsql PRIVATE c_std_11 cxx_std_20)
+    set_target_properties(_mapsql PROPERTIES
+        C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        LINKER_LANGUAGE CXX)
+    target_link_libraries(_mapsql PRIVATE Threads::Threads)
+    if(WIN32)
+        target_link_libraries(_mapsql PRIVATE bcrypt ws2_32)
+    endif()
+    if(MSVC)
+        target_compile_options(_mapsql PRIVATE /utf-8 /bigobj /permissive-
+                                               $<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus /EHsc>)
+        target_compile_definitions(_mapsql PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    install(TARGETS _mapsql LIBRARY DESTINATION mapsql RUNTIME DESTINATION mapsql)
+    return()
+endif()
 
 find_package(Python3 3.11 COMPONENTS Interpreter Development.Module)
 if(NOT Python3_Development.Module_FOUND)
@@ -9,7 +46,7 @@ endif()
 
 if(MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     # A debug build makes Python's headers link python3XX_d.lib, which only a debug Python has;
-    # Part 11 packages the Windows wheels from release builds.
+    # the wheels (pyproject.toml) are release builds.
     message(STATUS "Python binding: skipped in MSVC Debug builds")
     return()
 endif()

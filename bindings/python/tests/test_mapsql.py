@@ -163,6 +163,18 @@ class CursorTest(unittest.TestCase):
         db.rollback()
         self.assertEqual(db.execute("SELECT count(*) FROM readings").fetchone(), (2500,))
 
+    def test_a_row_that_cant_be_bound_leaves_nothing_for_the_next_executemany(self):
+        db = shop()
+        cursor = db.cursor()
+        insert = "INSERT INTO items VALUES (?, ?, 1)"
+        with self.assertRaises(mapsql.ProgrammingError):
+            cursor.executemany(insert, [(3, "chair"), (4, "shelf", "one too many")])
+        with self.assertRaises(mapsql.InterfaceError):
+            cursor.executemany(insert, [(5, "rug"), (6, object())])
+        cursor.executemany(insert, [(7, "stool")])  # the same statement, run again
+        self.assertEqual(db.execute("SELECT name FROM items ORDER BY id").fetchall(),
+                         [("lamp",), ("desk",), ("stool",)])
+
     def test_a_cursor_runs_the_same_statement_again(self):
         db = shop()
         cursor = db.cursor()

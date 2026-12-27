@@ -1,13 +1,23 @@
 [package]
 name = "mapsql"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 description = "MapSQL for Rust: a SQL database whose storage layout you choose"
 license = "MIT"
+authors = ["Awwab Wadekar"]
+repository = "https://github.com/Once-1296/Custom_SQL_Journey"
+homepage = "https://once-1296.github.io/Custom_SQL_Journey/latest/languages/rust/"
+documentation = "https://docs.rs/mapsql"
+readme = "README.md"
+keywords = ["database", "sql", "embedded", "columnar", "mapsql"]
+categories = ["database", "database-implementations"]
 
 [dependencies]
-mapsql-sys = { path = "../mapsql-sys", version = "2.1.0" }
+mapsql-sys = { path = "../mapsql-sys", version = "=2.2.0", default-features = false }
 
 [features]
-# Link the static library (see mapsql-sys).
+default = ["bundled"]
+# MapSQL compiled into the program (see mapsql-sys).
+bundled = ["mapsql-sys/bundled"]
+# With MAPSQL_LIB_DIR set, link its static library instead of the shared one (see mapsql-sys).
 static = ["mapsql-sys/static"]

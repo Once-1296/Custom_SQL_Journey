@@ -273,6 +273,12 @@ static void TestBatches(mapsql_db *db)
     CHECK_CODE(mapsql_run_batch(stmt), MAPSQL_CONSTRAINT_VIOLATION);
     CHECK_CODE(mapsql_run_batch(stmt), MAPSQL_DONE);
     CHECK(mapsql_stmt_changes(stmt) == 0);
+    /* A reset drops a batch not yet run (a binding saw its next row fail, say). */
+    mapsql_bind_int64(stmt, 1, 1002);
+    CHECK_CODE(mapsql_add_batch(stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_reset(stmt), MAPSQL_OK);
+    CHECK_CODE(mapsql_run_batch(stmt), MAPSQL_DONE);
+    CHECK(mapsql_stmt_changes(stmt) == 0);
     mapsql_finalize(stmt);
     CHECK_CODE(mapsql_prepare(db, "SELECT count(*), sum(value) FROM readings", &stmt), MAPSQL_OK);
     CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);

@@ -1,0 +1,59 @@
+# The Python package on PyPI. Its build (scikit-build-core) runs this folder's CMakeLists.txt on
+# its own, which compiles MapSQL from the amalgamation: run tools/package/prepare.py first.
+#
+#     tools/package/prepare.py python && pip install ./bindings/python   # build and install
+#     cibuildwheel bindings/python                                       # the release's wheels
+
+[build-system]
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mapsql"
+version = "2.2.0"
+description = "MapSQL for Python: a SQL database whose storage layout you choose (DB-API 2.0)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE.md"]
+authors = [{ name = "Awwab Wadekar" }]
+keywords = ["database", "sql", "embedded", "dbapi", "columnar", "storage layout"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Database",
+    "Topic :: Database :: Database Engines/Servers",
+]
+
+[project.urls]
+Homepage = "https://once-1296.github.io/Custom_SQL_Journey/latest/"
+Documentation = "https://once-1296.github.io/Custom_SQL_Journey/latest/languages/python/"
+Source = "https://github.com/Once-1296/Custom_SQL_Journey"
+Changelog = "https://once-1296.github.io/Custom_SQL_Journey/latest/release-notes/"
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+build-dir = "build/{wheel_tag}"
+wheel.packages = ["mapsql"]
+cmake.build-type = "Release"
+# The amalgamation is ignored by git, so the sdist names it.
+sdist.include = ["amalgamation/mapsql.cpp", "amalgamation/mapsql.h", "LICENSE.md"]
+sdist.exclude = ["build", "tests/__pycache__"]
+
+[tool.cibuildwheel]
+build = "cp311-* cp312-* cp313-* cp314-*"
+# musl and 32-bit builds are left to the sdist.
+skip = "*-musllinux_* *_i686 *-win32"
+build-verbosity = 1
+test-command = "python -m unittest discover -s {package}/tests -t {package}/tests"
+
+[tool.cibuildwheel.macos]
+# std::to_chars for floating point needs macOS 13.3; wheels for 14 and later.
+environment = { MACOSX_DEPLOYMENT_TARGET = "14.0" }

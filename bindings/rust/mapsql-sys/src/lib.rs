@@ -102,6 +102,8 @@ extern "C" {
     pub fn mapsql_step(stmt: *mut mapsql_stmt) -> c_int;
     pub fn mapsql_stmt_changes(stmt: *mut mapsql_stmt) -> i64;
     pub fn mapsql_reset(stmt: *mut mapsql_stmt) -> c_int;
+    pub fn mapsql_add_batch(stmt: *mut mapsql_stmt) -> c_int;
+    pub fn mapsql_run_batch(stmt: *mut mapsql_stmt) -> c_int;
     pub fn mapsql_column_count(stmt: *mut mapsql_stmt) -> c_int;
     pub fn mapsql_column_name(stmt: *mut mapsql_stmt, column: c_int) -> *const c_char;
     pub fn mapsql_column_type(stmt: *mut mapsql_stmt, column: c_int) -> c_int;

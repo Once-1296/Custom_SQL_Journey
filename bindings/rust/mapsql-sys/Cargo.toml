@@ -1,12 +1,29 @@
 [package]
 name = "mapsql-sys"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
-description = "Raw bindings to MapSQL's C API (mapsql.h)"
+description = "Raw bindings to MapSQL's C API, with MapSQL compiled in from its amalgamation"
 license = "MIT"
+authors = ["Awwab Wadekar"]
+repository = "https://github.com/Once-1296/Custom_SQL_Journey"
+homepage = "https://once-1296.github.io/Custom_SQL_Journey/latest/languages/rust/"
+documentation = "https://docs.rs/mapsql-sys"
+readme = "README.md"
+keywords = ["database", "sql", "embedded", "ffi", "mapsql"]
+categories = ["database-implementations", "external-ffi-bindings"]
 links = "mapsql"
 build = "build.rs"
+# The amalgamation is ignored by git (tools/package/prepare.py writes it), so it is named here.
+include = ["src/**/*.rs", "build.rs", "amalgamation/mapsql.cpp", "amalgamation/mapsql.h",
+           "README.md", "LICENSE.md"]
 
 [features]
-# Link the static library (libmapsql_core) and the C++ standard library, instead of libmapsql.
+default = ["bundled"]
+# Compile MapSQL into the crate from amalgamation/ (a C++20 compiler is all it needs).
+bundled = ["dep:cc"]
+# With MAPSQL_LIB_DIR set: link its static library (libmapsql_core) and the C++ standard library,
+# instead of the shared libmapsql.
 static = []
+
+[build-dependencies]
+cc = { version = "1.2", optional = true }

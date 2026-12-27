@@ -665,6 +665,34 @@ static napi_value StatementChanges(napi_env env, napi_callback_info info)
     return result;
 }
 
+/* addBatch(statement): the values bound now become one more row of the batch. */
+static napi_value AddBatch(napi_env env, napi_callback_info info)
+{
+    napi_value args[1];
+    CHECK(Arguments(env, info, 1, args) ? napi_ok : napi_generic_failure);
+    Stmt *stmt = GetStmt(env, args[0]);
+    return stmt == NULL ? NULL : Bound(env, stmt, mapsql_add_batch(stmt->stmt));
+}
+
+/* runBatch(statement): runs the batch as one statement; the rows changed in all. */
+static napi_value RunBatch(napi_env env, napi_callback_info info)
+{
+    napi_value args[1], result;
+    CHECK(Arguments(env, info, 1, args) ? napi_ok : napi_generic_failure);
+    Stmt *stmt = GetStmt(env, args[0]);
+    if (stmt == NULL)
+    {
+        return NULL;
+    }
+    const int code = mapsql_run_batch(stmt->stmt);
+    if (code != MAPSQL_DONE)
+    {
+        return ThrowFromDb(env, stmt->db->db, code);
+    }
+    CHECK(napi_create_int64(env, mapsql_stmt_changes(stmt->stmt), &result));
+    return result;
+}
+
 /* ----- The module -------------------------------------------------------------------------- */
 
 /* setErrorClass(MapsqlError) */
@@ -706,6 +734,8 @@ static napi_value Init(napi_env env, napi_value exports)
         {"step", NULL, Step, NULL, NULL, NULL, napi_default, NULL},
         {"columns", NULL, Columns, NULL, NULL, NULL, napi_default, NULL},
         {"statementChanges", NULL, StatementChanges, NULL, NULL, NULL, napi_default, NULL},
+        {"addBatch", NULL, AddBatch, NULL, NULL, NULL, napi_default, NULL},
+        {"runBatch", NULL, RunBatch, NULL, NULL, NULL, napi_default, NULL},
         {"setErrorClass", NULL, SetErrorClass, NULL, NULL, NULL, napi_default, NULL},
         {"version", NULL, Version, NULL, NULL, NULL, napi_default, NULL},
     };

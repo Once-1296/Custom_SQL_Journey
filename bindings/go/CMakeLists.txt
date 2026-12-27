@@ -1,5 +1,6 @@
 # The Go binding: a database/sql driver over cgo. Its tests and the Go example link the static
-# library (the mapsql_static build tag), found through CPATH and LIBRARY_PATH.
+# library built here (the mapsql_static build tag), found through CPATH and LIBRARY_PATH; without
+# a tag, the module compiles MapSQL from the amalgamation, as `go get` users get it.
 
 find_program(MAPSQL_GO go)
 if(NOT MAPSQL_GO)
@@ -7,8 +8,9 @@ if(NOT MAPSQL_GO)
     return()
 endif()
 if(WIN32)
-    # cgo needs GCC (MinGW) on Windows, which can't link MSVC's libraries; Part 11 packages it.
-    message(STATUS "Go binding: skipped on Windows (cgo needs MinGW)")
+    # cgo needs GCC (MinGW) on Windows, which can't link MSVC's libraries. CI's packages job tests
+    # the module there as published, compiling MapSQL with MinGW.
+    message(STATUS "Go binding: skipped on Windows (CI tests the bundled module there)")
     return()
 endif()
 if(MAPSQL_SANITIZERS)

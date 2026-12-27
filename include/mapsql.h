@@ -149,7 +149,7 @@ extern "C"
      * whole batch in one run, much faster than a step per row. */
     MAPSQL_API int mapsql_add_batch(mapsql_stmt *stmt);
     MAPSQL_API int mapsql_run_batch(mapsql_stmt *stmt);
-    /* Makes the statement ready to run again, keeping its bindings. */
+    /* Makes the statement ready to run again, keeping its bindings; drops a batch not yet run. */
     MAPSQL_API int mapsql_reset(mapsql_stmt *stmt);
 
     /* The current row's columns, counted from 0. */

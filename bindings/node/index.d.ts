@@ -59,6 +59,9 @@ export declare class Statement {
   get(...values: BindValue[] | [Record<string, BindValue>]): Row | Value[] | undefined;
   all(...values: BindValue[] | [Record<string, BindValue>]): (Row | Value[])[];
   iterate(...values: BindValue[] | [Record<string, BindValue>]): IterableIterator<Row | Value[]>;
+  /** Runs it for every row, as one statement (all of them or none): rows of values in order, or
+   * objects for :name parameters. `changes` is the rows changed in all. */
+  runBatch(rows: (BindValue[] | Record<string, BindValue>)[]): { changes: number };
   finalize(): void;
 }
 

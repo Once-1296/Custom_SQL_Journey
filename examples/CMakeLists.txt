@@ -68,7 +68,7 @@ endif()
 if(MAPSQL_CARGO AND MAPSQL_RUST_ENV)
     add_custom_target(mapsql_example_rust ALL
         COMMAND ${CMAKE_COMMAND} -E env ${MAPSQL_RUST_ENV}
-                ${MAPSQL_CARGO} build --offline --features static
+                ${MAPSQL_CARGO} build --offline --no-default-features --features static
                 --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/rust/Cargo.toml
         COMMENT "Building the Rust example"
         VERBATIM)

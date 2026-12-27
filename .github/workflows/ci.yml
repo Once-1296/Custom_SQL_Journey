@@ -93,3 +93,97 @@ jobs:
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+
+  # The packages as users install them (Part 13): every binding built from the amalgamation on
+  # each platform, with pip, node-gyp, cargo and cgo, then its tests run against what was built.
+  # This is where the JavaScript, Go and Rust bindings are tested on Windows.
+  packages:
+    name: Packages (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: false
+
+      # cgo needs GCC on Windows: MinGW-w64's, from MSYS2.
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        id: msys2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+          path-type: inherit
+
+      - name: Put the amalgamation into the packages
+        run: python tools/package/prepare.py
+
+      - name: Python (pip install, then the binding's tests)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -v ./bindings/python
+          cd "$RUNNER_TEMP" && python -m unittest discover -v \
+            -s "$GITHUB_WORKSPACE/bindings/python/tests" -t "$GITHUB_WORKSPACE/bindings/python/tests"
+
+      - name: Python sdist (build, install from it)
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install build
+          python -m build --sdist --outdir "$RUNNER_TEMP/sdist" bindings/python
+          python -m pip install --force-reinstall "$RUNNER_TEMP"/sdist/mapsql-*.tar.gz
+          python -c "import mapsql; print(mapsql.__version__)"
+
+      - name: JavaScript (node-gyp, npm pack with the addon as this platform's prebuilt one)
+        shell: bash
+        run: |
+          cd bindings/node
+          npx --yes node-gyp rebuild
+          platform=$(node -p 'process.platform + "-" + process.arch')
+          mkdir -p "prebuilds/$platform" && cp build/Release/mapsql.node "prebuilds/$platform/"
+          rm -rf build
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && npm init -y > /dev/null
+          npm install "$RUNNER_TEMP"/mapsql-*.tgz
+          MAPSQL_NODE_PACKAGE="$RUNNER_TEMP/npm/node_modules/mapsql" \
+            node --test "$GITHUB_WORKSPACE/bindings/node/test/mapsql.test.js"
+
+      - name: Rust (bundled crates; cargo publish --dry-run on Linux)
+        shell: bash
+        working-directory: bindings/rust
+        run: |
+          cargo test --locked
+          if [[ "$RUNNER_OS" == Linux ]]; then cargo publish --dry-run --workspace --locked; fi
+
+      - name: Go (the module as go get builds it)
+        shell: bash
+        working-directory: bindings/go
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export PATH="$(cygpath -u '${{ steps.msys2.outputs.msys2-location }}')/ucrt64/bin:$PATH"
+            gcc --version | head -1
+          fi
+          go vet ./...
+          go test -count=1 ./...

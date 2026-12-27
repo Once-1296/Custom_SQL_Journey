@@ -8,8 +8,8 @@ if(NOT MAPSQL_NODE)
 endif()
 if(WIN32)
     # An addon links against node.lib on Windows, which Node doesn't install (node-gyp downloads
-    # it); Part 11's packaging builds the Windows addon.
-    message(STATUS "JavaScript binding: skipped on Windows (needs node.lib)")
+    # it). CI's packages job builds and tests the Windows addon with node-gyp (binding.gyp).
+    message(STATUS "JavaScript binding: skipped on Windows (CI tests the node-gyp build there)")
     return()
 endif()
 # Node's headers sit beside its executable: PREFIX/bin/node, PREFIX/include/node.
@@ -40,7 +40,7 @@ if(APPLE)
     # Node-API's functions come from the node process that loads the addon.
     target_link_options(mapsql_node PRIVATE -undefined dynamic_lookup)
 endif()
-foreach(file IN ITEMS index.js index.d.ts package.json)
+foreach(file IN ITEMS index.js index.d.ts addon-path.js package.json)
     add_custom_command(TARGET mapsql_node POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 ${CMAKE_CURRENT_SOURCE_DIR}/${file} ${MAPSQL_NODE_STAGE}/${file})

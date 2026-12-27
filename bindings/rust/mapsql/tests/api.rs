@@ -209,6 +209,52 @@ fn count(db: &Connection) -> i64 {
         .unwrap()
 }
 
+fn names(db: &Connection) -> Vec<String> {
+    let mut query = db.prepare("SELECT name FROM items ORDER BY id").unwrap();
+    let rows = query.query(params![]).unwrap();
+    rows.map(|row| row.unwrap().get::<String>(0).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_batch_runs_every_row_as_one_statement() {
+    let db = shop();
+    let mut insert = db.prepare("INSERT INTO items VALUES (?, ?, ?)").unwrap();
+    insert
+        .add_batch(params![3, "chair", Value::Decimal("45.00".into())])
+        .unwrap()
+        .add_batch(params![4, "shelf", 80])
+        .unwrap();
+    assert_eq!(insert.run_batch().unwrap(), 2);
+    assert_eq!(names(&db), ["lamp", "desk", "chair", "shelf"]);
+    // An empty batch runs nothing.
+    assert_eq!(insert.run_batch().unwrap(), 0);
+}
+
+#[test]
+fn a_batch_with_a_failing_row_changes_nothing() {
+    let db = shop();
+    let mut insert = db.prepare("INSERT INTO items VALUES (?, ?, 1)").unwrap();
+    insert.add_batch(params![3, "chair"]).unwrap();
+    insert.add_batch(params![1, "a second lamp"]).unwrap();
+    let error = insert.run_batch().unwrap_err();
+    assert_eq!(error.code_name, "ConstraintViolation");
+    assert_eq!(count(&db), 2);
+    // The batch was emptied: running it again changes nothing.
+    assert_eq!(insert.run_batch().unwrap(), 0);
+}
+
+#[test]
+fn running_a_statement_drops_a_batch_not_yet_run() {
+    let db = shop();
+    let mut insert = db.prepare("INSERT INTO items VALUES (?, ?, 1)").unwrap();
+    insert.add_batch(params![3, "chair"]).unwrap();
+    assert!(insert.add_batch(params![4]).is_err()); // too few values
+    insert.execute(params![5, "rug"]).unwrap();
+    assert_eq!(insert.run_batch().unwrap(), 0);
+    assert_eq!(names(&db), ["lamp", "desk", "rug"]);
+}
+
 #[test]
 fn a_transaction_rolls_back_unless_committed() {
     let db = shop();

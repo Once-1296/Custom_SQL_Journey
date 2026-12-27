@@ -552,6 +552,7 @@ extern "C"
         }
         stmt->started = false;
         stmt->next = 0;
+        stmt->batch.clear(); // a batch not yet run, say one whose next row failed to bind
         return MAPSQL_OK;
     }
 

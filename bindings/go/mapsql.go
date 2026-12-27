@@ -7,17 +7,23 @@
 // The data source name is a MapSQL URI: file:PATH, PATH, :memory: or mapsql://USER@HOST[:PORT].
 // For a server with a password, use sql.OpenDB(mapsql.NewConnector(uri, password)).
 //
-// It links against the shared library (libmapsql); with the build tag mapsql_static, against the
-// static one (libmapsql_core) and the C++ standard library instead. Build MapSQL, then show the
+// MapSQL itself is compiled into the program from its amalgamation (mapsql_amalgamation.cpp), so
+// `go get` is all it takes, given a C++20 compiler for cgo (on Windows, MinGW-w64's GCC). The
+// build tags mapsql_shared and mapsql_static link a build of MapSQL instead: its shared library
+// (libmapsql), or its static one (libmapsql_core) and the C++ standard library. Show the
 // compiler mapsql.h and the library, for example with CPATH=<repo>/include and
 // LIBRARY_PATH=<build>/src (which, unlike CGO_CFLAGS, allow spaces in paths). See
 // docs/reference/bindings.md.
 package mapsql
 
 /*
-#cgo !mapsql_static LDFLAGS: -lmapsql
+#cgo CXXFLAGS: -std=c++20 -O2 -fexceptions -w
+#cgo mapsql_shared LDFLAGS: -lmapsql
 #cgo mapsql_static,linux LDFLAGS: -lmapsql_core -lstdc++ -lm -lpthread
 #cgo mapsql_static,darwin LDFLAGS: -lmapsql_core -lc++
+#cgo !mapsql_shared,!mapsql_static,linux LDFLAGS: -lm -lpthread
+#cgo windows LDFLAGS: -lbcrypt -lws2_32
+#cgo !mapsql_shared,!mapsql_static,windows LDFLAGS: -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
 #include <stdlib.h>
 #include "mapsql.h"
 */
@@ -74,6 +80,16 @@ type Date string
 
 // Time is a TIME as its text, "07:05:00"; TIME values come back as strings.
 type Time string
+
+// Batch is many rows for one statement, passed to Exec as its only argument:
+//
+//	db.Exec("INSERT INTO items VALUES (?, ?)", mapsql.Batch{{1, "lamp"}, {2, "desk"}})
+//
+// The statement runs once for each row, in order, as one statement: every row, or if one fails
+// none of them. An INSERT ... VALUES (?, ...) takes the whole batch in one run, much faster than
+// an Exec per row. A row holds values as Exec takes them (sql.Named ones for :name parameters);
+// RowsAffected is the rows changed in all. It works on a DB, a Conn, a Tx and a prepared Stmt.
+type Batch [][]any
 
 // ----- The driver --------------------------------------------------------------------------
 
@@ -234,7 +250,7 @@ func (c *conn) ExecContext(ctx context.Context, query string, args []driver.Name
 // CheckNamedValue lets Decimal, Date and Time through as themselves, and every integer type.
 func (c *conn) CheckNamedValue(value *driver.NamedValue) error {
 	switch v := value.Value.(type) {
-	case Decimal, Date, Time, nil, bool, int64, float64, string, []byte, time.Time:
+	case Decimal, Date, Time, nil, bool, int64, float64, string, []byte, time.Time, Batch:
 		return nil
 	case int:
 		value.Value = int64(v)
@@ -290,6 +306,16 @@ func (s *stmt) bind(args []driver.NamedValue) error {
 		return driver.ErrBadConn
 	}
 	C.mapsql_reset(s.handle)
+	return s.bindValues(args)
+}
+
+// bindValues is bind without the reset, which would drop a batch being built.
+func (s *stmt) bindValues(args []driver.NamedValue) error {
+	for _, arg := range args {
+		if _, ok := arg.Value.(Batch); ok {
+			return misuse("a Batch must be the only argument, to Exec")
+		}
+	}
 	C.mapsql_clear_bindings(s.handle)
 	count := int(C.mapsql_bind_parameter_count(s.handle))
 	if len(args) != count {
@@ -409,10 +435,69 @@ func (s *stmt) run(ctx context.Context, args []driver.NamedValue) (C.int, error)
 }
 
 func (s *stmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
+	if len(args) == 1 {
+		if batch, ok := args[0].Value.(Batch); ok {
+			return s.execBatch(ctx, batch)
+		}
+	}
 	if _, err := s.run(ctx, args); err != nil {
 		return nil, err
 	}
 	return result(C.mapsql_stmt_changes(s.handle)), nil
+}
+
+// execBatch adds each row to the statement's batch (mapsql_add_batch) and runs them all.
+func (s *stmt) execBatch(ctx context.Context, batch Batch) (driver.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.handle == nil || s.conn.db == nil {
+		return nil, driver.ErrBadConn
+	}
+	C.mapsql_reset(s.handle) // and again on an error, which drops the rows added so far
+	for _, row := range batch {
+		args, err := s.conn.batchRow(row)
+		if err == nil {
+			err = s.bindValues(args)
+		}
+		if err == nil {
+			if code := C.mapsql_add_batch(s.handle); code != C.MAPSQL_OK {
+				err = errorFrom(s.conn.db, code)
+			}
+		}
+		if err != nil {
+			C.mapsql_reset(s.handle)
+			return nil, err
+		}
+	}
+	if code := C.mapsql_run_batch(s.handle); code != C.MAPSQL_DONE {
+		return nil, errorFrom(s.conn.db, code)
+	}
+	return result(C.mapsql_stmt_changes(s.handle)), nil
+}
+
+// batchRow converts a batch's row as database/sql converts Exec's arguments.
+func (c *conn) batchRow(row []any) ([]driver.NamedValue, error) {
+	args := make([]driver.NamedValue, len(row))
+	for i, value := range row {
+		arg := driver.NamedValue{Ordinal: i + 1, Value: value}
+		if named, ok := value.(sql.NamedArg); ok {
+			arg.Name, arg.Value = named.Name, named.Value
+		}
+		switch err := c.CheckNamedValue(&arg); err {
+		case nil:
+		case driver.ErrSkip:
+			converted, err := driver.DefaultParameterConverter.ConvertValue(arg.Value)
+			if err != nil {
+				return nil, fmt.Errorf("mapsql: converting a batch's value %d: %w", i+1, err)
+			}
+			arg.Value = converted
+		default:
+			return nil, err
+		}
+		args[i] = arg
+	}
+	return args, nil
 }
 
 func (s *stmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {

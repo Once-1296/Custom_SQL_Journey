@@ -9,7 +9,7 @@
 //
 // The calls are synchronous, like the C API's. See docs/reference/bindings.md.
 
-const native = require(process.env.MAPSQL_NODE_ADDON || './mapsql.node');
+const native = require(require('./addon-path.js').addonPath());
 
 // The C API's type numbers (mapsql.h).
 const TYPES = {
@@ -99,8 +99,13 @@ class Statement {
 
   // Binds positional values, or one plain object for :name parameters (keys without the colon).
   _bind(values) {
+    native.reset(this._handle);
+    this._bindValues(values);
+  }
+
+  // _bind without the reset, which would drop a batch being built.
+  _bindValues(values) {
     const handle = this._handle;
-    native.reset(handle);
     native.clearBindings(handle);
     if (values.length === 1 && isPlainObject(values[0])) {
       const named = values[0];
@@ -138,6 +143,28 @@ class Statement {
   run(...values) {
     this._start(values);
     return { changes: native.statementChanges(this._handle) };
+  }
+
+  /**
+   * Runs it once for each of `rows`, in order, as one statement: every row, or if one fails none
+   * of them. A row is an array of values in order, or a plain object for :name parameters. An
+   * INSERT ... VALUES (?, ...) takes the whole batch in one run, much faster than run() per row.
+   * Returns { changes }: the rows changed in all.
+   */
+  runBatch(rows) {
+    if (!Array.isArray(rows)) throw misuse('runBatch takes an array of rows');
+    const handle = this._handle;
+    native.reset(handle);
+    try {
+      for (const row of rows) {
+        this._bindValues(Array.isArray(row) ? row : [row]);
+        native.addBatch(handle);
+      }
+    } catch (error) {
+      native.reset(handle); // drops the rows added before the one that failed
+      throw error;
+    }
+    return { changes: native.runBatch(handle) };
   }
 
   /** The first row, or undefined. */

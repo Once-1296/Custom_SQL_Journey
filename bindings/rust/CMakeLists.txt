@@ -1,5 +1,6 @@
 # The Rust binding: mapsql-sys (the C API, declared by hand) and mapsql (a safe API). The tests
-# and the Rust example link the static library (the crates' `static` feature).
+# and the Rust example link the static library built here (the crates' `static` feature, without
+# the default `bundled` one that compiles MapSQL into the crate as the published crates do).
 
 find_program(MAPSQL_CARGO cargo)
 if(NOT MAPSQL_CARGO)
@@ -7,9 +8,9 @@ if(NOT MAPSQL_CARGO)
     return()
 endif()
 if(WIN32)
-    # Rust links against MSVC's release C runtime, and a Debug MapSQL uses the debug one; Part 11
-    # packages the Windows crate.
-    message(STATUS "Rust binding: skipped on Windows")
+    # Rust links against MSVC's release C runtime, and a Debug MapSQL uses the debug one. CI's
+    # packages job tests the crates on Windows as published, with MapSQL compiled in (bundled).
+    message(STATUS "Rust binding: skipped on Windows (CI tests the bundled crates there)")
     return()
 endif()
 if(MAPSQL_SANITIZERS)
@@ -24,7 +25,8 @@ set(MAPSQL_RUST_ENV ${rust_env} PARENT_SCOPE)
 if(MAPSQL_BUILD_TESTS)
     add_test(NAME RustBindingTest
              COMMAND ${CMAKE_COMMAND} -E env ${rust_env}
-                     ${MAPSQL_CARGO} test --offline --locked --features mapsql/static
+                     ${MAPSQL_CARGO} test --offline --locked --no-default-features
+                     --features mapsql/static
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set(MAPSQL_CARGO ${MAPSQL_CARGO} PARENT_SCOPE)
     set(MAPSQL_RUST_TARGET ${MAPSQL_RUST_TARGET} PARENT_SCOPE)

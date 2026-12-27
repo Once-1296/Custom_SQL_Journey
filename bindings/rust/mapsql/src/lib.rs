@@ -538,6 +538,33 @@ impl<'c> Statement<'c> {
         Ok(unsafe { sys::mapsql_stmt_changes(self.raw()) })
     }
 
+    /// Adds a row to the batch: binds `values` (or, with no values, keeps what bind() set) and
+    /// keeps them as one more row, for [`run_batch`](Self::run_batch).
+    pub fn add_batch(&mut self, values: &[Value]) -> Result<&mut Self> {
+        if !values.is_empty() || self.parameter_count() == 0 {
+            // SAFETY: a live statement.
+            unsafe { sys::mapsql_clear_bindings(self.raw()) };
+            self.bind_all(values)?;
+        }
+        // SAFETY: as above.
+        self.connection
+            .check(unsafe { sys::mapsql_add_batch(self.raw()) })?;
+        Ok(self)
+    }
+
+    /// Runs it once for each row [`add_batch`](Self::add_batch) added, in order, as one
+    /// statement: every row, or if one fails none of them (the batch is emptied either way).
+    /// Returns the rows changed in all. An `INSERT ... VALUES (?, ...)` takes the whole batch in
+    /// one run, much faster than an `execute` per row. Running the statement any other way first
+    /// drops the batch.
+    pub fn run_batch(&mut self) -> Result<i64> {
+        // SAFETY: a live statement.
+        self.connection
+            .check(unsafe { sys::mapsql_run_batch(self.raw()) })?;
+        // SAFETY: as above.
+        Ok(unsafe { sys::mapsql_stmt_changes(self.raw()) })
+    }
+
     /// Runs it and returns its rows.
     pub fn query(&mut self, values: &[Value]) -> Result<Rows<'_, 'c>> {
         let first = self.start(values)?;

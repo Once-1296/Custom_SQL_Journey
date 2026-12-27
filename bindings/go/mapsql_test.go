@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go"
+	mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"
 )
 
 // shop opens a database in memory, on one connection: each pooled connection to :memory: would
@@ -230,6 +230,108 @@ func TestOnlySerializableTransactionsAreOffered(t *testing.T) {
 		t.Fatal(err)
 	}
 	tx.Rollback()
+}
+
+// names reads the items' names in id order.
+func names(t *testing.T, db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) []string {
+	t.Helper()
+	rows, err := db.Query("SELECT name FROM items ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var name string
+		rows.Scan(&name)
+		got = append(got, name)
+	}
+	return got
+}
+
+func TestABatchInsertsEveryRowInOneExec(t *testing.T) {
+	db := shop(t)
+	result := mustExec(t, db, "INSERT INTO items VALUES (?, ?, ?)",
+		mapsql.Batch{{3, "chair", mapsql.Decimal("45.00")}, {4, "shelf", 80}, {5, "rug", nil}})
+	if n, _ := result.RowsAffected(); n != 3 {
+		t.Errorf("rows affected: got %d, want 3", n)
+	}
+	if got, want := names(t, db), []string{"lamp", "desk", "chair", "shelf", "rug"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestABatchWithAFailingRowChangesNothing(t *testing.T) {
+	db := shop(t)
+	_, err := db.Exec("INSERT INTO items VALUES (?, ?, ?)",
+		mapsql.Batch{{3, "chair", 45}, {1, "a second lamp", 10}, {4, "shelf", 80}})
+	var mapsqlErr *mapsql.Error
+	if !errors.As(err, &mapsqlErr) || mapsqlErr.CodeName != "ConstraintViolation" {
+		t.Fatalf("got %v", err)
+	}
+	if n := count(t, db); n != 2 {
+		t.Errorf("got %d rows, want the 2 from before", n)
+	}
+}
+
+func TestABatchRunsOnATransactionAndAPreparedStatement(t *testing.T) {
+	db := shop(t)
+	tx, _ := db.Begin()
+	insert, err := tx.Prepare("INSERT INTO items VALUES (:id, :name, 1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = insert.Exec(mapsql.Batch{
+		{sql.Named("id", 3), sql.Named("name", "chair")},
+		{sql.Named("name", "shelf"), sql.Named("id", 4)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, tx); n != 4 {
+		t.Errorf("inside the transaction: got %d rows, want 4", n)
+	}
+	tx.Rollback()
+	if n := count(t, db); n != 2 {
+		t.Errorf("after the rollback: got %d rows, want 2", n)
+	}
+}
+
+func TestARowThatCantBeBoundLeavesNothingInTheBatch(t *testing.T) {
+	db := shop(t)
+	insert, err := db.Prepare("INSERT INTO items VALUES (?, ?, 1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer insert.Close()
+	if _, err := insert.Exec(mapsql.Batch{{3, "chair"}, {4, struct{}{}}}); err == nil {
+		t.Fatal("a struct should be refused")
+	}
+	if _, err := insert.Exec(mapsql.Batch{{5, "rug"}, {6}}); err == nil {
+		t.Fatal("a row with too few values should be refused")
+	}
+	if _, err := insert.Exec(mapsql.Batch{{7, "stool"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := names(t, db), []string{"lamp", "desk", "stool"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v: rows from the failed batches came back", got, want)
+	}
+}
+
+func TestABatchMustBeExecsOnlyArgument(t *testing.T) {
+	db := shop(t)
+	if _, err := db.Exec("INSERT INTO items VALUES (?, ?, 1)", 3, mapsql.Batch{{"chair"}}); err == nil {
+		t.Error("a Batch beside other values should be an error")
+	}
+	if _, err := db.Query("SELECT ?", mapsql.Batch{{1}}); err == nil {
+		t.Error("a Batch in a query should be an error")
+	}
+	result := mustExec(t, db, "INSERT INTO items VALUES (?, ?, 1)", mapsql.Batch{})
+	if n, _ := result.RowsAffected(); n != 0 {
+		t.Errorf("an empty batch: got %d rows affected", n)
+	}
 }
 
 func TestDataSurvivesReopening(t *testing.T) {
