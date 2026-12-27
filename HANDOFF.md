@@ -26,7 +26,8 @@ Written 2026-12-24 and updated through 2026-12-27 (Part 13, section 7.12).
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
    `tools/verify.sh` before every commit (about fifteen minutes).
 3. The site: `pip install mkdocs-material mike`, then `tools/docs/build_site.sh` (build) or
-   `tools/docs/build_site.sh deploy 2.2` (publish to `gh-pages` beside v1's site). Its charts are
+   `tools/docs/build_site.sh deploy 2.2` (publish to `gh-pages`; the root
+   opens `/latest/`, v1 is `/1.0/`). Its charts are
    made at build time from `docs/results/*.json` (`tools/docs/charts.py`, through the hook in
    `tools/docs/hooks.py`). The release downloads: `.github/workflows/release.yml` on a tag, or
    `tools/release/make_bundle.py` by hand from a release build.

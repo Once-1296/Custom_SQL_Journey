@@ -60,5 +60,9 @@ Packages, platforms, batches in every binding, and group commit (2.2.0), pending
 | [Bindings](reference/bindings.md#decisions-pending-review-part-13) | packages built from the amalgamation, wheels, the npm addons, the Go module path and build tags, Rust's `bundled` feature, batches in Go, `mapsql_reset` and batches, one version everywhere |
 | [Server](reference/server.md#decisions-pending-review-part-13) | group commit by rounds, holding every answer for the sync, what a failed sync does, the Batch message and the features word |
 
+| Decision | Instead of | Why |
+|---|---|---|
+| The site's root opens `/latest/`; v1's site, rebuilt with the version picker, is `/1.0/`, and its old pages redirect there | Keep v1 at the root (Part 11) | From the root nothing led to 2.x; now every version is one picker away, and old links still land |
+
 The [roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md) has the
 project-wide decisions and what each part delivered.

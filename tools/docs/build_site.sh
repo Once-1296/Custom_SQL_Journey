@@ -4,7 +4,7 @@
 #
 #     tools/docs/build_site.sh [build [ARGS]]  build into site/ (ARGS go to mkdocs, e.g. --strict)
 #     tools/docs/build_site.sh deploy VERSION  publish VERSION (and alias "latest") to gh-pages
-#                                              with mike, leaving the v1 site at the root alone
+#                                              with mike (the root redirects to "latest"; v1 is 1.0)
 #
 # Needs `pip install mkdocs-material mike`.
 set -euo pipefail
