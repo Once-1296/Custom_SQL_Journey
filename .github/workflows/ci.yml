@@ -164,8 +164,8 @@ jobs:
           rm -rf build
           npm pack --pack-destination "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && npm init -y > /dev/null
-          npm install "$RUNNER_TEMP"/mapsql-*.tgz
-          MAPSQL_NODE_PACKAGE="$RUNNER_TEMP/npm/node_modules/mapsql" \
+          npm install "$RUNNER_TEMP"/once-1296-mapsql-*.tgz
+          MAPSQL_NODE_PACKAGE="$RUNNER_TEMP/npm/node_modules/@once-1296/mapsql" \
             node --test "$GITHUB_WORKSPACE/bindings/node/test/mapsql.test.js"
 
       - name: Rust (bundled crates; cargo publish --dry-run on Linux)

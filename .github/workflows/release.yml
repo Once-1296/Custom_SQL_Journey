@@ -210,13 +210,13 @@ jobs:
           ls -R bindings/node/prebuilds
           mkdir -p dist && (cd bindings/node && npm pack --pack-destination ../../dist)
           mkdir -p "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && npm init -y > /dev/null
-          npm install --ignore-scripts "$GITHUB_WORKSPACE"/dist/mapsql-*.tgz
-          MAPSQL_NODE_PACKAGE="$RUNNER_TEMP/try/node_modules/mapsql" \
+          npm install --ignore-scripts "$GITHUB_WORKSPACE"/dist/once-1296-mapsql-*.tgz
+          MAPSQL_NODE_PACKAGE="$RUNNER_TEMP/try/node_modules/@once-1296/mapsql" \
             node --test "$GITHUB_WORKSPACE/bindings/node/test/mapsql.test.js"
       - uses: actions/upload-artifact@v4
         with:
           name: npm
-          path: dist/mapsql-*.tgz
+          path: dist/once-1296-mapsql-*.tgz
 
   crates:
     name: Rust crates
@@ -323,7 +323,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: npm
-      - run: npm install -g npm@latest && npm publish ./mapsql-*.tgz --access public
+      - run: npm install -g npm@latest && npm publish ./once-1296-mapsql-*.tgz --access public
 
   crates-publish:
     name: Publish to crates.io
