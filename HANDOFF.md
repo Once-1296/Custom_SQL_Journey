@@ -807,9 +807,11 @@ by hand from their own accounts (never ask for their tokens); pushing `v2/part_1
   theme colours and styles in `docs/stylesheets/extra.css`, a logo in `docs/assets/`.
 - **Released 2026-12-27** as below. The tag's run published to PyPI (trusted publishing works)
   but its draft-release job failed (it downloaded the addon folders too; fixed on `v2/part_13`
-  for the next release), so the draft release was made by hand from the run's artifacts. npm
-  and crates.io wait for the user's first uploads; after those, trusted publishing can be set up
-  on both and the repository variables turned on.
+  for the next release), so the draft release was made by hand from the run's artifacts. The
+  user then published the release and made the first uploads to npm (`@once-1296/mapsql`, after
+  npm refused `mapsql`) and crates.io; every registry was checked by a clean install. For the
+  next release, trusted publishing can be set up on npm and crates.io and the repository
+  variables turned on, so the workflow publishes all four.
 - **How 2.2.0 was published** (ask before the next one): merge nothing into main;
   on `releases/v_2_2_0` commit the Go amalgamation (`git add -f bindings/go/mapsql_amalgamation.cpp
   bindings/go/mapsql.h bindings/go/LICENSE.md`), tag that commit `v2.2.0` and

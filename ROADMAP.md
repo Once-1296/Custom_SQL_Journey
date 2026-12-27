@@ -375,6 +375,8 @@ close to `mssql` and `mysql`, so the package is `@once-1296/mapsql`.
 
 - **Part 13: done, released as v2.2.0** (branch `v2/part_13`; tags `v2.2.0` and
   `bindings/go/v2.2.0` on `releases/v_2_2_0`, 2026-12-27). Packages, Windows bindings, bundles
-  for five platforms, batches everywhere and group commit; `mapsql` 2.2.0 is on PyPI, the site
-  is at /2.2/ and /latest/. Decisions pending review in the bindings and server chapters
+  for five platforms, batches everywhere and group commit. Published: `mapsql` on PyPI,
+  `@once-1296/mapsql` on npm, `mapsql` and `mapsql-sys` on crates.io, the Go module through
+  proxy.golang.org, the GitHub release (32 files), and the site at /2.2/ and /latest/; each
+  checked by installing it into an empty folder and running it. Decisions pending review in the bindings and server chapters
   (`docs/decisions.md`, "Made in Part 13").
