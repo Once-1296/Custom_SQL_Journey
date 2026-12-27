@@ -94,6 +94,10 @@ public:
     std::size_t SavepointCount() const noexcept { return savepoints_.size(); }
     // The same as Commit(), for code written before transactions.
     Status Flush() { return Commit(); }
+    // Group commit (PageStore's): commits leave the log unsynced until PageStore::SyncLog, and
+    // snapshots may see such commits. Only for a caller that holds back everything it read or
+    // committed until then, as the server does with its answers.
+    void SetDeferSyncs(bool on) noexcept { defer_syncs_ = on; }
 
     // ----- Pages --------------------------------------------------------------------------
     // A new page of type `type`, zeroed after its header. Reuses a free page if there is one.
@@ -155,6 +159,7 @@ private:
     std::uint64_t seen_version_ = 0; // the version the cache's clean pages and header show
     bool header_read_ = false;
     bool changed_unseen_ = false; // a transaction began by itself found new commits
+    bool defer_syncs_ = false;
     bool writing_ = false;
 
     // This transaction's pages in the log: the frame holding each one's current version (0 when

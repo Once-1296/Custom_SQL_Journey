@@ -12,6 +12,25 @@ namespace mapsql
 namespace
 {
 
+// About what MessageWriter::Write(const Value &) writes for `value`.
+std::size_t EncodedSize(const Value &value)
+{
+    std::size_t size = 4 + 20 + 1; // the type's name (a short one), the NULL flag
+    if (value.IsNull())
+    {
+        return size;
+    }
+    switch (value.Type().Id())
+    {
+    case TypeId::kText:
+    case TypeId::kVarchar:
+    case TypeId::kBlob:
+        return size + 4 + value.GetBytes().size();
+    default:
+        return size + 8;
+    }
+}
+
 Status Unexpected()
 {
     return Status(ErrorCode::kIoError, "the server sent an unexpected message");
@@ -37,7 +56,10 @@ Result<MessageReader> Ask(SecureStream &stream, MessageType request, const Messa
 class RemoteConnection final : public Connection
 {
 public:
-    explicit RemoteConnection(SecureStream stream) : stream_(std::move(stream)) {}
+    RemoteConnection(SecureStream stream, std::uint32_t features, const RemoteOptions &options)
+        : stream_(std::move(stream)), features_(features), options_(options)
+    {
+    }
 
     ~RemoteConnection() override { static_cast<void>(stream_.Write(MessageType::kGoodbye)); }
 
@@ -80,33 +102,43 @@ public:
         return results;
     }
 
-    // A statement per row for now (the protocol has no batch message yet), kept all or nothing
-    // with a savepoint, or a transaction when none is open.
+    // Batch messages, which the server runs as one statement each: one for the whole batch when
+    // it fits options_.batch_message_bytes, else one per chunk inside a savepoint (or a
+    // transaction, when none is open), so the batch stays all or nothing. A server from before 2.2
+    // has no Batch message: then a statement per row, inside the savepoint.
     Result<StatementResult> ExecuteBatch(std::string_view sql,
                                          std::span<const std::vector<Value>> rows) override
     {
+        const bool batches = (features_ & kFeatureBatch) != 0;
+        std::vector<std::span<const std::vector<Value>>> chunks;
+        if (batches)
+        {
+            chunks = Chunks(rows);
+            if (chunks.size() == 1)
+            {
+                return RunChunk(sql, chunks.front());
+            }
+        }
         const bool own = !in_transaction_;
         MAPSQL_RETURN_IF_ERROR(Execute(own ? "BEGIN" : "SAVEPOINT mapsql_batch", {}).GetStatus());
         StatementResult total;
         const Status ran = [&]() -> Status
         {
+            if (batches)
+            {
+                for (const std::span<const std::vector<Value>> chunk : chunks)
+                {
+                    MAPSQL_ASSIGN_OR_RETURN(StatementResult result, RunChunk(sql, chunk));
+                    AddUp(total, result);
+                }
+                return Status::Ok();
+            }
             for (const std::vector<Value> &row : rows)
             {
                 MAPSQL_ASSIGN_OR_RETURN(std::vector<StatementResult> results, Execute(sql, row));
                 for (StatementResult &result : results)
                 {
-                    if (total.columns.empty())
-                    {
-                        total.columns = std::move(result.columns);
-                        total.types = std::move(result.types);
-                    }
-                    std::move(result.rows.begin(), result.rows.end(),
-                              std::back_inserter(total.rows));
-                    if (result.changed)
-                    {
-                        total.changed = total.changed.value_or(0) + *result.changed;
-                        total.text = result.text.substr(0, result.text.find(' '));
-                    }
+                    AddUp(total, result);
                 }
             }
             return Status::Ok();
@@ -126,6 +158,74 @@ public:
             total.text += " " + std::to_string(*total.changed);
         }
         return total;
+    }
+
+    // A Batch message's worth: rows until their values pass the limit (one row at least), so
+    // that neither side holds a huge message at once.
+    std::vector<std::span<const std::vector<Value>>>
+    Chunks(std::span<const std::vector<Value>> rows) const
+    {
+        std::vector<std::span<const std::vector<Value>>> chunks;
+        std::size_t start = 0;
+        std::size_t bytes = 0;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            std::size_t row_bytes = 4;
+            for (const Value &value : rows[i])
+            {
+                row_bytes += EncodedSize(value);
+            }
+            if (i > start && bytes + row_bytes > options_.batch_message_bytes)
+            {
+                chunks.push_back(rows.subspan(start, i - start));
+                start = i;
+                bytes = 0;
+            }
+            bytes += row_bytes;
+        }
+        chunks.push_back(rows.subspan(start));
+        return chunks;
+    }
+
+    Result<StatementResult> RunChunk(std::string_view sql, std::span<const std::vector<Value>> rows)
+    {
+        MessageWriter request;
+        request.Bytes(sql);
+        request.U32(static_cast<std::uint32_t>(rows.size()));
+        for (const std::vector<Value> &row : rows)
+        {
+            request.U32(static_cast<std::uint32_t>(row.size()));
+            for (const Value &value : row)
+            {
+                request.Write(value);
+            }
+        }
+        MAPSQL_ASSIGN_OR_RETURN(MessageReader reply,
+                                Request(MessageType::kBatch, request, MessageType::kResults));
+        MAPSQL_ASSIGN_OR_RETURN(const std::uint32_t count, reply.U32());
+        if (count != 1)
+        {
+            return Unexpected();
+        }
+        MAPSQL_ASSIGN_OR_RETURN(StatementResult result, reply.ReadResult());
+        MAPSQL_RETURN_IF_ERROR(ReadStatus(reply));
+        return result;
+    }
+
+    // Adds a part's result to the batch's: its rows, and its changes.
+    static void AddUp(StatementResult &total, StatementResult &result)
+    {
+        if (total.columns.empty())
+        {
+            total.columns = std::move(result.columns);
+            total.types = std::move(result.types);
+        }
+        std::move(result.rows.begin(), result.rows.end(), std::back_inserter(total.rows));
+        if (result.changed)
+        {
+            total.changed = total.changed.value_or(0) + *result.changed;
+            total.text = result.text.substr(0, result.text.find(' '));
+        }
     }
 
     Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) override
@@ -178,6 +278,8 @@ private:
     }
 
     SecureStream stream_;
+    std::uint32_t features_; // kFeature* the server announced
+    RemoteOptions options_;
     bool in_transaction_ = false;
 };
 
@@ -185,7 +287,8 @@ private:
 
 Result<std::unique_ptr<Connection>> OpenRemote(const std::string &user, const std::string &host,
                                                std::uint16_t port, std::string_view password,
-                                               const std::optional<X25519Key> &server_key)
+                                               const std::optional<X25519Key> &server_key,
+                                               const RemoteOptions &options)
 {
     MAPSQL_ASSIGN_OR_RETURN(SecureStream stream, SecureStream::Connect(host, port, server_key));
     const Sha256Digest &binding = stream.Channel().Binding();
@@ -214,13 +317,19 @@ Result<std::unique_ptr<Connection>> OpenRemote(const std::string &user, const st
     MAPSQL_ASSIGN_OR_RETURN(MessageReader welcome,
                             Ask(stream, MessageType::kProof, proof, MessageType::kWelcome));
     MAPSQL_ASSIGN_OR_RETURN(const std::string signature, welcome.Bytes());
+    std::uint32_t features = 0; // none from a server before 2.2
+    if (!welcome.AtEnd())
+    {
+        MAPSQL_ASSIGN_OR_RETURN(features, welcome.U32());
+    }
     if (!ConstantTimeEqual(AsBytes(signature), AsBytes(client.server_signature)))
     {
         return Status(ErrorCode::kPermissionDenied,
                       "the server couldn't prove it knows the password: it may not be the server "
                       "it claims to be");
     }
-    return std::unique_ptr<Connection>(std::make_unique<RemoteConnection>(std::move(stream)));
+    return std::unique_ptr<Connection>(
+        std::make_unique<RemoteConnection>(std::move(stream), features, options));
 }
 
 } // namespace mapsql

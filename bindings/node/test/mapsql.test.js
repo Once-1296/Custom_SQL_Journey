@@ -181,7 +181,9 @@ test('data survives reopening a file', () => {
   const file = path.join(directory, 'shop.db');
   const db = Database.open(file).exec('CREATE TABLE kept (a BIGINT); INSERT INTO kept VALUES (7)');
   db.close();
-  assert.deepEqual(Database.open(file).prepare('SELECT a FROM kept').all(), [{ a: 7 }]);
+  const reopened = Database.open(file);
+  assert.deepEqual(reopened.prepare('SELECT a FROM kept').all(), [{ a: 7 }]);
+  reopened.close(); // before deleting it: Windows can't delete a file that is open
   fs.rmSync(directory, { recursive: true, force: true });
 });
 

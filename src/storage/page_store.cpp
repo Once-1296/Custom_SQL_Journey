@@ -228,10 +228,14 @@ PageStore::~PageStore()
 
 // ----- Reading -----------------------------------------------------------------------------
 
-Result<Snapshot> PageStore::BeginRead()
+Result<Snapshot> PageStore::BeginRead(bool deferring)
 {
     const std::lock_guard lock(mutex_);
     MAPSQL_RETURN_IF_ERROR(failure_);
+    if (!deferring)
+    {
+        MAPSQL_RETURN_IF_ERROR(SyncLocked());
+    }
     ++readers_[latest_];
     return Snapshot{latest_};
 }
@@ -354,20 +358,21 @@ Status PageStore::ReadFrame(std::uint64_t frame, PageId id, std::span<std::byte>
 }
 
 Result<std::uint64_t> PageStore::Publish(Snapshot snapshot,
-                                         std::span<const std::pair<PageId, std::uint64_t>> pages)
+                                         std::span<const std::pair<PageId, std::uint64_t>> pages,
+                                         bool sync)
 {
     const std::lock_guard lock(mutex_);
     EndReadLocked(snapshot);
     MAPSQL_RETURN_IF_ERROR(failure_);
     assert(writing_ && wal_->CommittedEnd() == wal_->End() && wal_->End() > 0);
-    if (Status synced = wal_->Sync(); !synced.IsOk())
+    unsynced_ = true;
+    if (sync)
     {
-        writing_ = false;
-        failure_ = Status(ErrorCode::kIoError,
-                          "an I/O error left it unknown whether a commit reached the disk; "
-                          "close the database and open it again (" +
-                              synced.Message() + ")");
-        return failure_;
+        if (Status synced = SyncLocked(); !synced.IsOk())
+        {
+            writing_ = false;
+            return synced;
+        }
     }
     const std::uint64_t version = FrameNumber(wal_->CommittedEnd() - 1);
     std::vector<PageId> changed;
@@ -383,10 +388,46 @@ Result<std::uint64_t> PageStore::Publish(Snapshot snapshot,
     writing_ = false;
     if (wal_->End() >= options_.checkpoint_frames)
     {
-        // The commit is durable already: a checkpoint that fails only leaves the log longer.
+        // The commit is durable already (or is synced first): a checkpoint that fails only
+        // leaves the log longer.
         static_cast<void>(CheckpointLocked());
     }
     return version;
+}
+
+Status PageStore::SyncLog()
+{
+    const std::lock_guard lock(mutex_);
+    const Status synced = SyncLocked();
+    const bool lost = std::exchange(lost_unsynced_, false);
+    return lost ? failure_ : synced;
+}
+
+bool PageStore::HasUnsyncedCommits() const
+{
+    const std::lock_guard lock(mutex_);
+    return unsynced_;
+}
+
+Status PageStore::SyncLocked()
+{
+    if (!unsynced_)
+    {
+        return Status::Ok();
+    }
+    // Either way the commits are dealt with: synced, or of unknown fate with the store stopped.
+    unsynced_ = false;
+    if (Status synced = wal_->Sync(); !synced.IsOk())
+    {
+        lost_unsynced_ = true;
+        failure_ = Status(ErrorCode::kIoError,
+                          "an I/O error left it unknown whether a commit reached the disk; "
+                          "close the database and open it again (" +
+                              synced.Message() + ")");
+        return failure_;
+    }
+    ++log_syncs_;
+    return Status::Ok();
 }
 
 void PageStore::EndWrite()
@@ -423,6 +464,8 @@ Status PageStore::Checkpoint()
 Status PageStore::CheckpointLocked()
 {
     MAPSQL_RETURN_IF_ERROR(failure_);
+    // The database file mustn't get a commit the log doesn't yet hold for sure.
+    MAPSQL_RETURN_IF_ERROR(SyncLocked());
     std::uint64_t target = latest_;
     if (!readers_.empty())
     {
@@ -498,6 +541,12 @@ std::uint64_t PageStore::LogFrames() const
 {
     const std::lock_guard lock(mutex_);
     return wal_->End();
+}
+
+std::uint64_t PageStore::LogSyncs() const
+{
+    const std::lock_guard lock(mutex_);
+    return log_syncs_;
 }
 
 Status PageStore::Failure() const

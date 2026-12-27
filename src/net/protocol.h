@@ -31,6 +31,10 @@ inline constexpr std::uint32_t kMaxFrameSize = 1u << 30;
 // Before logging in, nobody needs more: the largest message is a Hello with a long user name.
 inline constexpr std::uint32_t kMaxLoginFrameSize = 64 * 1024;
 
+// What a server does beyond protocol 2 as 2.0 spoke it, said by the u32 at the end of its
+// Welcome (a 2.0 or 2.1 server sends none: no features).
+inline constexpr std::uint32_t kFeatureBatch = 1; // the Batch message
+
 enum class MessageType : std::uint8_t
 {
     // Client to server.
@@ -41,9 +45,10 @@ enum class MessageType : std::uint8_t
     kScript = 5,  // SQL
     kGoodbye = 6,
     kHandshake = 7, // in the clear: protocol version, the Noise handshake's first message
+    kBatch = 8,     // SQL, then rows of parameter values (if the server has kFeatureBatch)
     // Server to client.
     kChallenge = 64,      // salt, iterations, server nonce
-    kWelcome = 65,        // the SCRAM server signature
+    kWelcome = 65,        // the SCRAM server signature, then the features (from 2.2)
     kError = 66,          // code, message, offset in the statement (-1 for none)
     kParameters = 67,     // parameter names
     kResults = 68,        // the results of an execution
@@ -61,6 +66,9 @@ public:
     void Write(const Value &value);
     void Write(const StatementResult &result);
     const std::vector<std::uint8_t> &Payload() const noexcept { return bytes_; }
+    std::size_t Size() const noexcept { return bytes_.size(); }
+    // Writes `value` over the u32 at `at`, for a count known only after what it counts.
+    void SetU32At(std::size_t at, std::uint32_t value);
 
 private:
     std::vector<std::uint8_t> bytes_;

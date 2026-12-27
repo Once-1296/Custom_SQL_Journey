@@ -25,7 +25,7 @@ set(MAPSQL_RUST_ENV ${rust_env} PARENT_SCOPE)
 if(MAPSQL_BUILD_TESTS)
     add_test(NAME RustBindingTest
              COMMAND ${CMAKE_COMMAND} -E env ${rust_env}
-                     ${MAPSQL_CARGO} test --offline --locked --no-default-features
+                     ${MAPSQL_CARGO} test --locked --no-default-features
                      --features mapsql/static
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set(MAPSQL_CARGO ${MAPSQL_CARGO} PARENT_SCOPE)

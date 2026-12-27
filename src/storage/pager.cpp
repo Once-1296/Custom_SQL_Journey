@@ -102,7 +102,7 @@ Result<bool> Pager::Begin()
     {
         return std::exchange(changed_unseen_, false);
     }
-    MAPSQL_ASSIGN_OR_RETURN(const Snapshot snapshot, store_->BeginRead());
+    MAPSQL_ASSIGN_OR_RETURN(const Snapshot snapshot, store_->BeginRead(defer_syncs_));
     snapshot_ = snapshot;
     bool changed = std::exchange(changed_unseen_, false);
     if (snapshot.version != seen_version_ || !header_read_)
@@ -269,7 +269,7 @@ Status Pager::Commit()
             published.emplace_back(id, logged.current);
         }
     }
-    Result<std::uint64_t> version = store_->Publish(*snapshot_, published);
+    Result<std::uint64_t> version = store_->Publish(*snapshot_, published, !defer_syncs_);
     snapshot_.reset(); // Publish ended it
     if (!version.IsOk())
     {

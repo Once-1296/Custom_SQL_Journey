@@ -173,7 +173,11 @@ jobs:
         working-directory: bindings/rust
         run: |
           cargo test --locked
-          if [[ "$RUNNER_OS" == Linux ]]; then cargo publish --dry-run --workspace --locked; fi
+          # --allow-dirty: the crate carries the amalgamation and licence prepare.py wrote,
+          # which git ignores.
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cargo publish --dry-run --workspace --locked --allow-dirty
+          fi
 
       - name: Go (the module as go get builds it)
         shell: bash

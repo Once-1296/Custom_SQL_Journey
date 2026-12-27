@@ -297,6 +297,7 @@ void ServerConnection::HandleMessage(Message message)
     case MessageType::kPrepare:
     case MessageType::kExecute:
     case MessageType::kScript:
+    case MessageType::kBatch:
         if (stage_ == Stage::kReady)
         {
             HandleStatement(std::move(message));
@@ -390,6 +391,7 @@ void ServerConnection::HandleProof(Message message)
     }
     MessageWriter welcome;
     welcome.Bytes(ScramServerSignature(credentials_, auth));
+    welcome.U32(shared_.features); // clients from before 2.2 don't read it
     // A connection of its own to the database: its own snapshots and transactions.
     Result<std::unique_ptr<Database>> connected = shared_.database->Connect();
     if (!connected.IsOk())
@@ -398,6 +400,7 @@ void ServerConnection::HandleProof(Message message)
         return;
     }
     database_ = std::move(connected).Value();
+    database_->SetGroupCommit(shared_.group_commit);
     session_ = std::make_unique<Session>(*database_);
     session_->SetUser(user_);
     stage_ = Stage::kReady;
@@ -464,6 +467,11 @@ void ServerConnection::HandleStatement(Message message)
         Send(MessageType::kChanged, reply);
         return;
     }
+    if (message.type == MessageType::kBatch)
+    {
+        HandleBatch(*sql, message.reader);
+        return;
+    }
     const Result<std::uint32_t> count = message.reader.U32();
     if (!count.IsOk())
     {
@@ -494,6 +502,52 @@ void ServerConnection::HandleStatement(Message message)
     {
         reply.Write(result);
     }
+    reply.U8(session_->InTransaction() ? 1 : 0);
+    Send(MessageType::kResults, reply);
+}
+
+// Batch: u32 rows, then each row's u32 count of values and the values. It runs as one statement
+// (Session::ExecuteBatch), and the answer is Results with that statement's one result.
+void ServerConnection::HandleBatch(const std::string &sql, MessageReader &reader)
+{
+    const Result<std::uint32_t> count = reader.U32();
+    if (!count.IsOk())
+    {
+        Close();
+        return;
+    }
+    // Counts come from the client: nothing is reserved for them, and the frame's own size
+    // bounds what reading the values can allocate.
+    std::vector<std::vector<Value>> rows;
+    for (std::uint32_t i = 0; i < *count; ++i)
+    {
+        const Result<std::uint32_t> values = reader.U32();
+        if (!values.IsOk())
+        {
+            Close();
+            return;
+        }
+        std::vector<Value> &row = rows.emplace_back();
+        for (std::uint32_t j = 0; j < *values; ++j)
+        {
+            Result<Value> value = reader.ReadValue();
+            if (!value.IsOk())
+            {
+                Close();
+                return;
+            }
+            row.push_back(std::move(*value));
+        }
+    }
+    const Result<StatementResult> result = ExecuteBatchOn(*session_, sql, rows, &parse_cache_);
+    if (!result.IsOk())
+    {
+        SendError(result.GetStatus(), false);
+        return;
+    }
+    MessageWriter reply;
+    reply.U32(1);
+    reply.Write(*result);
     reply.U8(session_->InTransaction() ? 1 : 0);
     Send(MessageType::kResults, reply);
 }

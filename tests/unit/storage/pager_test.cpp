@@ -569,6 +569,158 @@ TEST(PagerTest, RollingBackToASavepointRestoresPagesEvenAfterTheyLeftTheCache)
     }
 }
 
+// ----- Group commit (the server's): commits whose syncs are deferred ----------------------
+
+// Sets every one of `pages` to `marker` and commits, as one transaction.
+void CommitMarkers(Pager &pager, const std::vector<PageId> &pages, std::uint8_t marker)
+{
+    for (const PageId id : pages)
+    {
+        pager.Write(id).Value().Data()[kPageHeaderSize] = static_cast<std::byte>(marker);
+    }
+    ASSERT_TRUE(pager.Commit().IsOk());
+}
+
+TEST(PagerTest, ADeferredCommitIsSeenAtOnceButSurvivesACrashOnlyAfterSyncLog)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    const PageId page = AllocateMarked(*pager, 1);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    pager->SetDeferSyncs(true);
+    CommitMarkers(*pager, {page}, 2);
+    EXPECT_TRUE(pager->Store()->HasUnsyncedCommits());
+    EXPECT_EQ(Marker(*pager, page), 2);
+    disk.Crash(pager); // before SyncLog: the commit is lost
+    pager = Pager::Open(disk.Db(), disk.Wal()).Value();
+    EXPECT_EQ(Marker(*pager, page), 1);
+
+    pager->SetDeferSyncs(true);
+    CommitMarkers(*pager, {page}, 3);
+    ASSERT_TRUE(pager->Store()->SyncLog().IsOk());
+    EXPECT_FALSE(pager->Store()->HasUnsyncedCommits());
+    disk.Crash(pager); // after it: kept
+    EXPECT_EQ(Marker(*Pager::Open(disk.Db(), disk.Wal()).Value(), page), 3);
+}
+
+TEST(PagerTest, OneSyncCoversEveryConnectionsDeferredCommits)
+{
+    std::unique_ptr<Pager> first = MustCreate(NewBytes());
+    std::unique_ptr<Pager> second = Pager::Connect(first->Store()).Value();
+    first->SetDeferSyncs(true);
+    second->SetDeferSyncs(true);
+    const std::uint64_t before = first->Store()->LogSyncs();
+    AllocateMarked(*first, 1);
+    ASSERT_TRUE(first->Commit().IsOk());
+    // The second writes after the first's commit, which it sees though it isn't synced yet.
+    AllocateMarked(*second, 2);
+    ASSERT_TRUE(second->Commit().IsOk());
+    AllocateMarked(*first, 3);
+    ASSERT_TRUE(first->Commit().IsOk());
+    EXPECT_EQ(first->Store()->LogSyncs(), before);
+    ASSERT_TRUE(first->Store()->SyncLog().IsOk());
+    EXPECT_EQ(first->Store()->LogSyncs(), before + 1);
+    ASSERT_TRUE(first->Store()->SyncLog().IsOk()); // nothing waits now
+    EXPECT_EQ(first->Store()->LogSyncs(), before + 1);
+}
+
+TEST(PagerTest, AConnectionThatDoesntDeferSyncsTheLogBeforeItSeesADeferredCommit)
+{
+    std::unique_ptr<Pager> server = MustCreate(NewBytes());
+    std::unique_ptr<Pager> embedded = Pager::Connect(server->Store()).Value();
+    server->SetDeferSyncs(true);
+    const PageId page = AllocateMarked(*server, 7);
+    ASSERT_TRUE(server->Commit().IsOk());
+    const std::uint64_t before = server->Store()->LogSyncs();
+    ASSERT_TRUE(embedded->Begin().IsOk());
+    EXPECT_EQ(server->Store()->LogSyncs(), before + 1);
+    EXPECT_FALSE(server->Store()->HasUnsyncedCommits());
+    EXPECT_EQ(Marker(*embedded, page), 7);
+    // And its own commit syncs, as always.
+    embedded->Write(page).Value().Data()[kPageHeaderSize] = std::byte{8};
+    ASSERT_TRUE(embedded->Commit().IsOk());
+    EXPECT_EQ(server->Store()->LogSyncs(), before + 2);
+}
+
+TEST(PagerTest, ACheckpointSyncsDeferredCommitsBeforeCopyingThem)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    pager->SetDeferSyncs(true);
+    const PageId page = AllocateMarked(*pager, 5);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    ASSERT_TRUE(pager->Store()->Checkpoint().IsOk());
+    EXPECT_FALSE(pager->Store()->HasUnsyncedCommits());
+    disk.Crash(pager);
+    EXPECT_EQ(Marker(*Pager::Open(disk.Db(), disk.Wal()).Value(), page), 5);
+}
+
+TEST(PagerTest, AFailedGroupSyncStopsTheDatabaseAndIsReportedOnce)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    pager->SetDeferSyncs(true);
+    const PageId page = AllocateMarked(*pager, 1);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    disk.wal_faults->FailOperations(FileOperation::kSync, 0, 1);
+    const Status failed = pager->Store()->SyncLog();
+    EXPECT_EQ(failed.Code(), ErrorCode::kIoError);
+    EXPECT_EQ(failed.Message(), "an I/O error left it unknown whether a commit reached the disk; "
+                                "close the database and open it again (injected I/O fault)");
+    EXPECT_TRUE(pager->Store()->SyncLog().IsOk()); // reported once: nothing waits any more
+    EXPECT_EQ(pager->Read(page).GetStatus(), failed);
+}
+
+TEST(PagerTest, AGroupSyncLostInACheckpointIsReportedBySyncLog)
+{
+    Disk disk;
+    // Every commit starts a checkpoint, whose first step syncs the deferred commits.
+    std::unique_ptr<Pager> pager =
+        Pager::Create(disk.Db(), disk.Wal(), PagerOptions{512, 16, 1}).Value();
+    pager->SetDeferSyncs(true);
+    AllocateMarked(*pager, 1);
+    disk.wal_faults->FailOperations(FileOperation::kSync, 1, 1); // after the log header's
+    ASSERT_TRUE(pager->Commit().IsOk()); // deferred: the checkpoint's failure isn't the commit's
+    EXPECT_EQ(pager->Store()->SyncLog().Code(), ErrorCode::kIoError);
+}
+
+// Commits whose syncs were deferred, then a crash in which each unsynced sector may or may not
+// have reached the disk: recovery finds the commits up to one of them, never a later one
+// without an earlier one, and never part of one. Every commit sets all the pages to its number,
+// so the pages agree with each other exactly when that holds.
+TEST(PagerTest, ACrashBeforeTheGroupSyncKeepsAPrefixOfTheDeferredCommits)
+{
+    for (std::uint64_t seed = test::TestSeed(); seed < test::TestSeed() + 40; ++seed)
+    {
+        SCOPED_TRACE(test::DescribeSeed(seed));
+        std::mt19937_64 rng(seed);
+        Disk disk;
+        std::unique_ptr<Pager> pager =
+            Pager::Create(disk.Db(), disk.Wal(), PagerOptions{512, 16, 1000}).Value();
+        std::vector<PageId> pages;
+        for (int i = 0; i < 6; ++i)
+        {
+            pages.push_back(AllocateMarked(*pager, 1));
+        }
+        ASSERT_TRUE(pager->Commit().IsOk()); // synced: commit 1
+        pager->SetDeferSyncs(true);
+        for (std::uint8_t marker = 2; marker <= 9; ++marker)
+        {
+            CommitMarkers(*pager, pages, marker);
+        }
+        disk.Crash(pager, &rng);
+        Result<std::unique_ptr<Pager>> reopened = Pager::Open(disk.Db(), disk.Wal());
+        ASSERT_TRUE(reopened.IsOk()) << reopened.GetStatus();
+        const int kept = Marker(**reopened, pages[0]);
+        EXPECT_GE(kept, 1);
+        EXPECT_LE(kept, 9);
+        for (const PageId id : pages)
+        {
+            EXPECT_EQ(Marker(**reopened, id), kept);
+        }
+    }
+}
+
 TEST(PagerTest, EachHeaderWriteBumpsTheChangeCounter)
 {
     const std::unique_ptr<Pager> pager = MustCreate(NewBytes());

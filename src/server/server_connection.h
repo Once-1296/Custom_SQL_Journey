@@ -77,6 +77,11 @@ struct ServerShared
     std::string login_secret; // made-up challenges' salts derive from it; kept in the file
     ServerLimits limits;
     LoginThrottle throttle;
+    // Group commit (Server::Options): each connection's commits wait for the server's sync, so
+    // only a loop that makes that sync (Server::Serve) may turn it on.
+    bool group_commit = false;
+    // What Welcome announces (kFeature*).
+    std::uint32_t features = kFeatureBatch;
 };
 
 class ServerConnection
@@ -128,6 +133,7 @@ private:
     void HandleHello(Message message);
     void HandleProof(Message message);
     void HandleStatement(Message message);
+    void HandleBatch(const std::string &sql, MessageReader &reader);
 
     // Queues an encrypted message (or, before the handshake is done, one in the clear).
     void Send(MessageType type, const MessageWriter &payload);

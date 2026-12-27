@@ -4,6 +4,7 @@
 #include "common/scram.h"
 #include "net/protocol.h"
 #include "net/secure_channel.h"
+#include "storage/page_store.h"
 
 #include <gtest/gtest.h>
 
@@ -11,6 +12,7 @@
 #include <filesystem>
 #include <random>
 #include <thread>
+#include <vector>
 
 namespace mapsql
 {
@@ -52,7 +54,7 @@ protected:
     }
 
     // Starts the server again (on a new port), with these limits.
-    void Restart(const ServerLimits &limits = {})
+    void Restart(const ServerLimits &limits = {}, std::uint32_t features = kFeatureBatch)
     {
         server_.reset();
         Server::Options options;
@@ -60,15 +62,17 @@ protected:
         options.address = "127.0.0.1";
         options.port = 0;
         options.limits = limits;
+        options.features = features;
         Result<std::unique_ptr<Server>> server = Server::Start(options);
         ASSERT_TRUE(server.IsOk()) << server.GetStatus();
         server_ = std::move(*server);
     }
 
     Result<std::unique_ptr<Connection>> Login(const std::string &user, const std::string &password,
-                                              const std::optional<X25519Key> &key = {})
+                                              const std::optional<X25519Key> &key = {},
+                                              const RemoteOptions &options = {})
     {
-        return OpenRemote(user, "127.0.0.1", server_->Port(), password, key);
+        return OpenRemote(user, "127.0.0.1", server_->Port(), password, key, options);
     }
 
     // A connection that has done the encrypted handshake and nothing more.
@@ -283,7 +287,164 @@ TEST_F(ServerTest, WorkSurvivesStoppingTheServer)
     EXPECT_NE(database->FindTable("kept"), nullptr);
 }
 
+// ----- Batches and group commit -------------------------------------------------------------
+
+std::vector<std::vector<Value>> Rows(std::initializer_list<std::int64_t> keys)
+{
+    std::vector<std::vector<Value>> rows;
+    for (const std::int64_t key : keys)
+    {
+        rows.push_back({Value::BigInt(key), Value::Text("row " + std::to_string(key))});
+    }
+    return rows;
+}
+
+std::int64_t CountOf(Connection &connection, const std::string &table)
+{
+    const Result<std::vector<StatementResult>> results =
+        connection.Execute("SELECT count(*) FROM " + table, {});
+    EXPECT_TRUE(results.IsOk()) << results.GetStatus();
+    return results.IsOk() ? results->back().rows[0][0].GetInteger() : -1;
+}
+
+TEST_F(ServerTest, ABatchCrossesAsOneMessageAndRunsAsOneStatement)
+{
+    std::unique_ptr<Connection> connection = Login("ada", "hunter2").Value();
+    ASSERT_TRUE(connection->RunScript("CREATE TABLE t (id BIGINT PRIMARY KEY, v TEXT)").IsOk());
+    const Result<StatementResult> inserted =
+        connection->ExecuteBatch("INSERT INTO t VALUES (?, ?)", Rows({1, 2, 3}));
+    ASSERT_TRUE(inserted.IsOk()) << inserted.GetStatus();
+    EXPECT_EQ(inserted->changed, 3u);
+    EXPECT_EQ(inserted->text, "INSERT 3");
+    // A key that is there already: the whole batch changes nothing.
+    EXPECT_EQ(
+        connection->ExecuteBatch("INSERT INTO t VALUES (?, ?)", Rows({4, 2, 5})).GetStatus().Code(),
+        ErrorCode::kConstraintViolation);
+    EXPECT_EQ(CountOf(*connection, "t"), 3);
+    // Inside a transaction it is one statement of it.
+    ASSERT_TRUE(connection->RunScript("BEGIN").IsOk());
+    ASSERT_TRUE(connection->ExecuteBatch("INSERT INTO t VALUES (?, ?)", Rows({6, 7})).IsOk());
+    EXPECT_TRUE(connection->InTransaction());
+    ASSERT_TRUE(connection->RunScript("ROLLBACK").IsOk());
+    EXPECT_EQ(CountOf(*connection, "t"), 3);
+}
+
+TEST_F(ServerTest, ABatchTooBigForOneMessageIsStillAllOrNothing)
+{
+    // Messages of about 1 KiB here (16 MiB by default): 24 rows of 200 bytes take five.
+    std::unique_ptr<Connection> connection =
+        Login("ada", "hunter2", std::nullopt, RemoteOptions{1024}).Value();
+    ASSERT_TRUE(connection->RunScript("CREATE TABLE big (id BIGINT PRIMARY KEY, v TEXT)").IsOk());
+    std::vector<std::vector<Value>> rows;
+    for (std::int64_t key = 1; key <= 24; ++key)
+    {
+        rows.push_back({Value::BigInt(key), Value::Text(std::string(200, 'x'))});
+    }
+    rows.back()[0] = Value::BigInt(1); // the last row repeats the first key
+    EXPECT_EQ(connection->ExecuteBatch("INSERT INTO big VALUES (?, ?)", rows).GetStatus().Code(),
+              ErrorCode::kConstraintViolation);
+    EXPECT_EQ(CountOf(*connection, "big"), 0);
+    EXPECT_FALSE(connection->InTransaction());
+    rows.back()[0] = Value::BigInt(24);
+    const Result<StatementResult> inserted =
+        connection->ExecuteBatch("INSERT INTO big VALUES (?, ?)", rows);
+    ASSERT_TRUE(inserted.IsOk()) << inserted.GetStatus();
+    EXPECT_EQ(inserted->changed, 24u);
+    EXPECT_EQ(CountOf(*connection, "big"), 24);
+}
+
+TEST_F(ServerTest, AgainstAServerFromBefore22ABatchRunsAStatementPerRowAllOrNothing)
+{
+    Restart({}, /*features=*/0);
+    std::unique_ptr<Connection> connection = Login("ada", "hunter2").Value();
+    ASSERT_TRUE(connection->RunScript("CREATE TABLE t (id BIGINT PRIMARY KEY, v TEXT)").IsOk());
+    const Result<StatementResult> inserted =
+        connection->ExecuteBatch("INSERT INTO t VALUES (?, ?)", Rows({1, 2, 3}));
+    ASSERT_TRUE(inserted.IsOk()) << inserted.GetStatus();
+    EXPECT_EQ(inserted->changed, 3u);
+    EXPECT_EQ(
+        connection->ExecuteBatch("INSERT INTO t VALUES (?, ?)", Rows({4, 1})).GetStatus().Code(),
+        ErrorCode::kConstraintViolation);
+    EXPECT_EQ(CountOf(*connection, "t"), 3);
+}
+
+// The database as the test sees it: a connection in this process, which shares the server's
+// store (its log's syncs included).
+PageStore &StoreOf(Database &database)
+{
+    return *database.GetPager().Store();
+}
+
+TEST_F(ServerTest, ACommitIsOnTheDiskBeforeItsAnswerArrives)
+{
+    std::unique_ptr<Connection> connection = Login("ada", "hunter2").Value();
+    ASSERT_TRUE(connection->RunScript("CREATE TABLE t (id BIGINT PRIMARY KEY, v TEXT)").IsOk());
+    std::unique_ptr<Database> local = Database::OpenPath(path_).Value();
+    const std::uint64_t before = StoreOf(*local).LogSyncs();
+    for (std::int64_t key = 1; key <= 20; ++key)
+    {
+        const std::vector<Value> row = {Value::BigInt(key), Value::Text("x")};
+        ASSERT_TRUE(connection->Execute("INSERT INTO t VALUES (?, ?)", row).IsOk());
+        EXPECT_FALSE(StoreOf(*local).HasUnsyncedCommits()) << "after commit " << key;
+    }
+    // One client: nothing to group, so a sync per commit.
+    EXPECT_EQ(StoreOf(*local).LogSyncs() - before, 20u);
+}
+
+TEST_F(ServerTest, CommitsFromManyClientsAtOnceShareSyncs)
+{
+    constexpr std::size_t kClients = 8;
+    constexpr std::int64_t kCommits = 25;
+    {
+        std::unique_ptr<Connection> setup = Login("ada", "hunter2").Value();
+        ASSERT_TRUE(setup->RunScript("CREATE TABLE t (id BIGINT PRIMARY KEY, v TEXT)").IsOk());
+    }
+    std::vector<std::unique_ptr<Connection>> clients;
+    for (std::size_t i = 0; i < kClients; ++i)
+    {
+        clients.push_back(Login("ada", "hunter2").Value());
+    }
+    std::unique_ptr<Database> local = Database::OpenPath(path_).Value();
+    const std::uint64_t before = StoreOf(*local).LogSyncs();
+    std::vector<std::thread> threads;
+    std::vector<int> failures(kClients, 0);
+    for (std::size_t i = 0; i < kClients; ++i)
+    {
+        threads.emplace_back(
+            [&, i]
+            {
+                for (std::int64_t j = 0; j < kCommits; ++j)
+                {
+                    const std::vector<Value> row = {
+                        Value::BigInt(static_cast<std::int64_t>(i) * kCommits + j),
+                        Value::Text("x")};
+                    failures[i] +=
+                        clients[i]->Execute("INSERT INTO t VALUES (?, ?)", row).IsOk() ? 0 : 1;
+                }
+            });
+    }
+    for (std::thread &thread : threads)
+    {
+        thread.join();
+    }
+    EXPECT_EQ(failures, std::vector<int>(kClients, 0));
+    EXPECT_EQ(CountOf(*clients[0], "t"), static_cast<std::int64_t>(kClients) * kCommits);
+    const std::uint64_t syncs = StoreOf(*local).LogSyncs() - before;
+    EXPECT_LT(syncs, kClients * static_cast<std::uint64_t>(kCommits));
+    RecordProperty("syncs", std::to_string(syncs));
+}
+
 // ----- Out of order -------------------------------------------------------------------------
+
+TEST_F(ServerTest, ABatchBeforeLoginClosesTheConnection)
+{
+    SecureStream stream = Handshaken();
+    MessageWriter batch;
+    batch.Bytes("INSERT INTO t VALUES (?)");
+    batch.U32(0);
+    ASSERT_TRUE(stream.Write(MessageType::kBatch, batch).IsOk());
+    EXPECT_FALSE(stream.Read().IsOk());
+}
 
 TEST_F(ServerTest, StatementsBeforeLoginCloseTheConnection)
 {

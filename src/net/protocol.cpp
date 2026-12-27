@@ -23,6 +23,15 @@ void MessageWriter::U32(std::uint32_t value)
     }
 }
 
+void MessageWriter::SetU32At(std::size_t at, std::uint32_t value)
+{
+    assert(at + 4 <= bytes_.size());
+    for (int i = 0; i < 4; ++i)
+    {
+        bytes_[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(value >> (8 * i));
+    }
+}
+
 void MessageWriter::U64(std::uint64_t value)
 {
     for (int i = 0; i < 8; ++i)

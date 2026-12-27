@@ -17,10 +17,18 @@
 namespace mapsql
 {
 
+struct RemoteOptions
+{
+    // A batch goes in Batch messages of rows up to about this many bytes; a batch that needs
+    // more than one runs inside a savepoint, still all or nothing.
+    std::size_t batch_message_bytes = std::size_t{16} << 20;
+};
+
 // kPermissionDenied "the user name or password is wrong" when the login fails, or when the
 // server's key isn't `server_key` (if given); kIoError when the server can't be reached.
 Result<std::unique_ptr<Connection>> OpenRemote(const std::string &user, const std::string &host,
                                                std::uint16_t port, std::string_view password,
-                                               const std::optional<X25519Key> &server_key = {});
+                                               const std::optional<X25519Key> &server_key = {},
+                                               const RemoteOptions &options = {});
 
 } // namespace mapsql

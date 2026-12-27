@@ -133,6 +133,9 @@ Result<std::unique_ptr<Server>> Server::Start(const Options &options)
     MAPSQL_ASSIGN_OR_RETURN(state.shared.login_secret, state.database->Secret("login_secret", 32));
     MAPSQL_RETURN_IF_ERROR(state.database->Flush()); // the secrets, if they are new
     state.shared.limits = options.limits;
+    state.shared.group_commit = options.group_commit;
+    state.shared.features = options.features;
+    state.database->SetGroupCommit(options.group_commit); // logins read through it
     MAPSQL_ASSIGN_OR_RETURN(state.listener, Socket::Listen(options.address, options.port));
     MAPSQL_RETURN_IF_ERROR(state.listener.SetNonBlocking());
     MAPSQL_ASSIGN_OR_RETURN(server->port_, state.listener.LocalPort());
@@ -197,6 +200,8 @@ void Server::Serve()
         }
         now = ServerClock::now();
         std::vector<bool> lost(state.peers.size(), false);
+        // Each connection handles what has arrived: one request, whose answer waits in its
+        // output (with group commit, as may the request's commit).
         for (std::size_t i = 0; i < state.peers.size() && !stopping_; ++i)
         {
             Peer &peer = state.peers[i];
@@ -212,15 +217,38 @@ void Server::Serve()
                 connection.Receive(std::span(state.buffer).first(*received));
             }
             connection.Process(now);
-            if (connection.Closed() || !SendWaiting(peer))
+            lost[i] = connection.Closed();
+        }
+        // Then the answers go out, each time after one sync for the commits made before them.
+        // In the first pass, a connection whose answer is sent handles the next request that
+        // waited behind it, or finishes closing; the second sends those answers.
+        for (int pass = 0; pass < 2 && !stopping_; ++pass)
+        {
+            const bool durable = state.database->SyncCommits().IsOk();
+            for (std::size_t i = 0; i < state.peers.size(); ++i)
             {
-                lost[i] = true;
-                continue;
+                Peer &peer = state.peers[i];
+                ServerConnection &connection = *peer.connection;
+                if (lost[i])
+                {
+                    continue;
+                }
+                if (!durable && connection.HasOutput())
+                {
+                    lost[i] = true; // its answer may tell of a commit the failed sync lost
+                    continue;
+                }
+                if (!SendWaiting(peer))
+                {
+                    lost[i] = true;
+                    continue;
+                }
+                if (pass == 0)
+                {
+                    connection.Process(now);
+                }
+                lost[i] = connection.Closed();
             }
-            // A closing connection whose last message is sent; or a new answer, sent above,
-            // after which the next waiting message can be handled.
-            connection.Process(now);
-            lost[i] = connection.Closed() || !SendWaiting(peer);
         }
         std::size_t kept = 0;
         for (std::size_t i = 0; i < state.peers.size(); ++i)

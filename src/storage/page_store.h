@@ -10,6 +10,12 @@
 // a time writes. Its frames go to the log as it evicts changed pages and when it commits, and
 // become visible to snapshots taken after Publish().
 //
+// Group commit: a commit published without its sync (Publish's `sync` false) is visible at once
+// but may not survive a crash until SyncLog() syncs the log, once for every such commit. Whoever
+// defers syncs must let nothing that saw such a commit leave the process before SyncLog succeeds
+// (the server holds its answers until then: server/server.h). Everyone else is kept from seeing
+// one early: a snapshot taken without deferring syncs the log first, as a checkpoint does.
+//
 // Thread-safe: every method takes the store's lock.
 
 #include "common/status.h"
@@ -75,8 +81,9 @@ public:
     std::uint32_t PageSize() const noexcept { return page_size_; }
 
     // ----- Reading ------------------------------------------------------------------------
-    // A snapshot of the latest committed state, kept until EndRead.
-    Result<Snapshot> BeginRead();
+    // A snapshot of the latest committed state, kept until EndRead. Unless `deferring` (the
+    // caller holds back what it reads until SyncLog), commits not yet synced are synced first.
+    Result<Snapshot> BeginRead(bool deferring = false);
     void EndRead(Snapshot snapshot);
     Status ReadPage(Snapshot snapshot, PageId id, std::span<std::byte> out);
     std::uint64_t Latest() const;
@@ -98,9 +105,16 @@ public:
     // ends the writing and the writer's `snapshot` (so a checkpoint can go past it), and may run
     // a checkpoint; returns the new version. A failure leaves it unknown whether the commit
     // reached the disk, so every later call fails until the store is opened again; the snapshot
-    // ends either way.
+    // ends either way. Without `sync`, the log isn't synced: see SyncLog.
     Result<std::uint64_t> Publish(Snapshot snapshot,
-                                  std::span<const std::pair<PageId, std::uint64_t>> pages);
+                                  std::span<const std::pair<PageId, std::uint64_t>> pages,
+                                  bool sync = true);
+    // Syncs the log if commits were published without their syncs since it last was: one sync
+    // for all of them. Fails if that sync, or any since the last SyncLog (a checkpoint's, say),
+    // failed with such commits waiting: their fate is unknown, and the store has stopped, as a
+    // failed Publish stops it.
+    Status SyncLog();
+    bool HasUnsyncedCommits() const;
     // Ends the writing without committing: the frames written since BeginWrite are forgotten.
     void EndWrite();
 
@@ -109,8 +123,10 @@ public:
     // use, and empties the log if that was everything. Publish calls it once the log holds
     // options.checkpoint_frames frames.
     Status Checkpoint();
-    // Frames in the log, committed or not (for tests and diagnostics).
+    // Frames in the log, committed or not, and the syncs of the log that commits have waited
+    // for (for tests and diagnostics).
     std::uint64_t LogFrames() const;
+    std::uint64_t LogSyncs() const;
     // The error that stopped the store, or Ok.
     Status Failure() const;
 
@@ -124,6 +140,8 @@ private:
     // The frame holding page `id` at version `version`, or 0 for the database file's.
     std::uint64_t FrameAt(PageId id, std::uint64_t version) const;
     Status CheckpointLocked();
+    // Syncs the log if unsynced_; a failure stops the store.
+    Status SyncLocked();
     void EndReadLocked(Snapshot snapshot);
     // Truncates `file` to `page_count` pages if it is longer.
     static Status ShrinkTo(PageFile &file, std::uint32_t page_count);
@@ -136,6 +154,9 @@ private:
     PageStoreOptions options_;
     std::uint32_t page_size_;
     Status failure_;
+    bool unsynced_ = false;      // commits were published without their syncs
+    bool lost_unsynced_ = false; // a sync failed with such commits waiting, since SyncLog
+    std::uint64_t log_syncs_ = 0;
 
     // Frame numbers count from 1 and never repeat: the log's frame `index` is number
     // base_ + index + 1, and base_ grows each time the log starts over.

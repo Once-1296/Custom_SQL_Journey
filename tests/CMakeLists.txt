@@ -129,6 +129,10 @@ gtest_discover_tests(mapsql_unit_tests DISCOVERY_MODE PRE_TEST)
 add_executable(mapsql_bench bench/bench.cpp)
 target_link_libraries(mapsql_bench PRIVATE mapsql::core mapsql_test_sqlite)
 mapsql_configure_target(mapsql_bench)
+# And through the server: what group commit and Batch messages buy (Part 13).
+add_executable(mapsql_server_bench bench/server_bench.cpp)
+target_link_libraries(mapsql_server_bench PRIVATE mapsql::core mapsql_test_sqlite)
+mapsql_configure_target(mapsql_server_bench)
 
 add_executable(mapsql_capi_test capi/capi_test.c)
 set_target_properties(mapsql_capi_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
