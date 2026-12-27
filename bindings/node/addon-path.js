@@ -20,7 +20,7 @@ function addonPath() {
   if (found) return found;
   throw new Error(`MapSQL has no prebuilt addon for ${process.platform}-${process.arch}. Build ` +
     'one (with a C++20 compiler and Python): let npm run the package\'s install script ' +
-    '(npm install-scripts approve mapsql), or run `npx node-gyp rebuild` in its folder');
+    '(npm install-scripts approve @once-1296/mapsql), or run `npx node-gyp rebuild` in its folder');
 }
 
 module.exports = { addonPath, candidates };

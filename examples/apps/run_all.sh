@@ -25,7 +25,7 @@ if [[ -n "${MAPSQL_BUILD:-}" ]]; then
     rust_env=(MAPSQL_LIB_DIR="$lib")
 else
     lib=$root/lib python=$(python3 -c 'import mapsql, os; print(os.path.dirname(os.path.dirname(mapsql.__file__)))')
-    node=mapsql include=$root/include
+    node=@once-1296/mapsql include=$root/include
 fi
 export LD_LIBRARY_PATH=$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 machine="$(uname -sm), $(nproc) threads, $(lscpu 2>/dev/null | sed -n 's/^Model name: *//p' | head -1)"

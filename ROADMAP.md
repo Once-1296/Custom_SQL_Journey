@@ -186,11 +186,12 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   decisions reviewed.
 
 ### Part 13: Packages and platforms (`v2/part_13`)
-The last part, asked for on 2026-12-27 with Part 12's leftovers. The user chose the npm name
-`mapsql`, a release workflow that builds everything on a tag, PyPI through trusted publishing,
-and the first npm and crates.io uploads by hand from their accounts.
+The last part, asked for on 2026-12-27 with Part 12's leftovers. The user chose a release
+workflow that builds everything on a tag, PyPI through trusted publishing, and the first npm and
+crates.io uploads by hand from their accounts; and the npm name `mapsql`, which npm refused as too
+close to `mssql` and `mysql`, so the package is `@once-1296/mapsql`.
 - Every package compiles MapSQL from the amalgamation: `pip install mapsql` (wheels for CPython
-  3.11–3.14), `npm install mapsql` (addons prebuilt for five platforms, inside the package),
+  3.11–3.14), `npm install @once-1296/mapsql` (addons prebuilt for five platforms, inside the package),
   `cargo add mapsql` (`bundled`), `go get .../bindings/go/v2`. **Done.**
 - The JavaScript, Go and Rust bindings on Windows: CI's packages job builds and tests every
   package on Linux, macOS and Windows. **Done.**

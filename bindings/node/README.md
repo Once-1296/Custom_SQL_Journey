@@ -12,11 +12,11 @@ Windows (x64), so installing needs no compiler; elsewhere the install script bui
 node-gyp.
 
 ```bash
-npm install mapsql        # or: bun add mapsql · deno add npm:mapsql
+npm install @once-1296/mapsql        # or: bun add @once-1296/mapsql · deno add npm:@once-1296/mapsql
 ```
 
 ```js
-const { Database, decimal } = require('mapsql');
+const { Database, decimal } = require('@once-1296/mapsql');
 
 const db = Database.open('file:shop.db');          // or ':memory:', or mapsql://ada@host/shop
 db.exec('CREATE TABLE items (id BIGINT PRIMARY KEY, name TEXT, price DECIMAL(8, 2)) USING COLUMN');

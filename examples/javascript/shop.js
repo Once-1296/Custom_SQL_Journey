@@ -2,7 +2,7 @@
 // The shop example in JavaScript (examples/README.md): node shop.js URI, with MAPSQL_PASSWORD
 // for a server.
 
-const { Database, MapsqlError, decimal, date } = require(process.env.MAPSQL_NODE_PACKAGE || 'mapsql');
+const { Database, MapsqlError, decimal, date } = require(process.env.MAPSQL_NODE_PACKAGE || '@once-1296/mapsql');
 
 const db = Database.open(process.argv[2], { password: process.env.MAPSQL_PASSWORD });
 

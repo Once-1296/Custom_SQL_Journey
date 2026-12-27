@@ -94,7 +94,7 @@ large-scale randomized testing.
 
 | Topic | Decision |
 |---|---|
-| Name | MapSQL. Namespace `mapsql`, C prefix `mapsql_`, shell `mapsql`, server `mapsqld`. PyPI, crates.io names free; npm `mapsql` is an empty 2018 placeholder (use a scope such as `@mapsql/…`). |
+| Name | MapSQL. Namespace `mapsql`, C prefix `mapsql_`, shell `mapsql`, server `mapsqld`. PyPI and crates.io: `mapsql`. npm refused `mapsql` (too close to `mssql`/`mysql`): the package is `@once-1296/mapsql`. |
 | Deployment | Embedded and client–server, both from the start (one C API; URIs `file:…` or `mapsql://user@host:port/db`). |
 | Language | Standard SQL plus a scripting layer (variables, IF, WHILE, FOR, functions, procedures). |
 | Layout JSON | Physical layout only. Columns, types and constraints stay in SQL. The JSON is validated and copied into the catalog, so the database file is self-contained. |
@@ -751,7 +751,8 @@ The plan and every decision are in `ROADMAP.md` (Part 12); the numbers in
 
 The commits on `v2/part_13`, in order: packages from the amalgamation and batches in Go, Rust and
 JavaScript; the release workflow; group commit and the Batch message; the site and docs. The
-user's choices (2026-12-27): npm name `mapsql`; all of Part 12's leftovers in scope; a release
+user's choices (2026-12-27): npm name `mapsql`, then `@once-1296/mapsql` when npm refused `mapsql` as too
+close to `mssql`/`mysql`; all of Part 12's leftovers in scope; a release
 workflow on a tag with PyPI through trusted publishing, and the first npm and crates.io uploads
 by hand from their own accounts (never ask for their tokens); pushing `v2/part_13` for CI is fine.
 
@@ -815,7 +816,8 @@ by hand from their own accounts (never ask for their tokens); pushing `v2/part_1
   `bindings/go/v2.2.0`, push both tags; the workflow drafts the release and publishes to PyPI
   (after the user adds the pending publisher: project mapsql, repository
   Once-1296/Custom_SQL_Journey, workflow release.yml, environment pypi). The user then publishes
-  the draft release, runs `npm publish mapsql-2.2.0.tgz` (the workflow's npm artifact) and
+  the draft release, runs `npm publish once-1296-mapsql-2.2.0.tgz` (the workflow's npm artifact,
+  repacked under the scoped name for 2.2.0) and
   `cargo publish --workspace --allow-dirty` (after prepare.py) themselves, and the site deploys
   with `tools/docs/build_site.sh deploy 2.2`.
 

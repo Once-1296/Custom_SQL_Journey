@@ -10,7 +10,7 @@ output in both modes on every build.
 | [C](c.md) | the release bundle, or the amalgamation | SQLite-like: open, prepare, bind, step, column |
 | [C++](cpp.md) | the same (`mapsql.hpp` is header only) | RAII classes, exceptions, `Transaction` |
 | [Python](python.md) | `pip install mapsql` | DB-API 2.0 (PEP 249) |
-| [JavaScript](javascript.md) | `npm install mapsql` (Node, Bun, Deno) | better-sqlite3-like, synchronous |
+| [JavaScript](javascript.md) | `npm install @once-1296/mapsql` (Node, Bun, Deno) | better-sqlite3-like, synchronous |
 | [Go](go.md) | `go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2` | the standard `database/sql` API |
 | [Rust](rust.md) | `cargo add mapsql` | a safe API, borrow-checked statements |
 

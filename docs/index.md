@@ -35,11 +35,11 @@ dependencies.
 === "JavaScript"
 
     ```bash
-    npm install mapsql        # or: bun add mapsql · deno add npm:mapsql
+    npm install @once-1296/mapsql        # or: bun add @once-1296/mapsql · deno add npm:@once-1296/mapsql
     ```
 
     ```js
-    const { Database } = require('mapsql');
+    const { Database } = require('@once-1296/mapsql');
     const db = Database.open('file:shop.db');
     ```
 

@@ -4,8 +4,8 @@ A Node-API addon, so Node, Bun and Deno all load it. Calls are synchronous (like
 `prepare` gives a statement with `run` (returning `{ changes }`), `get`, `all` and `iterate`.
 
 ```bash
-npm install mapsql            # or: bun add mapsql · deno add npm:mapsql
-node -e "console.log(require('mapsql').version)"
+npm install @once-1296/mapsql            # or: bun add @once-1296/mapsql · deno add npm:@once-1296/mapsql
+node -e "console.log(require('@once-1296/mapsql').version)"
 ```
 
 The package carries addons prebuilt for Linux (x64, arm64), macOS 14+ (arm64, x64) and Windows

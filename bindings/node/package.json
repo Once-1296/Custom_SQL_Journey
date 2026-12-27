@@ -1,8 +1,15 @@
 {
-  "name": "mapsql",
+  "name": "@once-1296/mapsql",
   "version": "2.2.0",
   "description": "MapSQL for Node, Bun and Deno: a SQL database whose storage layout you choose",
-  "keywords": ["database", "sql", "embedded", "columnar", "storage-layout", "node-api"],
+  "keywords": [
+    "database",
+    "sql",
+    "embedded",
+    "columnar",
+    "storage-layout",
+    "node-api"
+  ],
   "homepage": "https://once-1296.github.io/Custom_SQL_Journey/latest/languages/javascript/",
   "repository": {
     "type": "git",
@@ -31,5 +38,8 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

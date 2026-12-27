@@ -6,7 +6,7 @@
 
     ```bash
     pip install mapsql                                              # Python
-    npm install mapsql                                              # JavaScript
+    npm install @once-1296/mapsql                                   # JavaScript
     cargo add mapsql                                                # Rust
     go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2   # Go
     ```
@@ -102,7 +102,7 @@ process, `:memory:` for a database that disappears with the connection, and
 === "JavaScript"
 
     ```js
-    const { Database } = require('mapsql');
+    const { Database } = require('@once-1296/mapsql');
     const db = Database.open('file:shop.db');
     console.log(db.prepare('SELECT name, price FROM products WHERE price < ?').all(50));
     ```

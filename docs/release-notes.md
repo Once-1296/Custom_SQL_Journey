@@ -5,7 +5,7 @@
 Part 13, the roadmap's last: MapSQL in every language's package registry, on every platform,
 and a server that shares its syncs.
 
-**Packages.** `pip install mapsql`, `npm install mapsql`, `cargo add mapsql` and `go get
+**Packages.** `pip install mapsql`, `npm install @once-1296/mapsql`, `cargo add mapsql` and `go get
 github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2`. Each compiles MapSQL in from the
 amalgamation, so nothing else needs installing: wheels for CPython 3.11 to 3.14 and npm addons
 come prebuilt for Linux (x86-64, ARM64), macOS 14+ (Apple silicon, Intel) and Windows (x64);
@@ -38,6 +38,9 @@ engine is faster, every layout against SQLite, what each feature buys as the tab
 before it waiting, and the next batch on that statement inserted them too (Python's
 `executemany` on a reused cursor). Docs: the timeseries summary is 53× SQLite's rate and the
 wide report 10.6× (2.1's notes rounded them from rounded values to 54× and 10.5×).
+
+The JavaScript package is **`@once-1296/mapsql`**: npm keeps unscoped names that look like other
+packages' (`mapsql` is close to `mssql` and `mysql`) for those packages.
 
 **Upgrading from 2.1.** Files, SQL and the C API are unchanged. Protocol 2 gains the Batch
 message, announced by the server: a 2.2 client still talks to a 2.1 server, and a 2.1 client

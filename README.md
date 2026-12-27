@@ -35,7 +35,7 @@ Each language's package compiles MapSQL in:
 
 ```bash
 pip install mapsql                                              # Python (DB-API 2.0)
-npm install mapsql                                              # JavaScript: Node, Bun, Deno
+npm install @once-1296/mapsql                                   # JavaScript: Node, Bun, Deno
 cargo add mapsql                                                # Rust
 go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2   # Go (database/sql)
 ```

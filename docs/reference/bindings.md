@@ -12,7 +12,7 @@ and the test suite checks that each prints the same output in both modes.
 | C | the release bundle, or the amalgamation | the [C API](c-api.md), `include/mapsql.h` |
 | C++ | the same | header-only RAII classes in `mapsql::cpp`, `include/mapsql.hpp` |
 | Python | `pip install mapsql` | `import mapsql`, a DB-API 2.0 driver |
-| JavaScript | `npm install mapsql` | `require('mapsql')`, for Node, Bun and Deno |
+| JavaScript | `npm install @once-1296/mapsql` | `require('@once-1296/mapsql')`, for Node, Bun and Deno |
 | Go | `go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2` | a `database/sql` driver named `mapsql` |
 | Rust | `cargo add mapsql` | the crates `mapsql` (safe) and `mapsql-sys` (raw) |
 
@@ -25,7 +25,7 @@ one needs nothing else, on Linux, macOS (13.3 or later) and Windows alike:
 | Package | How MapSQL gets in | Prebuilt |
 |---|---|---|
 | `mapsql` on PyPI | the extension module compiles the amalgamation (scikit-build-core) | wheels for CPython 3.11–3.14 on Linux x86-64 and ARM64, macOS 14+ (ARM64, x86-64) and Windows x64; elsewhere pip builds the sdist |
-| `mapsql` on npm | the addon compiles it (node-gyp) | addons for Linux x64 and arm64 (glibc), macOS arm64 and x64, Windows x64, inside the package; elsewhere its install script builds one |
+| `@once-1296/mapsql` on npm | the addon compiles it (node-gyp) | addons for Linux x64 and arm64 (glibc), macOS arm64 and x64, Windows x64, inside the package; elsewhere its install script builds one |
 | `mapsql-sys` and `mapsql` on crates.io | the `bundled` feature (the default) compiles it with the `cc` crate | none needed |
 | the Go module `.../bindings/go/v2` | cgo compiles `mapsql_amalgamation.cpp`, which the module's release tags carry | none needed |
 
@@ -123,7 +123,7 @@ MapSQL's TIMESTAMP has none. The GIL is released while a statement runs.
 ## JavaScript
 
 ```js
-const { Database, decimal } = require('mapsql');
+const { Database, decimal } = require('@once-1296/mapsql');
 
 const db = Database.open('file:shop.db');
 db.exec('CREATE TABLE items (id BIGINT PRIMARY KEY, price DECIMAL(8, 2))');
@@ -139,9 +139,9 @@ or objects for `:name` parameters) as one statement, every row or none, and retu
 for all of them.
 
 The package carries addons built for the common platforms (`prebuilds/<platform>-<arch>/`), so
-`npm install`, `bun add` and `deno add npm:mapsql` need no compiler. Elsewhere its install script
+`npm install`, `bun add` and `deno add npm:@once-1296/mapsql` need no compiler. Elsewhere its install script
 builds one with node-gyp (a C++20 compiler and Python), when npm runs it: newer npm versions
-ask first (`npm install-scripts approve mapsql`). `MAPSQL_NODE_ADDON` names an addon to load
+ask first (`npm install-scripts approve @once-1296/mapsql`). `MAPSQL_NODE_ADDON` names an addon to load
 instead.
 
 Integers come back as numbers, and one beyond ±(2⁵³ − 1) throws a `RangeError` instead of
@@ -249,9 +249,11 @@ Made while adding the transaction helpers (Part 11).
 
 ## Decisions pending review (Part 13)
 
-The user chose, at the start of Part 13: the npm name `mapsql` (unscoped), the wheels, addons and
-bundles made by a release workflow on a tag, PyPI through trusted publishing, and the first npm
-and crates.io uploads by hand from their own accounts.
+The user chose, at the start of Part 13: the wheels, addons and bundles made by a release
+workflow on a tag, PyPI through trusted publishing, and the first npm and crates.io uploads by
+hand from their own accounts. They chose the npm name `mapsql`; npm refused it at the first
+upload as too close to `mssql` and `mysql`, and they chose `@once-1296/mapsql` (matching the GitHub name
+and the Go module's path).
 
 | Decision | Alternatives | Why |
 |---|---|---|

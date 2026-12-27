@@ -7,12 +7,12 @@
 //     node analytics.js [EVENTS ...]        (default: 100000 1000000)
 //
 // MapSQL comes from the release bundle: set MAPSQL_NODE (the folder with index.js), or install
-// it as the package "mapsql". The files go in ./analytics_data, on a real disk.
+// it as the package "@once-1296/mapsql". The files go in ./analytics_data, on a real disk.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const mapsql = require(process.env.MAPSQL_NODE || 'mapsql');
+const mapsql = require(process.env.MAPSQL_NODE || '@once-1296/mapsql');
 
 const DATA = path.join(process.cwd(), 'analytics_data');
 const PAGES = 500;

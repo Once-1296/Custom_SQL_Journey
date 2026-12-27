@@ -1,7 +1,7 @@
 'use strict';
 // MapSQL for JavaScript: Node, Bun and Deno, through the Node-API addon in src/addon.c.
 //
-//   const { Database, decimal } = require('mapsql');
+//   const { Database, decimal } = require('@once-1296/mapsql');
 //   const db = Database.open('file:shop.db');
 //   db.exec('CREATE TABLE items (id BIGINT PRIMARY KEY, price DECIMAL(8, 2))');
 //   db.prepare('INSERT INTO items VALUES (?, ?)').run(1, decimal('19.90'));

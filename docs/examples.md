@@ -20,7 +20,7 @@ which compile MapSQL in; the C++ loader links the release bundle's library (`$MA
 
 ```bash
 pip install mapsql && python3 load_test.py                       # python-inventory
-npm install mapsql && node analytics.js                          # js-analytics
+npm install @once-1296/mapsql && node analytics.js                          # js-analytics
 go mod tidy && go run .                                          # go-orders
 cargo run --release                                              # rust-ledger
 export MAPSQL=/path/to/mapsql-2.2.0-linux-x86_64 LD_LIBRARY_PATH=$MAPSQL/lib

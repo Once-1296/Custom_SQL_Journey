@@ -99,7 +99,7 @@ https://once-1296.github.io/Custom_SQL_Journey/latest/
 The other languages install from their registries, with MapSQL compiled in:
 
     pip install mapsql                                            # Python
-    npm install mapsql                                            # JavaScript (Node, Bun, Deno)
+    npm install @once-1296/mapsql                                 # JavaScript (Node, Bun, Deno)
     cargo add mapsql                                              # Rust
     go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2   # Go
 """
