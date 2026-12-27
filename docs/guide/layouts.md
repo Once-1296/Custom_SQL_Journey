@@ -43,7 +43,7 @@ Here the listing page's columns (`id`, `title`, `author`) stay together as recor
 is dictionary-encoded. `SHOW LAYOUT articles` prints the layout with every default spelled out;
 `ALTER TABLE articles SET LAYOUT USING COLUMN` rewrites the table into another layout. The
 [layout maps reference](../reference/layouts.md) has the whole format, and
-[`docs/layout.schema.json`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_11/docs/layout.schema.json)
+[`docs/layout.schema.json`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/docs/layout.schema.json)
 lets editors complete and check layout files.
 
 ## What it buys

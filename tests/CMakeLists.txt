@@ -129,9 +129,26 @@ gtest_discover_tests(mapsql_unit_tests DISCOVERY_MODE PRE_TEST)
 add_executable(mapsql_bench bench/bench.cpp)
 target_link_libraries(mapsql_bench PRIVATE mapsql::core mapsql_test_sqlite)
 mapsql_configure_target(mapsql_bench)
-# And through the server: what group commit and Batch messages buy (Part 13).
+# And through the server: what group commit and Batch messages buy (Part 13). Its SQLite
+# reference writes from several threads, each with a connection of its own, so it gets a build
+# of SQLite that allows that (the tests' build has no locking between threads).
+find_package(Threads REQUIRED)
+add_library(mapsql_bench_sqlite STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
+target_include_directories(mapsql_bench_sqlite SYSTEM PUBLIC ${sqlite_SOURCE_DIR})
+target_compile_definitions(mapsql_bench_sqlite PRIVATE
+    SQLITE_THREADSAFE=2 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0)
+if(MSVC)
+    target_compile_options(mapsql_bench_sqlite PRIVATE /w)
+else()
+    target_compile_options(mapsql_bench_sqlite PRIVATE -w -O2)
+    target_link_libraries(mapsql_bench_sqlite PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+    find_library(MATH_LIBRARY m)
+    if(MATH_LIBRARY)
+        target_link_libraries(mapsql_bench_sqlite PUBLIC ${MATH_LIBRARY})
+    endif()
+endif()
 add_executable(mapsql_server_bench bench/server_bench.cpp)
-target_link_libraries(mapsql_server_bench PRIVATE mapsql::core mapsql_test_sqlite)
+target_link_libraries(mapsql_server_bench PRIVATE mapsql::core mapsql_bench_sqlite)
 mapsql_configure_target(mapsql_server_bench)
 
 add_executable(mapsql_capi_test capi/capi_test.c)

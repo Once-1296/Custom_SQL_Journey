@@ -131,8 +131,10 @@ every row, or if one fails none of them (it returns the error, and the batch is 
 way). Then `mapsql_stmt_changes` gives the rows changed in all, and `mapsql_step` the rows the
 runs returned (from `RETURNING`, or a query), if any. An `INSERT ... VALUES (?, ...)` takes the
 whole batch in one run, which is several times faster than a step per row; other statements run
-once per row, still as one statement. Through a server, a batch runs as one statement per row for
-now, inside a savepoint of its own (or a transaction, when none is open).
+once per row, still as one statement. Through a server the batch crosses as Batch messages (about
+16 MiB each) and runs as one statement there; a server from before 2.2 gets a statement per row
+inside a savepoint (or a transaction, when none is open). `mapsql_reset` drops rows added but not
+yet run, so a row that fails to bind can't leave earlier ones behind for the next batch.
 
 ```c
 mapsql_stmt *insert;

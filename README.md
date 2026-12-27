@@ -20,7 +20,7 @@ column groups or PAX), while queries stay plain SQL.
   Rust, each with transaction helpers.
 
 **[Documentation](https://once-1296.github.io/Custom_SQL_Journey/latest/)** ·
-**[Download v2.1.0](https://github.com/Once-1296/Custom_SQL_Journey/releases/tag/v2.1.0)** ·
+**[Download](https://github.com/Once-1296/Custom_SQL_Journey/releases/latest)** ·
 **[Where MapSQL fits](docs/results/case-studies.md)** ·
 **[Benchmarks and test results](docs/results/index.md)** ·
 **[Example apps](examples/apps/README.md)**
@@ -31,8 +31,20 @@ branch.
 
 ## Quick start
 
+Each language's package compiles MapSQL in:
+
 ```bash
-tar xzf mapsql-2.1.0-linux-x86_64.tar.gz && cd mapsql-2.1.0-linux-x86_64
+pip install mapsql                                              # Python (DB-API 2.0)
+npm install mapsql                                              # JavaScript: Node, Bun, Deno
+cargo add mapsql                                                # Rust
+go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2   # Go (database/sql)
+```
+
+The shell, the server and the C library come in a bundle per system (Linux x86-64 and ARM64,
+macOS, Windows) on the [releases page](https://github.com/Once-1296/Custom_SQL_Journey/releases/latest):
+
+```bash
+tar xzf mapsql-2.2.0-linux-x86_64.tar.gz && cd mapsql-2.2.0-linux-x86_64
 export LD_LIBRARY_PATH=$PWD/lib PATH=$PWD/bin:$PATH
 mapsql shop.db
 ```
@@ -50,7 +62,7 @@ Clang and MSVC 2022, on every push, with ASan and UBSan builds too.
 
 ```bash
 cmake --preset release && cmake --build --preset release   # or: dev (Debug, -Werror), asan
-ctest --preset release                                     # about 970 tests
+ctest --preset release                                     # about 990 tests
 ./build/release/tools/cli/mapsql                           # the shell
 ./build/release/tools/server/mapsqld shop.db               # the server
 ```

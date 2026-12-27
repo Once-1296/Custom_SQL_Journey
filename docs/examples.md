@@ -15,14 +15,15 @@ the same answers. Download one, or get them all in the release bundle, where the
 | Bulk loader | C++ | What a commit costs (per row, batched, one transaction), and one report on each layout | [cpp-bulk-loader.zip](downloads/cpp-bulk-loader.zip) |
 
 Their measured results are in [Results: example apps](results/apps.md). Each zip has the app's
-README with its command; they expect MapSQL from the release bundle (`$MAPSQL` below):
+README with its command. The Python, JavaScript, Go and Rust apps use the published packages,
+which compile MapSQL in; the C++ loader links the release bundle's library (`$MAPSQL` below):
 
 ```bash
-export MAPSQL=/path/to/mapsql-2.1.0-linux-x86_64 LD_LIBRARY_PATH=$MAPSQL/lib
-PYTHONPATH=$MAPSQL/python python3 load_test.py                   # python-inventory
-MAPSQL_NODE=$MAPSQL/node node analytics.js                       # js-analytics
-CPATH=$MAPSQL/include LIBRARY_PATH=$MAPSQL/lib go run .          # go-orders (see go.mod)
-MAPSQL_LIB_DIR=$MAPSQL/lib cargo run --release                   # rust-ledger (see Cargo.toml)
+pip install mapsql && python3 load_test.py                       # python-inventory
+npm install mapsql && node analytics.js                          # js-analytics
+go mod tidy && go run .                                          # go-orders
+cargo run --release                                              # rust-ledger
+export MAPSQL=/path/to/mapsql-2.2.0-linux-x86_64 LD_LIBRARY_PATH=$MAPSQL/lib
 c++ -std=c++20 -O2 loader.cpp -I$MAPSQL/include -L$MAPSQL/lib -lmapsql -o loader && ./loader
 ```
 

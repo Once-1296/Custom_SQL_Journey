@@ -21,7 +21,7 @@ zone-map indexes; a scripting language; users, roles and privileges; an encrypte
 implemented from the RFCs; and bindings for C, C++, Python, JavaScript, Go and Rust. Correctness
 was checked by comparing 18 million random queries against SQLite, by injecting a crash at every
 I/O point of a workload, and by fuzzing. A performance round against SQLite then made it faster
-than SQLite where its design fits (time-series summaries 54×, analytics 4–10×) and documented,
+than SQLite where its design fits (time-series summaries 53×, analytics 4–10×) and documented,
 case by case, where it doesn't.
 
 ## Bullet points (pick three to five)
@@ -57,8 +57,8 @@ case by case, where it doesn't.
   **plan cache** with typed parameter slots and restartable operators, a **batch API** (C, C++,
   Python `executemany`), scans that decode straight into typed vectors, and **per-row-group
   totals** that answer `count`/`min`/`max`/`sum` without reading rows. Results on a million rows:
-  time-series quarter summaries **54× faster than SQLite**, a report over a 48-column table
-  **10.5× faster**, batched ingest **1.4× faster**, retention deletes **3.5× faster**, and SQLite's
+  time-series quarter summaries **53× faster than SQLite**, a report over a 48-column table
+  **10.6× faster**, batched ingest **1.4× faster**, retention deletes **3.5× faster**, and SQLite's
   lead cut from **18× to 2.5× on bulk loading** and from **6.8× to 3.6× on key lookups**. A code
   review of my own batch path found a plan reused with the first row's values, fixed with a test
   that fails without the fix.
@@ -67,6 +67,21 @@ case by case, where it doesn't.
   format, the old release refuses newer files cleanly, and `VACUUM` rewrites tables **in place**
   (lowest-free-page allocation, then truncating the free tail at a checkpoint): a million
   customers from 2.0, 200 MB to 162 MB in 4.6 s, checked at every one of 30,160 crash points.
+- **Packaged it for four registries and three operating systems**: one amalgamated source file
+  compiled into each package with the user's own toolchain (PyPI wheels for CPython 3.11–3.14
+  via scikit-build-core and cibuildwheel, an npm package carrying Node-API addons prebuilt for
+  five platforms, Rust crates with a `bundled` cc build, a Go module compiled by cgo), so
+  nothing needs installing first; a GitHub Actions release workflow builds every wheel, addon
+  and bundle (manylinux_2_28 for old-glibc Linux) and publishes through PyPI's trusted
+  publishing, and CI tests every package as installed on Linux, macOS and Windows.
+- Added **group commit** to the single-threaded server: each round of its event loop shares one
+  log sync among every client's commit and holds every answer until that sync, so no client can
+  observe a commit before it is durable; verified with crash tests in which unsynced sectors
+  survive at random (recovery always keeps a prefix of the commits). With 16 clients: **4.8k
+  synced commits/s, 4.4× a sync per commit and 8× SQLite** with 16 writer threads.
+- Extended the wire protocol **without breaking compatibility**: a feature word after login
+  announces a new batch message, so 2.2 clients still work with 2.1 servers and vice versa; large
+  batches are split into bounded messages inside a savepoint to stay all-or-nothing.
 - Wrote **case studies** of where the engine fits (telemetry, embedded dashboards, wide records)
   and where SQLite is the better choice (point lookups at scale, one-off bulk loads), from
   measured numbers.
@@ -98,7 +113,7 @@ Rust FFI · MkDocs
 - **Honest performance.** SQLite is faster at single-row operations; MapSQL's vectorized executor
   aggregates faster, and layouts and zone maps change what a query has to read. Profiling found
   whole-page decoding, re-parsing and node decoding as the costs, and fixed them.
-- **Where the 54× comes from.** Events arrive in time order, so a zone map says which row groups
+- **Where the 53× comes from.** Events arrive in time order, so a zone map says which row groups
   a time range covers; for a group whose every row passes the filter, `count`, `max` and `sum`
   come from totals kept per group. Float sums are excluded on purpose: their result depends on
   the order of additions, and an answer must not depend on how a table is stored.

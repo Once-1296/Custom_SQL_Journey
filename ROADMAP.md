@@ -166,7 +166,7 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
   and set operations are still built per run.
 - B2: answer aggregates over whole row groups from per-group totals (count, sum, min, max).
   **Done** (`mapsql_bench --suite timeseries`: a quarter's count, peak and energy over a million
-  events 55× faster than SQLite; 54× in the final run).
+  events 55× faster than SQLite; 53× in the final run).
 - B3: retention deletes that drop whole row groups. **Done** as batched deletes (a bitmap write
   per row group): 2–8× SQLite's rate on the timeseries suite (3.5× in the final run).
 - A4: an index applies the equality it finds; counts need no rows. **Done.**
@@ -185,13 +185,25 @@ cases where MapSQL wins by a wide margin, the layout map's among them. In the or
 - Done when: the benchmarks and example apps are measured again and published, with the
   decisions reviewed.
 
-### Part 13: Packages and platforms
-The last part. Not started; HANDOFF.md section 7.12 has what is known (names checked on
-2026-12-27, how each binding is built today, what each registry needs).
-- Packages on PyPI, npm, crates.io and Go modules; the JavaScript, Go and Rust bindings on
-  Windows; release bundles for more platforms.
-- To offer with it: batches in the Go, Rust and JavaScript bindings and in the protocol, and
-  group commit in the server (left from Part 12).
+### Part 13: Packages and platforms (`v2/part_13`)
+The last part, asked for on 2026-12-27 with Part 12's leftovers. The user chose the npm name
+`mapsql`, a release workflow that builds everything on a tag, PyPI through trusted publishing,
+and the first npm and crates.io uploads by hand from their accounts.
+- Every package compiles MapSQL from the amalgamation: `pip install mapsql` (wheels for CPython
+  3.11–3.14), `npm install mapsql` (addons prebuilt for five platforms, inside the package),
+  `cargo add mapsql` (`bundled`), `go get .../bindings/go/v2`. **Done.**
+- The JavaScript, Go and Rust bindings on Windows: CI's packages job builds and tests every
+  package on Linux, macOS and Windows. **Done.**
+- Release bundles for Linux x86-64 and ARM64 (manylinux_2_28), macOS ARM64 and x86-64, Windows
+  x64 (`tools/release/make_bundle.py`, `.github/workflows/release.yml`). **Done.**
+- Batches in Go (`mapsql.Batch`), Rust (`add_batch`/`run_batch`) and JavaScript (`runBatch`),
+  and a Batch message in the protocol. **Done**: loading through a server in batches, 233 k rows
+  a second against 53.5 k with 2.1's statement per row (4.3×).
+- Group commit in the server: one sync for each round's commits, answers after it. **Done**:
+  16 clients' synced commits, 4.8 k a second against 1.1 k (4.4×; SQLite with 16 threads: 600).
+- The site: charts made from the benchmark data, a new home page and theme. **Done.**
+- Done when: every package builds and passes its binding's tests on every platform, the
+  release workflow makes every download, and the uploads are done (by the user).
 
 ## Testing
 
@@ -359,3 +371,7 @@ The last part. Not started; HANDOFF.md section 7.12 has what is known (names che
 | Opening a 2.0 file marks its catalog as version 3, and the catalog's own tables keep wide records | Bumping the catalog version only when the first compact table appears | 2.0 then reads the catalog and refuses the file as "from a newer MapSQL" instead of misreading a compact record; the upgrade on open is how 1 -> 2 worked |
 | `VACUUM [table]` moves tables to compact records, superusers only, and gives back the space it frees | Converting on open; a separate migration tool | Converting is a full rewrite, so it runs when asked; the same statement reclaims deleted rows' space, which nothing did before |
 | VACUUM compacts in place: the pager hands out the lowest free page, a table whose copy grew the file is written once more, then the catalog, and the free end of the file is cut off at the next checkpoint | Copying the database into a new file (SQLite's VACUUM); moving pages with pointer maps | Needs no second file and no page-level pointer tracking; a million 2.0 customers: 200 MB -> 162 MB in 4.6 s |
+
+- **Part 13: done** (branch `v2/part_13`), to be released as v2.2.0. Packages, Windows bindings,
+  bundles for five platforms, batches everywhere and group commit; decisions pending review in
+  the bindings and server chapters (`docs/decisions.md`, "Made in Part 13").

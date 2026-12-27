@@ -16,9 +16,9 @@ rows unless said otherwise) and the [example apps](apps.md); each case ends with
 
 | Application | MapSQL setup | Against SQLite | Fits? |
 |---|---|---|---|
-| [Sensor and IoT telemetry](#1-sensor-and-iot-telemetry) | Column layout, zone map on time, batches | Quarter summaries **54×**, reports **5×**, retention **2.2×** faster; ingest as fast (**1.4×** on the row layout) | **Yes, best fit** |
+| [Sensor and IoT telemetry](#1-sensor-and-iot-telemetry) | Column layout, zone map on time, batches | Quarter summaries **53×**, reports **5×**, retention **2.2×** faster; ingest as fast (**1.4×** on the row layout) | **Yes, best fit** |
 | [Embedded analytics dashboard](#2-an-analytics-dashboard-inside-an-app) | Column layout, zone map | Dashboard queries **4.6–5.2×** faster; ingest 2.5× slower | **Yes** |
-| [Wide business records](#3-wide-records-orders-with-forty-eight-columns) | Hybrid or column layout | Reports **2.4–10.5×** faster; fetching one order 27–44× slower at a million | **Yes, for reporting** |
+| [Wide business records](#3-wide-records-orders-with-forty-eight-columns) | Hybrid or column layout | Reports **2.4–10.6×** faster; fetching one order 27–44× slower at a million | **Yes, for reporting** |
 | [Small business app](#4-a-small-business-app-orders-and-reports) | Row or column tables | Orders **2.3×**, sales report **2.7–5.2×** faster; order lookups 1.5× slower | **Yes** |
 | [Durable event log](#5-a-durable-log-every-commit-synced) | Row layout, a commit per event | **2.1–2.3×** more synced commits per second | **Yes** |
 | [Loading millions of rows](#6-loading-millions-of-rows) | Row layout, batches | As fast with a commit per 1,000 rows; 2.8× slower in one transaction; file 1.5× bigger | **Usable**; SQLite for one-off loads |
@@ -48,7 +48,7 @@ Events arrive in batches through `mapsql_add_batch`/`mapsql_run_batch` (or Pytho
 | Work | MapSQL column | MapSQL row | SQLite | Column against SQLite |
 |---|---:|---:|---:|---:|
 | Ingest, a batch of 1,000 a commit (rows/s) | 394 k | 578 k | 410 k | about the same |
-| A quarter's events, peak and energy (queries/s) | 3,200 | 2,400 | 59.2 | **54×** |
+| A quarter's events, peak and energy (queries/s) | 3,160 | 2,390 | 59.2 | **53×** |
 | A quarter's report by sensor (queries/s) | 79.7 | 46.8 | 15.8 | **5.0×** |
 | Average and alarms of a quarter (queries/s) | 266 | 89.5 | 76.1 | **3.5×** |
 | Average of the last 1% (queries/s) | 4,300 | 1,700 | 2,000 | **2.2×** |
@@ -56,7 +56,7 @@ Events arrive in batches through `mapsql_add_batch`/`mapsql_run_batch` (or Pytho
 
 **Why.** Rows arrive in time order, so the time column's zone map tells a query which row groups
 hold a quarter. Where every row of a group passes the filter, `count`, `min`, `max` and `sum` come
-from totals kept per group instead of from its rows: that is the 54×. The column layout reads only
+from totals kept per group instead of from its rows: that is the 53×. The column layout reads only
 the columns a query names, and retention marks whole row groups deleted with one bitmap write each.
 The row layout ingests and deletes faster (1.4× and 3.5× SQLite's rates) but answers the queries
 more slowly; the column layout is the choice when the dashboards matter most.
@@ -110,7 +110,7 @@ CREATE TABLE orders (id BIGINT PRIMARY KEY, customer BIGINT, status TEXT, items 
 
 | Work | MapSQL hybrid | MapSQL column | MapSQL row | SQLite |
 |---|---:|---:|---:|---:|
-| Revenue by region, 1 M orders (rows/s) | 10.1 M (**4.3×**) | 24.6 M (**10.5×**) | 2.14 M | 2.33 M |
+| Revenue by region, 1 M orders (rows/s) | 10.1 M (**4.3×**) | 24.6 M (**10.6×**) | 2.14 M | 2.33 M |
 | Revenue of shipped orders, 1 M (rows/s) | 10.4 M (**2.4×**) | 25.9 M (**5.9×**) | 2.12 M | 4.35 M |
 | Update an order's status, 100 k (rows/s) | 18.7 k | 4.7 k | 21.3 k | 17.4 k |
 | Fetch an order's hot columns, 100 k (queries/s) | 110 k | 81 k | 94 k | 386 k |

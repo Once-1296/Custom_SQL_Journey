@@ -24,23 +24,13 @@ build/release/tests/mapsql_bench --suite wide --scales 100000,1000000
 build/release/tests/mapsql_bench --suite timeseries --scales 1000000
 ```
 
-These are the numbers for 2.1.0 (measured on 2026-12-27, after Part 12); 2.0.0's are at the
+These are the numbers for 2.1.0 (measured on 2026-12-27, after Part 12; 2.2 changed nothing they
+measure), with 2.2's server benchmark ([through a server](#through-a-server)); 2.0.0's are at the
 end. [Case studies](case-studies.md) turns them into advice for each kind of application.
 
-## Where MapSQL is faster
+## At a glance
 
-| At 1,000,000 rows | MapSQL | SQLite | |
-|---|---:|---:|---:|
-| A quarter's count, peak and energy (timeseries), queries/s | 3,200 (column) | 59.2 | **54×** |
-| Revenue by region over a 48-column table (wide), rows/s | 24.6 M (column) · 10.1 M (hybrid) | 2.33 M | **10.5×** · 4.3× |
-| Aggregate by group, rows scanned/s | 18.5 M (column) · 7.41 M (row) | 2.87 M | **6.4×** · 2.6× |
-| A quarter's report by sensor (timeseries), queries/s | 79.7 (column) | 15.8 | **5.0×** |
-| Average and alarms of a quarter (timeseries), queries/s | 266 (column) | 76.1 | **3.5×** |
-| Retention: delete the oldest tenth (timeseries), rows/s | 3.44 M (row) | 980 k | **3.5×** |
-| A time window with no index (a scan), queries/s | 91.0 (column) | 26.6 | **3.4×** |
-| Commits, one row each (synced), per second | 1,600 | 757 | **2.1×** |
-| Ingest, a batch of 1,000 events a commit (timeseries), rows/s | 578 k (row) | 410 k | **1.4×** |
-| Filtered aggregate, rows scanned/s | 25.4 M (column) | 17.7 M | **1.4×** |
+<!-- chart versus -->
 
 The column layout reads only the columns a query names, and the vectorized executor aggregates
 whole column vectors at a time. Where a zone map shows that every row of a row group passes a
@@ -48,39 +38,55 @@ query's filters, `count`, `min`, `max` and the sums of integers and DECIMALs com
 for the group, without reading its rows. Deletes mark a row group's rows with one bitmap write,
 and a commit waits for one `fdatasync` of the log.
 
-## What layouts, zone maps, indexes and transactions buy
-
-The same engine, with and without each feature: the speedups grow with the table.
-
-| Feature (MapSQL) | 10,000 rows | 100,000 rows | 1,000,000 rows |
-|---|---:|---:|---:|
-| **Zone map** on the time: a 10-day window vs a scan (row layout) | 1.4× | 9.9× | **151×** |
-| **B+tree index**: lookup by customer vs a scan (row layout) | 113× | 869× | **8,500×** |
-| **Column layout** vs row: a scan of one column | 4.5× | 5.2× | **12.5×** |
-| **Column layout** vs row: aggregate by group | 1.8× | 1.9× | **2.5×** |
-| **Hybrid layout** vs row on the wide table: revenue by region | | 6.7× | **4.7×** |
-| **One transaction** vs a commit per row: inserts | 58× | 62× | **90×** |
-
-## Where SQLite is faster
-
 SQLite is twenty years old and very well tuned. Its lead is on single rows, and it grows with the
 table: both engines find a key in an index and then fetch the row, and MapSQL's fetch goes through
 its row group's list of pages, which costs more page reads once the table is several times the
 cache (64 MiB). On a small table a lookup by key is close: 422 k against 616 k a second at 10,000
 rows.
 
-| At 1,000,000 rows | MapSQL (best layout) | SQLite | SQLite's lead |
-|---|---:|---:|---:|
-| Bulk load, batches of 1,000 rows, rows/s | 418 k | 1.03 M | 2.5× |
-| Lookup by primary key, queries/s | 81.0 k | 290 k | 3.6× |
-| Lookup through a secondary index, queries/s | 125 k | 905 k | 7.2× |
-| Range of 100 keys, queries/s | 21.4 k | 101 k | 4.7× |
-| Update by key, rows/s | 17.4 k | 20.9 k | 1.2× |
-| Time window (zone map vs SQLite's B-tree), queries/s | 5.7 k | 15.0 k | 2.6× |
-| Delete a tenth, rows/s | 106 k | 139 k | 1.3× |
-| Fetch an order's hot columns (wide), queries/s | 10.3 k | 275 k | 27× |
+## What layouts, zone maps, indexes and transactions buy
+
+The same engine, with and without each feature: the speedups grow with the table.
+
+<!-- chart features -->
+
+## Every layout, suite by suite
+
+Each dot is one layout's rate as a multiple of SQLite's: right of the line, MapSQL is faster.
+Where the dots spread, the layout decides; where they sit together, it doesn't matter.
+
+<!-- chart layouts-main -->
+
+<!-- chart layouts-wide -->
+
+<!-- chart layouts-timeseries -->
+
+## Through a server
+
+`mapsql_server_bench` (2.2) runs a real `mapsqld` in the process and clients over its encrypted
+protocol, on the same disk. Each client commits one row per statement, each commit synced before
+its answer. With **group commit** the server syncs once for every commit of a round of its loop,
+so more clients means more commits per sync; with a sync per commit (2.1's server), more clients
+only take turns. SQLite has no server, so its row is the embedded reference: a thread per client,
+each with its own connection to one file, its writers taking turns at a sync each.
+
+```bash
+build/release/tests/mapsql_server_bench --seconds 5 --clients 1,4,16 --rows 100000
+```
+
+<!-- chart server-commits -->
+
+Loading 100,000 rows through a server: one round trip per row, in batches of 1,000 that cross as
+one Batch message each and run as one statement there, and those batches against a server from
+before 2.2 (which has no Batch message, so the client sends a statement per row inside a
+savepoint). Across runs the batches were 4 to 6 times the per-row fallback; the embedded batch
+is the ceiling, with no network or encryption in the way.
+
+<!-- chart server-loading -->
 
 ## What changed since 2.0.0
+
+<!-- chart progress -->
 
 The same workloads at 1,000,000 rows, MapSQL's best layout, on the same machine:
 
@@ -107,7 +113,7 @@ SQLite's leads and at what MapSQL's design is for:
 |---|---|
 | Prepared statements keep their plans, and their operators where those can start over | key lookups at 10,000 rows 182 k → 422 k/s |
 | Scans decode straight into typed vectors; comparisons run in typed loops | aggregate by group 7.24 M → 18.5 M rows/s |
-| Totals per row group for `count`, `min`, `max`, `sum` | a quarter's summary 54× SQLite's rate |
+| Totals per row group for `count`, `min`, `max`, `sum` | a quarter's summary 53× SQLite's rate |
 | An index applies the equality it finds, so the scan doesn't check it again | counts and lookups read no more rows than they need |
 | Deletes in batches, one bitmap write per row group | delete a tenth 60.6 k → 106 k rows/s; retention 3.5× SQLite |
 | Batches (`mapsql_add_batch`), in-order B+tree appends, in-place column-page appends, one check per row | bulk load 54.1 k → 418 k rows/s |

@@ -15,16 +15,17 @@ engine it compares.
 
 ## Running them
 
-They are in the release bundle (`mapsql-2.1.0-linux-x86_64.tar.gz`) next to MapSQL itself, and
-each app's README has its command. From the bundle's folder:
+Each app's README has its command. The Python, JavaScript, Go and Rust apps use the published
+packages, which compile MapSQL in; the C++ loader uses the release bundle's library
+(`mapsql-2.2.0-<system>.tar.gz`, where these apps also are):
 
 ```bash
-export MAPSQL=$PWD LD_LIBRARY_PATH=$PWD/lib
-cd examples/apps/python-inventory && PYTHONPATH=$MAPSQL/python python3 load_test.py
-cd examples/apps/js-analytics     && MAPSQL_NODE=$MAPSQL/node node analytics.js
-cd examples/apps/go-orders        && CPATH=$MAPSQL/include LIBRARY_PATH=$MAPSQL/lib go run .
-cd examples/apps/rust-ledger      && MAPSQL_LIB_DIR=$MAPSQL/lib cargo run --release
-cd examples/apps/cpp-bulk-loader  && c++ -std=c++20 -O2 loader.cpp -I$MAPSQL/include -L$MAPSQL/lib -lmapsql -o loader && ./loader
+cd python-inventory && pip install mapsql && python3 load_test.py
+cd js-analytics     && npm install mapsql && node analytics.js
+cd go-orders        && go mod tidy && go run .
+cd rust-ledger      && cargo run --release
+export MAPSQL=/path/to/the/bundle LD_LIBRARY_PATH=$MAPSQL/lib
+cd cpp-bulk-loader  && c++ -std=c++20 -O2 loader.cpp -I$MAPSQL/include -L$MAPSQL/lib -lmapsql -o loader && ./loader
 ```
 
 `run_all.sh` runs them all and rewrites each `RESULTS.md`, which holds the numbers measured for

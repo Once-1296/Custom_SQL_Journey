@@ -92,8 +92,9 @@ decrypt, and the connection ends.
 | 4 | Execute | client | bytes SQL, u32 count, then that many values (the parameters, by number) |
 | 5 | Script | client | bytes SQL |
 | 6 | Goodbye | client | nothing |
+| 8 | Batch | client (2.2) | bytes SQL, u32 rows, then each row's u32 count and that many values |
 | 64 | Challenge | server | bytes salt, u32 iterations, bytes server nonce |
-| 65 | Welcome | server | bytes the SCRAM server signature |
+| 65 | Welcome | server | bytes the SCRAM server signature, then (from 2.2) u32 the features it has |
 | 66 | Error | server | u8 code (the C API's), bytes message, u32 offset and u32 length of the place in the statement (offset 0xFFFFFFFF for none); after login, then u8 whether a transaction is open |
 | 67 | Parameters | server | u32 count, then each parameter's name (bytes; empty for a positional one) |
 | 68 | Results | server | u32 count, then that many results, then u8 whether a transaction is open |
@@ -101,6 +102,21 @@ decrypt, and the connection ends.
 
 An Error can also come in the clear instead of a HandshakeReply: when the server has too many
 connections, or the client speaks another version.
+
+### Features
+
+Version 2 grows without a new version number: a 2.2 server ends its Welcome with a u32 of flags
+for what it does beyond 2.0's protocol, and a client uses only what the flags name. A client from
+before 2.2 doesn't read past the signature; a server from before 2.2 sends no flags, which a
+client reads as none.
+
+| Flag | Feature |
+|---|---|
+| 1 | **Batch** (2.2): one statement run once per row of parameters, as one statement (every row, or none). Its answer is Results with that one result. A client without it sends a statement per row inside a savepoint. |
+
+A client splits a batch into Batch messages of about 16 MiB of values, so neither side holds a
+huge message; a batch that needs more than one runs inside a savepoint (or a transaction, when
+none is open), so it is still all or nothing.
 
 ## A conversation
 
@@ -132,3 +148,7 @@ asking for more than 10 000 000 iterations, so a fake server can't make it spin.
 The server answers one message at a time per connection: it reads the next one only once its
 answer to the last is sent, so a client that sends many requests without reading the answers
 can't make the server hold many answers at once.
+
+Answers wait for **group commit**: in each round of its loop the server handles the request that
+has arrived on each connection, syncs the log once for every commit they made, and only then
+sends the answers ([the server chapter](../reference/server.md#group-commit)).

@@ -3,7 +3,7 @@
 Raw bindings to the C API of [MapSQL](https://once-1296.github.io/Custom_SQL_Journey/latest/), a
 SQL database whose physical storage layout you choose. Use the safe
 [`mapsql`](https://crates.io/crates/mapsql) crate unless you need the C functions themselves;
-[`mapsql.h`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_13/include/mapsql.h)
+[`mapsql.h`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/include/mapsql.h)
 says what each one does.
 
 How MapSQL gets linked:

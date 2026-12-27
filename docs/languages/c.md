@@ -13,7 +13,7 @@ cc my_program.c -I$MAPSQL/include -L$MAPSQL/lib -lmapsql -o my_program
 
 The shop example: tables, positional and named parameters, exact decimals and dates, a
 report, an update, a constraint error, and an integer too big for a double.
-It prints exactly [`examples/expected.txt`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_11/examples/expected.txt),
+It prints exactly [`examples/expected.txt`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/examples/expected.txt),
 embedded and against a server, on every build.
 
 ```c

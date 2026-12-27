@@ -1,0 +1,15 @@
+[
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server, group commit", "workload": "1 client, a commit per row", "unit": "commits/s", "seconds": 5.00077, "operations": 6900, "rate": 1379.79},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server, a sync per commit", "workload": "1 client, a commit per row", "unit": "commits/s", "seconds": 5.00064, "operations": 6910, "rate": 1381.82},
+  {"suite": "server", "rows": 100000, "engine": "SQLite 3.55.0, a thread per client", "workload": "1 client, a commit per row", "unit": "commits/s", "seconds": 5.00363, "operations": 3649, "rate": 729.27},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server, group commit", "workload": "4 clients, a commit per row", "unit": "commits/s", "seconds": 5.0015, "operations": 9017, "rate": 1802.86},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server, a sync per commit", "workload": "4 clients, a commit per row", "unit": "commits/s", "seconds": 5.00307, "operations": 5127, "rate": 1024.77},
+  {"suite": "server", "rows": 100000, "engine": "SQLite 3.55.0, a thread per client", "workload": "4 clients, a commit per row", "unit": "commits/s", "seconds": 5.17443, "operations": 3452, "rate": 667.127},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server, group commit", "workload": "16 clients, a commit per row", "unit": "commits/s", "seconds": 5.0034, "operations": 24129, "rate": 4822.52},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server, a sync per commit", "workload": "16 clients, a commit per row", "unit": "commits/s", "seconds": 5.01199, "operations": 5276, "rate": 1052.68},
+  {"suite": "server", "rows": 100000, "engine": "SQLite 3.55.0, a thread per client", "workload": "16 clients, a commit per row", "unit": "commits/s", "seconds": 6.00011, "operations": 3598, "rate": 599.655},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server", "workload": "load, a statement per row (one transaction)", "unit": "rows/s", "seconds": 1.49024, "operations": 100000, "rate": 67103.4},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server", "workload": "load, batches of 1,000 (a commit each)", "unit": "rows/s", "seconds": 0.429994, "operations": 100000, "rate": 232561},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL server from before 2.2 (no Batch message)", "workload": "load, batches of 1,000 (a commit each)", "unit": "rows/s", "seconds": 1.86817, "operations": 100000, "rate": 53528.3},
+  {"suite": "server", "rows": 100000, "engine": "MapSQL embedded", "workload": "load, batches of 1,000 (a commit each)", "unit": "rows/s", "seconds": 0.258661, "operations": 100000, "rate": 386607}
+]

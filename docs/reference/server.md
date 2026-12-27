@@ -161,6 +161,30 @@ commits, a client in the middle of a transaction keeps reading its snapshot, and
 at a time may write (another gets `Busy` and can retry). A statement that runs long holds up the
 others until it finishes.
 
+## Group commit
+
+A commit is durable once its log frames are synced to the disk (`fdatasync`), and that sync is
+most of what a one-row commit costs. With many clients, the server shares it: each round of its
+loop handles the request that has arrived on every connection, their commits skip their syncs,
+one sync then covers them all, and only after it do the answers go out. Nobody sees a commit
+before it is on the disk: not its client (whose answer waits for the sync), nor any other client
+(their answers wait too), nor a connection in the same process (a snapshot taken without group
+commit syncs the log first).
+
+If that sync fails, the connections with answers waiting are closed without them, since the
+answers may describe commits that are lost, and the database stops, as it does after any failed
+sync, until it is opened again.
+
+With one client there is nothing to share, and each commit costs a sync, as before. Measured with
+`mapsql_server_bench` (synced commits of one row each, a second, in all;
+[benchmarks](../results/benchmarks.md#through-a-server)):
+
+| Clients | Group commit | A sync per commit | SQLite, a thread per client |
+|---:|---:|---:|---:|
+| 1 | 1.4 k | 1.4 k | 729 |
+| 4 | 1.8 k | 1.0 k | 667 |
+| 16 | 4.8 k | 1.1 k | 600 |
+
 When a user is dropped, their connections close at their next statement ("the user ada no
 longer exists").
 
@@ -198,6 +222,18 @@ Made while building Part 6.
 | The server's long-term key and the login secret live in `mapsql_settings`, made the first time a server starts | A key file next to the database; a new key per start | The file is self-contained, as with users; a key per start would make pinning useless |
 | Pinning the server key is optional, through the URI's `server_key` | Required; trust on first use (a known-hosts file) | Encryption and channel binding protect every connection anyway; pinning only closes the offline guessing gap, and a known-hosts file would make the library write files |
 | The handshake has no payloads; the version goes in the clear frame and in the prologue | Negotiate versions inside the handshake | One version at a time is enough; a mismatch gets a clear error |
+
+## Decisions pending review (Part 13)
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| Group commit by rounds of the server's loop: the round's commits skip their syncs, one sync covers them, then every answer of the round goes out | A commit thread; waiting a few milliseconds to gather commits (PostgreSQL's `commit_delay`) | The server is one thread already: a round gathers whatever is concurrent at no cost, and adds no wait for a lone client |
+| Every answer of a round waits for the sync, not only the answers to commits | Holding only the committing clients' answers | A reader in the same round may have read the unsynced commit; holding everything means no client ever sees a commit before it is durable |
+| A failed group sync closes the connections whose answers wait, and stops the database | Sending them errors | Their answers are already encrypted in order on the connection; and a failed sync is a stopped database anyway, as for one commit |
+| A connection in the same process that doesn't group syncs the log before its snapshot | Letting it read unsynced commits | Embedded code must never act on a commit a crash could take back |
+| Group commit is on by default (`Server::Options::group_commit`) | Off by default; a `mapsqld` flag | It changes no result and no guarantee, only how many syncs |
+| The Batch message is announced by a flag in Welcome, in protocol 2 | Protocol version 3 | A 2.2 client still talks to a 2.1 server (falling back to a statement per row), and a 2.1 client to a 2.2 server |
+| A batch is sent in messages of about 16 MiB, inside a savepoint when it needs more than one | One message of any size (up to the 1 GiB frame limit) | Neither side holds a huge message; the savepoint keeps the batch all or nothing |
 | Records are 2-byte lengths and Noise transport messages, with no associated data | TLS-style record headers | Noise's own limit (65535) and framing; a changed length makes the record fail to decrypt |
 | One iteration count per database, kept in the file; changing it is a deliberate command, and a user moves to the new count when their password changes (your choice "A+C" after the Part 6 build) | Per-user counts from each open's options; made-up counts drawn from the real users' counts | Different counts would let a challenge tell real users from unknown names. The only gap left is after a deliberate change, and `mapsqld` says how many users it affects |
 | Users without a password can't log in to a server | Let them in with an empty password | `CREATE USER x` without a password is for Part 10's privileges, not a way in |

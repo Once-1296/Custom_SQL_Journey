@@ -4,22 +4,37 @@ MapSQL can be used from six languages. Every binding is built on the [C API](c-a
 of them take the same URIs (`file:PATH`, `PATH`, `:memory:`, `mapsql://USER@HOST[:PORT]` with a
 password), report the same errors (a code name such as `ConstraintViolation`, the message, and
 the byte offset in the statement), and behave the same embedded and against a
-[server](server.md). The [examples](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_11/examples/README.md) are one program written in all six,
+[server](server.md). The [examples](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/examples/README.md) are one program written in all six,
 and the test suite checks that each prints the same output in both modes.
 
-| Language | Where | Use it as |
+| Language | Install | Use it as |
 |---|---|---|
-| C | `include/mapsql.h` | the [C API](c-api.md) |
-| C++ | `include/mapsql.hpp` | header-only RAII classes in `mapsql::cpp` |
-| Python | `bindings/python` | `import mapsql`, a DB-API 2.0 driver |
-| JavaScript | `bindings/node` | `require('mapsql')`, for Node, Bun and Deno |
-| Go | `bindings/go` | a `database/sql` driver named `mapsql` |
-| Rust | `bindings/rust` | the crates `mapsql` (safe) and `mapsql-sys` (raw) |
+| C | the release bundle, or the amalgamation | the [C API](c-api.md), `include/mapsql.h` |
+| C++ | the same | header-only RAII classes in `mapsql::cpp`, `include/mapsql.hpp` |
+| Python | `pip install mapsql` | `import mapsql`, a DB-API 2.0 driver |
+| JavaScript | `npm install mapsql` | `require('mapsql')`, for Node, Bun and Deno |
+| Go | `go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2` | a `database/sql` driver named `mapsql` |
+| Rust | `cargo add mapsql` | the crates `mapsql` (safe) and `mapsql-sys` (raw) |
 
-Packages for each language's registry (PyPI, npm, crates.io, Go modules) are not made yet: each
-binding is built from this repository by CMake, which builds the ones whose tools are installed,
-and the Linux bundle carries the built Python and JavaScript packages and the Go and Rust
-sources. On Windows only C, C++ and (in release builds) Python are built so far.
+## Packages
+
+Every package compiles MapSQL in from its **amalgamation** (the whole library in one
+`mapsql.cpp`, made by `tools/amalgamate`), with the machine's own C++20 compiler, so installing
+one needs nothing else, on Linux, macOS (13.3 or later) and Windows alike:
+
+| Package | How MapSQL gets in | Prebuilt |
+|---|---|---|
+| `mapsql` on PyPI | the extension module compiles the amalgamation (scikit-build-core) | wheels for CPython 3.11–3.14 on Linux x86-64 and ARM64, macOS 14+ (ARM64, x86-64) and Windows x64; elsewhere pip builds the sdist |
+| `mapsql` on npm | the addon compiles it (node-gyp) | addons for Linux x64 and arm64 (glibc), macOS arm64 and x64, Windows x64, inside the package; elsewhere its install script builds one |
+| `mapsql-sys` and `mapsql` on crates.io | the `bundled` feature (the default) compiles it with the `cc` crate | none needed |
+| the Go module `.../bindings/go/v2` | cgo compiles `mapsql_amalgamation.cpp`, which the module's release tags carry | none needed |
+
+In a checkout of the repository, `tools/package/prepare.py` puts the amalgamation into each
+package's folder (ignored by git), after which each builds as it does on a user's machine;
+`.github/workflows/release.yml` makes every platform's wheels, npm addons, crates and bundles on
+a release tag, and CI's packages job tests each package, built that way, on Linux, macOS and
+Windows. MapSQL's own CMake build still builds and tests the bindings in the tree against the
+library it builds (on Windows: C, C++ and Python; CI's packages job covers the others there).
 
 ## Values
 
@@ -119,7 +134,15 @@ for (const item of db.prepare('SELECT id, price FROM items').iterate()) console.
 A Node-API addon, so Node, Bun and Deno all load it; the calls are synchronous. `prepare` gives a
 statement with `run` (returning `{ changes }`), `get`, `all` and `iterate`; values go in order,
 or as one object for `:name` parameters. Rows are objects keyed by column name, or arrays with
-`{ arrays: true }`. `index.d.ts` has the types.
+`{ arrays: true }`. `index.d.ts` has the types. `statement.runBatch(rows)` runs it once per row (arrays of values,
+or objects for `:name` parameters) as one statement, every row or none, and returns `{ changes }`
+for all of them.
+
+The package carries addons built for the common platforms (`prebuilds/<platform>-<arch>/`), so
+`npm install`, `bun add` and `deno add npm:mapsql` need no compiler. Elsewhere its install script
+builds one with node-gyp (a C++20 compiler and Python), when npm runs it: newer npm versions
+ask first (`npm install-scripts approve mapsql`). `MAPSQL_NODE_ADDON` names an addon to load
+instead.
 
 Integers come back as numbers, and one beyond ±(2⁵³ − 1) throws a `RangeError` instead of
 silently losing digits; `{ bigint: true }` (on `Database.open` or `prepare`) reads every integer
@@ -132,7 +155,7 @@ Errors are `MapsqlError`s with `code` (the name), `errno` and `offset`.
 ```go
 import (
     "database/sql"
-    mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go"
+    mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"
 )
 
 db, err := sql.Open("mapsql", "file:shop.db")
@@ -147,11 +170,18 @@ A `database/sql` driver over cgo. For a server with a password, use
 `LevelSnapshot` are accepted and weaker levels or `ReadOnly` refused with `NotSupported`), and
 `LastInsertId` always does (row IDs never appear in SQL).
 
+Batches: pass `mapsql.Batch{{1, "lamp"}, {2, "desk"}}` as `Exec`'s only argument, on a `DB`,
+`Conn`, `Tx` or prepared `Stmt`. The statement runs once per row as one statement, every row or
+none; `RowsAffected` counts them all, and a row's values go in as `Exec` takes them (`sql.Named`
+for `:name` parameters).
+
 `database/sql` keeps a pool of connections, and each connection to `:memory:` is a database of
-its own: call `db.SetMaxOpenConns(1)` for an in-memory database. It links the shared library
-`libmapsql`, or with the build tag `mapsql_static` the static `libmapsql_core`; show cgo the
-header and library with `CPATH` and `LIBRARY_PATH` (cgo's `CGO_CFLAGS` can't hold paths with
-spaces).
+its own: call `db.SetMaxOpenConns(1)` for an in-memory database. The module path ends in `/v2`,
+as Go asks of a version 2. Without build tags cgo compiles MapSQL into the program from the
+amalgamation (on Windows, with MinGW-w64's GCC; the C++ runtime is linked in). The tag
+`mapsql_shared` links the shared library `libmapsql` instead, and `mapsql_static` the static
+`libmapsql_core`: show cgo the header and library with `CPATH` and `LIBRARY_PATH` (cgo's
+`CGO_CFLAGS` can't hold paths with spaces).
 
 ## Rust
 
@@ -174,8 +204,12 @@ iterator of `Result<Row>`, `query_row` the first row. `Row::get::<T>` reads `i64
 `bool`, `String` (text, or a decimal's or date's exact text), `Vec<u8>`, `Option<T>` and `Value`.
 `db.transaction()?` gives a `Transaction` guard: `commit()` or `rollback()` it, and dropping it
 uncommitted rolls back; `db.in_transaction()` says whether one is open. A `Connection` may move
-to another thread but isn't shared between threads. The build links
-`libmapsql`, or with the `static` feature `libmapsql_core`, from `MAPSQL_LIB_DIR`.
+to another thread but isn't shared between threads. Batches: `statement.add_batch(params![...])?`
+for each row, then `statement.run_batch()?` (the rows changed in all; every row or none).
+
+MapSQL is compiled into the program by `mapsql-sys`'s default `bundled` feature (the `cc` crate,
+with MSVC, GCC or Clang). With `MAPSQL_LIB_DIR` set, it links the build of MapSQL there instead:
+`libmapsql`, or with the `static` feature `libmapsql_core`.
 
 ## Decisions
 
@@ -212,4 +246,26 @@ Made while adding the transaction helpers (Part 11).
 | JavaScript's `db.transaction(fn)` returns a wrapped function, and nests with savepoints | A callback that runs at once | better-sqlite3's API, which JavaScript users of embedded databases know |
 | Go accepts the default, serializable and snapshot isolation levels and refuses the others and `ReadOnly` | Accept any level and give serializable | A program that asks for read committed expects never to be refused for a conflict, which serializable transactions can be (`Busy`); `ReadOnly` would promise a check MapSQL doesn't make. Refusing says so at `BeginTx`, not later |
 | The server ends each reply after login with a byte saying whether a transaction is open, so `mapsql_in_transaction` needs no round trip | A separate status request | A binding checks it before every statement (Python's implicit `BEGIN`), so it must be free |
+
+## Decisions pending review (Part 13)
+
+The user chose, at the start of Part 13: the npm name `mapsql` (unscoped), the wheels, addons and
+bundles made by a release workflow on a tag, PyPI through trusted publishing, and the first npm
+and crates.io uploads by hand from their own accounts.
+
+| Decision | Alternatives | Why |
+|---|---|---|
+| Every package compiles MapSQL from the amalgamation with the user's compiler | Linking an installed `libmapsql`; shipping prebuilt libraries per platform | Nothing to install first, the same way on every platform; the C runtime always matches the language's (MSVC's for Rust, MinGW's for Go), which is what kept JavaScript, Go and Rust off Windows |
+| Wheels per CPython version (3.11–3.14), not one stable-ABI wheel | The limited API (abi3): one wheel per platform | The extension uses the datetime C API and static types, which abi3 lacks; cibuildwheel makes the per-version wheels at no extra effort |
+| Wheels and the Windows addon link the C runtime statically | Bundling `msvcp140.dll` (delvewheel) | Python doesn't ship `msvcp140.dll`; node-gyp links statically by default too |
+| macOS builds target 14 (wheels, addons, bundles) and 13.3 at the least (Rust, which sets cc's target) | macOS 11 | MapSQL formats floats with `std::to_chars`, which Apple's C++ library has from 13.3 |
+| One npm package carrying every platform's addon (`prebuilds/`), with an install script that builds one only when none loads | A package per platform as optional dependencies (esbuild's way); downloading an addon on install (prebuild-install) | One package to publish and name; works offline and where install scripts don't run (Bun, Deno, newer npm) |
+| Linux addons and bundles are built in manylinux_2_28 | Ubuntu 24.04 (glibc 2.39) | They load on glibc 2.28 and later, the same systems Node 18+ runs on |
+| The Go module is `.../bindings/go/v2` in the same repository, tagged `bindings/go/vX.Y.Z` | A repository of its own; `+incompatible` versions | Go requires `/v2` for a major version 2; a subdirectory module keeps everything in one place |
+| The amalgamation is committed for Go only on a release's tag, as `bindings/go/mapsql_amalgamation.cpp` in the package's own folder | Committing it on every branch; in a subfolder | `go get` can only build what the tag holds, but the 1.6 MB file would churn the history at every change; Go's build cache only notices changes to files in the package's folder |
+| Without a build tag the Go driver compiles MapSQL in; `mapsql_shared` and `mapsql_static` link a build | Linking the shared library by default (2.1) | What `go get` gives must work with nothing installed |
+| `mapsql-sys`'s `bundled` feature is on by default, and `MAPSQL_LIB_DIR` overrides it | Off by default (rusqlite's way) | A Rust user without MapSQL installed gets a working build; the tree's own tests set `MAPSQL_LIB_DIR` |
+| Batches in Go are a `mapsql.Batch` argument to `Exec` | A function taking a `*sql.Conn` | Works on a `DB`, `Conn`, `Tx` and `Stmt` alike, through `database/sql`'s own calls |
+| `mapsql_reset` drops a batch not yet run | Keeping it until `mapsql_run_batch` | A row that failed to bind left the rows before it waiting, and the next batch on the statement inserted them too (seen in Python's `executemany`) |
+| Every manifest carries MapSQL's version, set at once by `tools/release/set_version.py` and checked by `prepare.py` | Versions per package | One release, one version everywhere |
 

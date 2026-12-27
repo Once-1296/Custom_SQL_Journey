@@ -1,5 +1,48 @@
 # Release notes
 
+## 2.2.0 (2026-12-27)
+
+Part 13, the roadmap's last: MapSQL in every language's package registry, on every platform,
+and a server that shares its syncs.
+
+**Packages.** `pip install mapsql`, `npm install mapsql`, `cargo add mapsql` and `go get
+github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2`. Each compiles MapSQL in from the
+amalgamation, so nothing else needs installing: wheels for CPython 3.11 to 3.14 and npm addons
+come prebuilt for Linux (x86-64, ARM64), macOS 14+ (Apple silicon, Intel) and Windows (x64);
+the Rust crate and the Go module compile it with the machine's C++20 compiler. The JavaScript,
+Go and Rust bindings now work on Windows too. Note the Go module's new path, ending in `/v2`,
+and that it compiles MapSQL in by default (`-tags mapsql_shared` or `mapsql_static` link a
+build, as 2.1 did).
+
+**Bundles for five platforms.** The shell, the server, the C library and its headers for Linux
+x86-64 and ARM64 (glibc 2.28 or later), macOS ARM64 and x86-64 (14 or later) and Windows x64,
+built by `.github/workflows/release.yml` on the release tag, with the amalgamation and the
+examples.
+
+**Batches everywhere.** Go's `mapsql.Batch` as `Exec`'s argument, Rust's `add_batch` and
+`run_batch`, JavaScript's `statement.runBatch(rows)`, beside Python's `executemany` and C++'s
+`AddBatch`: one statement for many rows, every row or none. Through a server a batch now
+crosses as one Batch message and runs as one statement there: 233 k rows a second in batches of
+1,000, against 53.5 k with 2.1's statement per row (4.3×).
+
+**Group commit.** The server handles the request waiting on each connection, syncs the log once
+for all their commits, and only then answers: 4.8 k synced one-row commits a second from 16
+clients, 4.4× as many as with a sync per commit and 8× SQLite's with 16 writer threads, and no
+client ever sees a commit before it is on the disk.
+
+**The site.** A new home page and theme, and charts made from the benchmark data (where each
+engine is faster, every layout against SQLite, what each feature buys as the table grows, and
+2.0 to 2.1), each with its numbers in a table beneath.
+
+**Fixed.** `mapsql_reset` now drops a batch not yet run: a row that failed to bind left the rows
+before it waiting, and the next batch on that statement inserted them too (Python's
+`executemany` on a reused cursor). Docs: the timeseries summary is 53× SQLite's rate and the
+wide report 10.6× (2.1's notes rounded them from rounded values to 54× and 10.5×).
+
+**Upgrading from 2.1.** Files, SQL and the C API are unchanged. Protocol 2 gains the Batch
+message, announced by the server: a 2.2 client still talks to a 2.1 server, and a 2.1 client
+to a 2.2 server. Go programs change their import path to `.../bindings/go/v2`.
+
 ## 2.1.0 (2026-12-27)
 
 Part 12: closing the gap with SQLite where MapSQL trails, and widening it where MapSQL leads.
@@ -19,7 +62,7 @@ commit every thousand rows, 3.3 s, as fast as SQLite.
 
 **Totals per row group.** `count`, `min`, `max`, and sums of integers and DECIMALs come from
 totals kept for each row group a query's filters pass whole: a quarter's count, peak and energy
-over a million events 54× faster than SQLite. Deletes mark whole row groups at once: retention
+over a million events 53× faster than SQLite. Deletes mark whole row groups at once: retention
 deletes 3.5× SQLite's rate.
 
 **Smaller files.** New tables use compact records (4-byte entries for variable-size values, 8
@@ -28,7 +71,7 @@ again in the current format and gives the file's free end back.
 
 **Also.** A 64 MiB cache per connection by default, and `?cache_pages=` in the URI; B+trees append
 keys that arrive in order to their last leaf and keep in-order splits three quarters full; the
-benchmark has `--suite wide` (the layout map's case: a report over a 48-column table 10.5×
+benchmark has `--suite wide` (the layout map's case: a report over a 48-column table 10.6×
 faster than SQLite) and `--suite timeseries`.
 
 **Fixed.** A row of many short values took an overflow page for each value: records may now fill

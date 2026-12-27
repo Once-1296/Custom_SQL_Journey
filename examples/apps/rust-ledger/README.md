@@ -6,8 +6,9 @@ savepoint per transfer: a transfer that would overdraw an account fails, is roll
 savepoint, and the batch goes on.
 
 ```bash
-MAPSQL_LIB_DIR=$MAPSQL/lib cargo run --release -- [TRANSFERS] [ACCOUNTS]   # default 20000 1000
+cargo run --release -- [TRANSFERS] [ACCOUNTS]   # default 20000 1000
 ```
 
-At the end the program compares the total money with the start's. `Cargo.toml` points at the
-binding in the bundle (`../../../bindings/rust/mapsql`). Results: [RESULTS.md](RESULTS.md).
+At the end the program compares the total money with the start's. It uses the published crate,
+which compiles MapSQL in; `../run_all.sh` shows how to build it against a checkout instead.
+Results: [RESULTS.md](RESULTS.md).

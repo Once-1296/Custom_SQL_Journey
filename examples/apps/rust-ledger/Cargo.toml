@@ -1,11 +1,12 @@
 [package]
 name = "mapsql-ledger"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 publish = false
 
 [dependencies]
-# The binding from the release bundle (or a checkout); set MAPSQL_LIB_DIR to its lib folder.
-mapsql = { path = "../../../bindings/rust/mapsql" }
+# The published crate, which compiles MapSQL in. examples/apps/run_all.sh builds against a
+# checkout's bindings/rust instead (a [patch] given on the command line).
+mapsql = "2.2"
 
 [workspace]

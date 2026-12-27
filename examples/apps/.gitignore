@@ -4,3 +4,5 @@ __pycache__/
 *.db-wal
 target/
 cpp-bulk-loader/loader
+rust-ledger/Cargo.lock
+go-orders/go.sum

@@ -4,8 +4,16 @@ A Node-API addon, so Node, Bun and Deno all load it. Calls are synchronous (like
 `prepare` gives a statement with `run` (returning `{ changes }`), `get`, `all` and `iterate`.
 
 ```bash
-export MAPSQL_NODE=$MAPSQL/node LD_LIBRARY_PATH=$MAPSQL/lib
-node -e "const m = require(process.env.MAPSQL_NODE); console.log(m.version)"
+npm install mapsql            # or: bun add mapsql · deno add npm:mapsql
+node -e "console.log(require('mapsql').version)"
+```
+
+The package carries addons prebuilt for Linux (x64, arm64), macOS 14+ (arm64, x64) and Windows
+(x64); elsewhere its install script builds one with node-gyp. `statement.runBatch(rows)` runs a
+statement for many rows as one statement, every row or none:
+
+```js
+db.prepare('INSERT INTO items VALUES (?, ?)').runBatch([[1, 'lamp'], [2, 'desk']]);
 ```
 
 Integers come back as numbers and throw a `RangeError` beyond ±(2⁵³ − 1) unless you pass
@@ -15,7 +23,7 @@ Integers come back as numbers and throw a `RangeError` beyond ±(2⁵³ − 1) u
 
 The shop example: tables, positional and named parameters, exact decimals and dates, a
 report, an update, a constraint error, and an integer too big for a double.
-It prints exactly [`examples/expected.txt`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_11/examples/expected.txt),
+It prints exactly [`examples/expected.txt`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/examples/expected.txt),
 embedded and against a server, on every build.
 
 ```js

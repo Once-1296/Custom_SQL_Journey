@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <!-- One table, mapped: a row group on top, columns below. -->
+  <rect x="3" y="4" width="26" height="7" rx="2" fill="#ffffff"/>
+  <rect x="3" y="14" width="7" height="14" rx="2" fill="#8fc0f7"/>
+  <rect x="12.5" y="14" width="7" height="14" rx="2" fill="#ffffff"/>
+  <rect x="22" y="14" width="7" height="14" rx="2" fill="#8fc0f7"/>
+</svg>

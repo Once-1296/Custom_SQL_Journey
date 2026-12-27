@@ -1,4 +1,4 @@
-# Handoff: MapSQL v2.1.0 released (Parts 1 to 12 done)
+# Handoff: MapSQL 2.2.0 (Parts 1 to 13 done: the whole roadmap)
 
 This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL v2.0.0 is
 released**: all eleven parts of the roadmap are built, every decision was reviewed and accepted
@@ -6,32 +6,36 @@ released**: all eleven parts of the roadmap are built, every decision was review
 **Part 12** (closing the gap with SQLite, and where MapSQL wins) is done on `v2/part_12` and
 released as **v2.1.0** (2026-12-27: tag `v2.1.0`, branch `releases/v_2_1_0`, the GitHub release,
 and the site at /2.1/ and /latest/); its decisions are in ROADMAP.md for the user to read
-(section 7.11).
+(section 7.11). **Part 13** (packages and platforms, batches in every binding, group commit) is
+done on `v2/part_13`, to be released as **2.2.0** (section 7.12).
 Read this file in full before touching code: who you work with and how, what exists, how it fits
 together, how to build and test it, and what could come next (section 10).
 
-Written 2026-12-24 and updated through 2026-12-27 (Part 12, section 7.11).
+Written 2026-12-24 and updated through 2026-12-27 (Part 13, section 7.12).
 
 ---
 
 ## 0. First steps
 
-1. `git switch v2/part_12` (the latest release's branch; `releases/v_2_1_0` and the tag `v2.1.0`
-   point at its release commit, as `releases/v_2_0_0` and `v2.0.0` do at 2.0's on `v2/part_11`)
-   and read this whole file.
+1. `git switch v2/part_13` (Part 13's branch, from `v2/part_12`; `releases/v_2_1_0` and the tag
+   `v2.1.0` point at 2.1's release commit on `v2/part_12`, as `releases/v_2_0_0` and `v2.0.0` do
+   at 2.0's on `v2/part_11`) and read this whole file.
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
    (about 970 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
    `tools/verify.sh` before every commit (about fifteen minutes).
 3. The site: `pip install mkdocs-material mike`, then `tools/docs/build_site.sh` (build) or
-   `tools/docs/build_site.sh deploy 2.0` (publish to `gh-pages` beside v1's site). The release
-   downloads: `tools/release/make_bundle.sh` from a release build.
-4. Part 12 is done on `v2/part_12` (from `v2/part_11`), released as v2.1.0: closing the gap with SQLite and
-   finding where MapSQL wins by a wide margin (section 7.11). Its decisions are in `ROADMAP.md`
-   (Part 12), its measurements in `tests/bench/results-part12.md`, and where MapSQL fits in
-   `docs/results/case-studies.md`. Part 13 (packages and platforms), the roadmap's last part,
-   comes next: section 7.12 is its brief. Ask before a release, a tag, a site deploy, a package
-   upload or a new branch.
+   `tools/docs/build_site.sh deploy 2.2` (publish to `gh-pages` beside v1's site). Its charts are
+   made at build time from `docs/results/*.json` (`tools/docs/charts.py`, through the hook in
+   `tools/docs/hooks.py`). The release downloads: `.github/workflows/release.yml` on a tag, or
+   `tools/release/make_bundle.py` by hand from a release build.
+   The packages: `tools/package/prepare.py` puts the amalgamation into each binding, after which
+   `pip install ./bindings/python`, `npm pack` in `bindings/node`, `cargo package` in
+   `bindings/rust` and `go test` in `bindings/go` build them as users get them.
+4. Part 13 is done on `v2/part_13` (section 7.12); its decisions wait for review in the
+   bindings and server chapters ("Decisions pending review (Part 13)"), as Part 12's do in
+   `ROADMAP.md`. Nothing is planned after it (section 10). Ask before a release, a tag, a site
+   deploy, a package upload or a new branch.
 
 ## 1. The project and the people
 
@@ -458,11 +462,11 @@ Verification takes about five minutes.
   memory (measured: 1,000,000 four-column rows take about 280 MB embedded and 560 MB through the
   server; the 1 GiB frame limit fails a `SELECT *` of about 11 million such rows). A cursor is
   the fix, best done with Part 9's snapshots.
-- **Bindings on Windows**: only C, C++ and Python (release builds). JavaScript needs `node.lib`,
-  Go needs MinGW for cgo, Rust needs a release MapSQL to match its C runtime: Part 13 (section
-  7.12).
-- **No packages yet** (PyPI, npm, crates.io, a Go module path that works with `go get`): Part 13
-  (section 7.12, with the names checked on 2026-12-27).
+- **Bindings on Windows in the CMake build**: only C, C++ and Python (release builds); the
+  JavaScript, Go and Rust packages are built and tested on Windows by CI's packages job (section
+  7.12), which is where Windows users get them from.
+- **The server is still one thread**: group commit shares syncs (section 7.12), but a long
+  statement holds up every client until it ends.
 
 ---
 
@@ -742,14 +746,73 @@ The plan and every decision are in `ROADMAP.md` (Part 12); the numbers in
   in the server; sorts, joins and aggregates that start over; faster lookups in tables much
   bigger than the cache (row-group directories are read page by page).
 
-### 7.12 Part 13 (packages and platforms): next, not started
+### 7.12 Part 13 (packages and platforms), done
 
-The last part of the roadmap (`ROADMAP.md`, Part 13). Nothing of it is built. Start a branch
-`v2/part_13` from `v2/part_12` (2.1.0), and agree the plan with the user first. **Ask before
-publishing anything**: registry uploads are public and can't really be taken back, and they need
-the user's own accounts and tokens (PyPI, npm, crates.io), which they set up and paste in.
+The commits on `v2/part_13`, in order: packages from the amalgamation and batches in Go, Rust and
+JavaScript; the release workflow; group commit and the Batch message; the site and docs. The
+user's choices (2026-12-27): npm name `mapsql`; all of Part 12's leftovers in scope; a release
+workflow on a tag with PyPI through trusted publishing, and the first npm and crates.io uploads
+by hand from their own accounts (never ask for their tokens); pushing `v2/part_13` for CI is fine.
 
-What it covers, and what is known so far:
+- **Packages** (`docs/reference/bindings.md`, "Packages"): `tools/package/prepare.py` copies the
+  amalgamation and the licence into `bindings/python/amalgamation/`, `bindings/node/amalgamation/`,
+  `bindings/rust/mapsql-sys/amalgamation/` and, for Go, `bindings/go/mapsql_amalgamation.cpp` +
+  `mapsql.h` (in the package's own folder: Go's build cache doesn't notice changes to files a
+  `.cpp` includes from elsewhere). All ignored by git; the Go file is committed only on the
+  release tag's commit (`go get` builds what the tag holds). It also checks that every manifest
+  has CMakeLists.txt's version; `tools/release/set_version.py X.Y.Z` sets them all.
+- **Python**: `bindings/python/pyproject.toml` (scikit-build-core; cibuildwheel settings); the
+  package's CMakeLists.txt has a standalone branch that compiles the amalgamation into the module.
+- **JavaScript**: `binding.gyp`, `addon-path.js` (MAPSQL_NODE_ADDON, ./mapsql.node from CMake,
+  build/Release from node-gyp, prebuilds/<platform>-<arch>), `scripts/install.js` (keeps a
+  prebuilt addon that loads, else node-gyp). Newer npm asks before running install scripts, and
+  Bun and Deno don't run them: the prebuilt addons are what most users load.
+- **Rust**: `mapsql-sys`'s default `bundled` feature (cc crate; sets MACOSX_DEPLOYMENT_TARGET to
+  13.3 at least, for `std::to_chars`); MAPSQL_LIB_DIR overrides it. The in-tree tests use
+  `--no-default-features --features mapsql/static`; cargo resolves the optional cc dependency
+  anyway, so the builds no longer pass `--offline`. `cargo package`/`publish` need
+  `--allow-dirty` (the generated files).
+- **Go**: module `github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2`, tags of the form
+  `bindings/go/v2.2.0`; default build compiles the amalgamation (MinGW on Windows, C++ runtime
+  linked statically); tags `mapsql_shared`/`mapsql_static` link a build.
+- **CI**: `ci.yml`'s packages job (Linux, macOS, Windows) builds each package as users do and
+  runs its binding's tests. `release.yml` builds bundles (manylinux_2_28 containers for Linux),
+  wheels, the sdist, npm addons (five platforms) and the npm pack, the crates, a Go module check;
+  on a `v*` tag it drafts the GitHub release and publishes to PyPI (environment `pypi`); npm and
+  crates.io publish jobs run only once the repository variables NPM_TRUSTED_PUBLISHING /
+  CRATES_TRUSTED_PUBLISHING are "true". While Part 13 was built it also ran on pushes to
+  `v2/part_13` (building only); **remove that trigger before the release**.
+- **Batches**: Go `mapsql.Batch` (`CheckNamedValue` lets it through; `execBatch`), Rust
+  `add_batch`/`run_batch`, JavaScript `runBatch` (addon `addBatch`/`runBatch`). `mapsql_reset`
+  now drops a pending batch (it used to leave rows from a failed bind behind).
+- **Protocol**: Batch message (type 8); Welcome ends with a u32 of features (`kFeatureBatch`);
+  `RemoteConnection` sends batches in messages of `RemoteOptions::batch_message_bytes` (16 MiB),
+  inside a savepoint when more than one, and falls back to a statement per row for an older
+  server. `Server::Options::features` lets tests play an older server.
+- **Group commit**: `PageStore::Publish(..., sync)`, `SyncLog()` (reports a lost sync once),
+  `BeginRead(deferring)` (a non-deferring reader syncs first), checkpoints sync first, `LogSyncs()`
+  counts syncs; `Pager::SetDeferSyncs`, `Database::SetGroupCommit`/`SyncCommits`;
+  `Server::Serve` handles one request per connection, then up to two passes of sync + send.
+  `Server::Options::group_commit` (default on); `ServerShared::group_commit` defaults off so
+  only the real loop defers.
+- **Benchmarks**: `tests/bench/server_bench.cpp` (`mapsql_server_bench`): commits by clients with
+  and without group commit, SQLite with a thread per client, loading through a server;
+  `docs/results/benchmark-server-2.2.0.json`.
+- **Site**: `tools/docs/charts.py` makes HTML/CSS charts (log scales computed in Python, tooltips
+  from `docs/javascripts/charts.js`, colours validated for colour-blind readers in both themes,
+  a table of numbers under each); `<!-- chart NAME -->` on a page places one. New home page,
+  theme colours and styles in `docs/stylesheets/extra.css`, a logo in `docs/assets/`.
+- **To publish 2.2.0** (ask first): remove release.yml's branch trigger; merge nothing into main;
+  on `releases/v_2_2_0` commit the Go amalgamation (`git add -f bindings/go/mapsql_amalgamation.cpp
+  bindings/go/mapsql.h bindings/go/LICENSE.md`), tag that commit `v2.2.0` and
+  `bindings/go/v2.2.0`, push both tags; the workflow drafts the release and publishes to PyPI
+  (after the user adds the pending publisher: project mapsql, repository
+  Once-1296/Custom_SQL_Journey, workflow release.yml, environment pypi). The user then publishes
+  the draft release, runs `npm publish mapsql-2.2.0.tgz` (the workflow's npm artifact) and
+  `cargo publish --workspace --allow-dirty` (after prepare.py) themselves, and the site deploys
+  with `tools/docs/build_site.sh deploy 2.2`.
+
+What the brief said before the work, for the record:
 
 - **PyPI**: the name `mapsql` is free (checked 2026-12-27). The binding is a C extension
   (`bindings/python/`) that CMake builds and stages into `build/*/bindings/python/stage`; there
@@ -827,13 +890,14 @@ the CRC-32C test's check of the table version.
 
 ## 10. What could come next
 
-**Part 13 is next, and it is the roadmap's last part**: packages and platforms (section 7.12).
-Part 12 took on the single-row speed below; what's left of it is in section 7.11. Other
-candidates, after Part 13 or folded into it if the user wants:
+**The roadmap is done** with Part 13 (section 7.12). Candidates, if the user wants more:
 
 - **Single-row speed, further**: lookups in tables much bigger than the cache (row-group
   directories are read page by page), sorts, joins and aggregates that start over between runs.
-- **Homebrew** and other package managers, beyond Part 13's PyPI, npm, crates.io and Go.
+- **Homebrew** and other package managers, beyond Part 13's PyPI, npm, crates.io and Go; musl
+  (Alpine) wheels and addons; free-threaded CPython wheels.
+- **A server on several threads**, so one long statement doesn't hold up every client (group
+  commit already shares the syncs).
 - From Part 6: cursors instead of whole results, IPv6, TLS, `mapsql mapsql://...` in the shell.
 - From the security list (section 11): statement timeouts, a rate limit on handshakes, keyed
   hashing for hash indexes.

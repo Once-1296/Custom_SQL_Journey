@@ -2,9 +2,11 @@
 
 MapSQL was built in parts, and every choice with a real alternative was written down with the
 alternatives and the reason, then reviewed. The user (the project's author) accepted the early
-ones as each part was checked in, and every later one on 2026-12-26, except the few made after
-that, for the release, listed [at the end](#made-for-the-release) for review. Each chapter keeps
-its own table at its end; this page is the map.
+ones as each part was checked in, and every later one on 2026-12-26, except those made after
+that: for the 2.0 release ([at the end](#made-for-the-release)), in Part 12 (the
+[roadmap's table](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md)) and
+in Part 13 ([below](#made-in-part-13)), which wait for review. Each chapter keeps its own table
+at its end; this page is the map.
 
 ## The big ones
 
@@ -49,5 +51,14 @@ Made in Part 11, after the review; each has its reason, and stays open to change
 | The release is a Linux x86-64 bundle, the amalgamation and the examples, from a release branch and tag; `main` keeps v1 | Packages in each registry; merge to `main` | What could be built and checked here; packages are a step of their own (see the roadmap) |
 | The site is versioned with `mike`: 2.0 at `/2.0/` and `/latest/`, v1's site kept at the root | Replace the v1 site | v1 is finished and linked from elsewhere |
 
-The [roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2/part_11/ROADMAP.md) has the
+## Made in Part 13
+
+Packages, platforms, batches in every binding, and group commit (2.2.0), pending review:
+
+| Chapter | Decisions about |
+|---|---|
+| [Bindings](reference/bindings.md#decisions-pending-review-part-13) | packages built from the amalgamation, wheels, the npm addons, the Go module path and build tags, Rust's `bundled` feature, batches in Go, `mapsql_reset` and batches, one version everywhere |
+| [Server](reference/server.md#decisions-pending-review-part-13) | group commit by rounds, holding every answer for the sync, what a failed sync does, the Batch message and the features word |
+
+The [roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md) has the
 project-wide decisions and what each part delivered.
