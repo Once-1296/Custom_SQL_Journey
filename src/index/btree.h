@@ -10,11 +10,13 @@
 // that separator up. Each page is laid out (after the page header) as
 //
 //     offset  size  field
+//         13     1  flags (in the page header's reserved bytes): bit 0, the leaves' keys end with
+//                   their values (Create's keyed_values), the same in every node of a tree
 //         16     2  entry count
 //         18     4  leaf: the right sibling (0 for the last leaf); internal: the leftmost child
-//         22     2  reserved, 0
+//         22     2  the key-length hint (btree.cpp)
 //         24     …  entries, one after another: key length (2), key, then the value (8) in a
-//                   leaf or the child page (4) in an internal node
+//                   leaf, unless the key holds it, or the child page (4) in an internal node
 //
 // The root page never moves, so the catalog can keep its number: when the root splits, its
 // entries move into two new pages under it, and when it is left with one child, that child moves
@@ -47,10 +49,12 @@ public:
         return (page_size - kNodeHeader) / 8 - kLeafEntryOverhead;
     }
 
-    // A new, empty tree.
-    static Result<BTree> Create(Pager &pager);
+    // A new, empty tree. With `keyed_values`, every key ends with its value (8 bytes,
+    // big-endian), which the tree then doesn't store again: an index's keys end with their row's
+    // ID, so its leaves are a third smaller. Each node says which it is (btree.cpp).
+    static Result<BTree> Create(Pager &pager, bool keyed_values = false);
     // The tree whose root is `root`.
-    static BTree Open(Pager &pager, PageId root) noexcept { return BTree(pager, root); }
+    static Result<BTree> Open(Pager &pager, PageId root);
 
     PageId Root() const noexcept { return root_; }
 
@@ -159,7 +163,9 @@ private:
     Result<InPlace> FindInLeaf(std::string_view key);
     Status WriteNode(PageId page, const Node &node);
     std::size_t Usable() const noexcept;
-    static std::size_t Bytes(const Node &node) noexcept;
+    std::size_t Bytes(const Node &node) const noexcept;
+    // A leaf entry's bytes besides its key: its length, and its value unless the key holds it.
+    std::size_t LeafOverhead() const noexcept { return keyed_ ? 2 : kLeafEntryOverhead; }
     bool Fits(const Node &node) const noexcept { return Bytes(node) <= Usable(); }
     bool Underfull(const Node &node) const noexcept { return Bytes(node) < Usable() / 4; }
 
@@ -183,6 +189,7 @@ private:
 
     Pager *pager_;
     PageId root_;
+    bool keyed_ = false; // leaf keys end with their values (Create's keyed_values)
     LastLeaf last_;
 };
 

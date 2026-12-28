@@ -417,6 +417,23 @@ static void TestOpenMistakes(void)
     CHECK_CODE(mapsql_open("file:/nonexistent-dir/x.db", NULL, &db), MAPSQL_NOT_FOUND);
     mapsql_close(db);
     CHECK(mapsql_close(NULL) == MAPSQL_OK);
+#ifdef MAPSQL_OMIT_NETWORK
+    /* Built without the network, a mapsql:// URI is still checked, then refused. */
+    CHECK_CODE(mapsql_open("mapsql://ada@localhost", NULL, &db), MAPSQL_NOT_SUPPORTED);
+    CHECK_TEXT(mapsql_errmsg(db), "this MapSQL was built without the network "
+                                  "(MAPSQL_OMIT_NETWORK), so it opens files and :memory:, not "
+                                  "mapsql://ada@localhost");
+    mapsql_close(db);
+    {
+        mapsql_server *server = NULL;
+        CHECK_CODE(mapsql_server_start(":memory:", "127.0.0.1", 0, &server),
+                   MAPSQL_NOT_SUPPORTED);
+        CHECK_TEXT(mapsql_server_errmsg(server),
+                   "this MapSQL was built without the network (MAPSQL_OMIT_NETWORK)");
+        CHECK(mapsql_server_port(server) == 0);
+        CHECK(mapsql_server_stop(server) == MAPSQL_OK);
+    }
+#endif
 }
 
 /* Opens the connection under test; see main. */

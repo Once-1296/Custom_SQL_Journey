@@ -1,7 +1,9 @@
 #include "capi/uri.h"
 
-#include "client/remote.h"
 #include "net/secure_channel.h"
+#ifndef MAPSQL_OMIT_NETWORK
+#include "client/remote.h"
+#endif
 
 #include <charconv>
 
@@ -16,7 +18,46 @@ Status InvalidUri(std::string_view uri, std::string why)
                   "the URI " + std::string(uri) + " " + std::move(why));
 }
 
+int UriHexDigit(char c)
+{
+    if (c >= '0' && c <= '9')
+    {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f')
+    {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F')
+    {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
 } // namespace
+
+// Here rather than with the rest of the secure channel, so that a library built without the
+// network (MAPSQL_OMIT_NETWORK) still checks URIs as one with it does.
+std::optional<X25519Key> ParseServerKey(std::string_view text)
+{
+    if (text.size() != 64)
+    {
+        return std::nullopt;
+    }
+    X25519Key key{};
+    for (std::size_t i = 0; i < key.size(); ++i)
+    {
+        const int high = UriHexDigit(text[2 * i]);
+        const int low = UriHexDigit(text[2 * i + 1]);
+        if (high < 0 || low < 0)
+        {
+            return std::nullopt;
+        }
+        key[i] = static_cast<std::uint8_t>(high * 16 + low);
+    }
+    return key;
+}
 
 Result<Uri> ParseUri(std::string_view text)
 {
@@ -138,7 +179,15 @@ Result<std::unique_ptr<Connection>> OpenUri(std::string_view text, std::string_v
     MAPSQL_ASSIGN_OR_RETURN(const Uri uri, ParseUri(text));
     if (uri.remote)
     {
+#ifndef MAPSQL_OMIT_NETWORK
         return OpenRemote(uri.user, uri.host, uri.port, password, uri.server_key);
+#else
+        static_cast<void>(password);
+        return Status(ErrorCode::kNotSupported,
+                      "this MapSQL was built without the network (MAPSQL_OMIT_NETWORK), so it "
+                      "opens files and :memory:, not " +
+                          std::string(text));
+#endif
     }
     return OpenEmbedded(uri.path, uri.options);
 }

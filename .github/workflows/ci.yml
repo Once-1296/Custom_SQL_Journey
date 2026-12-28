@@ -40,6 +40,11 @@ jobs:
             cc: clang-18
             cxx: clang++-18
             preset: tsan
+          - name: Linux GCC (no network)
+            os: ubuntu-24.04
+            cc: gcc-14
+            cxx: g++-14
+            preset: omit
           - name: macOS Clang
             os: macos-latest
             cc: clang

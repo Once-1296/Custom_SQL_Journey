@@ -92,6 +92,24 @@ target_compile_definitions(mapsql_objects PRIVATE
 
 mapsql_configure_target(mapsql_objects)
 
+# MAPSQL_OMIT_NETWORK: an embedded-only library, without the server, the client for mapsql://
+# URIs, the wire protocol and Noise's X25519 and ChaCha20-Poly1305. The C API keeps every
+# function; those of the network answer MAPSQL_NOT_SUPPORTED.
+if(MAPSQL_OMIT_NETWORK)
+    get_target_property(mapsql_sources mapsql_objects SOURCES)
+    list(REMOVE_ITEM mapsql_sources
+        client/remote.cpp common/chacha20_poly1305.cpp common/x25519.cpp
+        net/noise.cpp net/protocol.cpp net/secure_channel.cpp net/socket.cpp
+        server/server.cpp server/server_connection.cpp)
+    set_property(TARGET mapsql_objects PROPERTY SOURCES ${mapsql_sources})
+    target_compile_definitions(mapsql_objects PUBLIC MAPSQL_OMIT_NETWORK)
+endif()
+# Each function and object in a section of its own, so that linking the shared library (and the
+# programs) drops what nothing calls: the C API reaches less than the whole of src/.
+if(NOT MSVC)
+    target_compile_options(mapsql_objects PRIVATE -ffunction-sections -fdata-sections)
+endif()
+
 # Secure random bytes come from the system: BCrypt on Windows (common/crypto.cpp).
 # Sockets are Winsock on Windows; the server runs on a thread of its own.
 if(WIN32)
@@ -119,10 +137,10 @@ set_target_properties(mapsql_shared PROPERTIES
 # them in.
 if(APPLE)
     target_link_options(mapsql_shared PRIVATE
-        -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.txt)
+        -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.txt -Wl,-dead_strip)
 elseif(UNIX)
     target_link_options(mapsql_shared PRIVATE
-        -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.map)
+        -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.map -Wl,--gc-sections)
 endif()
 set_property(TARGET mapsql_shared APPEND PROPERTY LINK_DEPENDS
              ${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.map ${CMAKE_CURRENT_SOURCE_DIR}/capi/exports.txt)

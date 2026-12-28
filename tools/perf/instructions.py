@@ -13,6 +13,9 @@ and every machine with the same compiler, which is why CI checks it.
 --check compares with the counts FILE holds for this compiler (mapsql_profile --version names
 it, for example gcc-14) and fails if any workload executes more than `tolerance` above them.
 --update writes this run's counts into FILE for this compiler.
+
+--allocations counts heap allocations per operation instead, under DHAT (`--tool=dhat`), the
+same way: what one operation asks malloc and operator new for, exactly.
 """
 
 import argparse
@@ -47,33 +50,39 @@ WORKLOADS = [
 ]
 
 
-def count(profile, directory, engine, layout, workload, rows, iterations, same_process):
-    """Instructions the whole process executes."""
-    command = ["valgrind", "--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null",
-               profile, "--engine", engine, "--layout", layout, "--workload", workload,
+def count(profile, directory, engine, layout, workload, rows, iterations, same_process,
+          allocations=False):
+    """Instructions the whole process executes, or with `allocations` the heap blocks it asks for."""
+    tool = (["--tool=dhat", "--dhat-out-file=/dev/null"] if allocations else
+            ["--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null"])
+    command = ["valgrind", *tool, profile, "--engine", engine, "--layout", layout, "--workload", workload,
                "--rows", str(rows), "--iterations", str(iterations), "--warmup", "1",
                "--dir", directory, "--fresh"] + (["--same-process"] if same_process else [])
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit(f"instructions.py: {' '.join(command)} failed:\n{done.stderr}")
-    match = re.search(r"I\s+refs:\s+([\d,]+)", done.stderr)
+    pattern = r"Total:\s+[\d,]+ bytes in ([\d,]+) blocks" if allocations else r"I\s+refs:\s+([\d,]+)"
+    match = re.search(pattern, done.stderr)
     if not match:
-        sys.exit(f"instructions.py: no instruction count in Cachegrind's output:\n{done.stderr}")
+        sys.exit(f"instructions.py: no count in Valgrind's output:\n{done.stderr}")
     return int(match.group(1).replace(",", ""))
 
 
-def measure(profile, only):
+def measure(profile, only, allocations=False):
     results = {}
     with tempfile.TemporaryDirectory(prefix="mapsql-instructions-") as directory:
         for name, engine, layout, workload, rows, iterations in WORKLOADS:
             if only and name not in only:
                 continue
             same = name.endswith("after-load")
-            base = count(profile, directory, engine, layout, workload, rows, 0, same)
-            total = count(profile, directory, engine, layout, workload, rows, iterations, same)
+            base = count(profile, directory, engine, layout, workload, rows, 0, same, allocations)
+            total = count(profile, directory, engine, layout, workload, rows, iterations, same,
+                          allocations)
             operations = rows * iterations if workload in ("load", "batchload") else iterations
-            results[name] = round((total - base) / operations)
-            print(f"{name:20} {results[name]:>14,} instructions per operation", flush=True)
+            what = "allocations" if allocations else "instructions"
+            # Allocations are few per operation: keep a decimal.
+            results[name] = round((total - base) / operations, 1 if allocations else None)
+            print(f"{name:20} {results[name]:>14,} {what} per operation", flush=True)
     return results
 
 
@@ -85,16 +94,19 @@ def main():
     parser.add_argument("--json", help="write this run's counts here")
     parser.add_argument("--tolerance", type=float, default=0.03)
     parser.add_argument("--only", help="comma-separated workload names")
+    parser.add_argument("--allocations", action="store_true",
+                        help="count heap allocations (DHAT) instead of instructions")
     args = parser.parse_args()
 
     compiler = subprocess.run([args.profile, "--version"], capture_output=True, text=True,
                               check=True).stdout.strip()
     only = set(args.only.split(",")) if args.only else set()
     print(f"Counting with {compiler} (tolerance {args.tolerance:.0%})")
-    results = measure(args.profile, only)
+    results = measure(args.profile, only, args.allocations)
     if args.json:
         with open(args.json, "w") as out:
-            json.dump({"compiler": compiler, "instructions": results}, out, indent=2)
+            json.dump({"compiler": compiler,
+                       "allocations" if args.allocations else "instructions": results}, out, indent=2)
 
     failed = False
     if args.check:
@@ -112,7 +124,7 @@ def main():
                 change = value / before - 1
                 mark = "ok"
                 if change > args.tolerance:
-                    mark = "MORE INSTRUCTIONS"
+                    mark = "MORE ALLOCATIONS" if args.allocations else "MORE INSTRUCTIONS"
                     failed = True
                 print(f"  {name:20} {before:>14,} -> {value:>14,}  {change:+7.1%}  {mark}")
     if args.update:

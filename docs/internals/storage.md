@@ -31,7 +31,7 @@ Each page starts with 16 bytes:
 | 0 | 4 | Checksum: CRC-32C of the page number (4 bytes) followed by bytes 4 to the end of the page |
 | 4 | 8 | Reserved for an LSN, 0: the log holds whole pages, so pages need none |
 | 12 | 1 | Page type (below) |
-| 13 | 3 | Reserved, 0, except in a table root page, where byte 13 is the table's record version (below) |
+| 13 | 3 | Reserved, 0, except byte 13 of a table root page, the table's record version (below), and of a B+tree page, its flags (Indexes) |
 
 The checksum covers the page number too, so a page written in the wrong place is caught as well as
 a damaged one. Reading a page whose checksum doesn't match fails with `Corruption`.
@@ -392,9 +392,16 @@ big-endian), so entries are distinct and a key's rows are in ID order.
 | 16 | 2 | Entry count |
 | 18 | 4 | A leaf's right sibling (0xFFFFFFFF for the last), an inner node's leftmost child |
 | 22 | 2 | Key-length hint: 1 + the length every key in the node has, or 0 (lengths differ, or MapSQL 2.x wrote the node) |
-| 24 | | Entries, one after another: key length (2 bytes), key, then the row ID (8, a leaf) or a child page (4, an inner node) |
+| 24 | | Entries, one after another: key length (2 bytes), key, then the row ID (8, a leaf, unless the key holds it) or a child page (4, an inner node) |
 
-With the key-length hint, entry *i* starts at a fixed stride (24 + *i* × (2 + length + 8 or 4)),
+Byte 13 of every node holds the tree's flags. Bit 0 says the tree's leaf keys end with their
+values, so a leaf stores none after them: an index's entry already ends with its row ID, which
+2.x stored a second time as the value. Every index made by 3.0 sets it, which takes 8 of a
+BIGINT index's 27 bytes per entry; trees from 2.x files keep their values and the bit clear. Every
+node of a tree has the same bit, read from the root when the tree is opened; a node that differs
+is damage.
+
+With the key-length hint, entry *i* starts at a fixed stride (24 + *i* × (2 + length + 8, 0 or 4)),
 so a lookup binary-searches the node; without it, the entries are walked one by one. Every
 change keeps the hint right: writing a whole node sets it, inserting a key of another length
 clears it, and erasing a key leaves it. An index on one integer column has keys of one length (a

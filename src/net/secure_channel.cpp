@@ -13,23 +13,6 @@ std::string_view AsChars(std::span<const std::uint8_t> bytes)
     return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
 
-int KeyHexDigit(char c)
-{
-    if (c >= '0' && c <= '9')
-    {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f')
-    {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F')
-    {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
-
 } // namespace
 
 std::vector<std::uint8_t> HandshakePrologue(std::uint32_t version)
@@ -168,26 +151,6 @@ Result<Message> SecureStream::Read()
 std::string ServerKeyText(const X25519Key &key)
 {
     return ToHex(key);
-}
-
-std::optional<X25519Key> ParseServerKey(std::string_view text)
-{
-    if (text.size() != 64)
-    {
-        return std::nullopt;
-    }
-    X25519Key key{};
-    for (std::size_t i = 0; i < key.size(); ++i)
-    {
-        const int high = KeyHexDigit(text[2 * i]);
-        const int low = KeyHexDigit(text[2 * i + 1]);
-        if (high < 0 || low < 0)
-        {
-            return std::nullopt;
-        }
-        key[i] = static_cast<std::uint8_t>(high * 16 + low);
-    }
-    return key;
 }
 
 } // namespace mapsql

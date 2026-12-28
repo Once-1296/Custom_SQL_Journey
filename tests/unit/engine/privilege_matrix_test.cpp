@@ -16,7 +16,9 @@
 #include "client/remote.h"
 #include "common/scram.h"
 #include "engine/session.h"
+#ifndef MAPSQL_OMIT_NETWORK
 #include "server/server.h"
+#endif
 
 #include <gtest/gtest.h>
 
@@ -176,6 +178,7 @@ TEST(PrivilegeMatrixTest, EveryUserGetsWhatTheirPrivilegesAllowInThisProcess)
     sessions.clear();
 }
 
+#ifndef MAPSQL_OMIT_NETWORK
 TEST(PrivilegeMatrixTest, EveryUserGetsWhatTheirPrivilegesAllowThroughAServer)
 {
     const std::string path = (std::filesystem::temp_directory_path() /
@@ -209,6 +212,7 @@ TEST(PrivilegeMatrixTest, EveryUserGetsWhatTheirPrivilegesAllowThroughAServer)
     }
     std::filesystem::remove(path);
 }
+#endif
 
 } // namespace
 } // namespace mapsql

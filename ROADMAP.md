@@ -460,3 +460,11 @@ each only once the benchmarks show the gain.
   once per scan. At a million rows: GROUP BY on the column layout 21/s -> 41/s on one thread and
   123/s on 16 (5.8×), a filtered aggregate 30/s -> 165/s. Row-format and PAX scans stay on one
   thread (measured: wide rows lost on several). Dictionary codes wait for Part 7's defaults.
+- **v3 Part 7: done** (branch `v3/part_7`). An index entry keeps its row ID once: a B+tree whose
+  keys end with their values stores no second copy (a flag in each node; 2.x trees open as
+  before), so a BIGINT index's entries take 19 bytes, not 27, and a million-row table with three
+  indexes 183 MB, not 204 MB. The shared library drops the sections nothing calls (3.04 → 2.88 MB
+  of code and data), and `MAPSQL_OMIT_NETWORK` builds it without the server, `mapsql://` and their
+  cryptography (2.67 MB), as a CI job. Against Part 6: a median of 1.00 over 74 timed workloads,
+  lookups by key +5–10%, instructions per index lookup −3%. Default dictionaries, varints and
+  prefix-compressed leaves were left out (decisions).

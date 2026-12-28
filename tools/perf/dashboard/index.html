@@ -1,0 +1,668 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+  /* One column of cards: the verdict, the filters, then per-part speed, per-part instructions,
+     the rivals and the footprint. Blue always means better than 2.2 (or SQLite), red worse. */
+  .mv {
+    --mv-s1: #2a78d6; --mv-s2: #eb6834; --mv-s3: #1baf7a;
+    font-family: var(--font-anthropic-sans); color: var(--color-fg);
+    display: grid; gap: var(--cds-gap-xl); min-width: 0;
+  }
+  .mv-head { display: grid; gap: var(--cds-gap-sm); }
+  .mv-title { margin: 0; font-size: var(--cds-font-size-title); font-weight: var(--cds-font-weight-medium); text-wrap: balance; }
+  .mv-lede { margin: 0; max-width: 70ch; line-height: 1.5; }
+  .mv-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--cds-gap-md); }
+  .mv-tile, .mv-card {
+    background: var(--color-panel); border: 1px solid var(--color-border-line);
+    border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0;
+  }
+  .mv-tile { display: grid; gap: var(--cds-gap-xs); align-content: start; }
+  .mv-tile-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .mv-tile-value { font-size: 30px; font-weight: 600; line-height: 1.15; }
+  .mv-tile-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.4; }
+  .mv-filters { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: end; }
+  .mv-filter { display: grid; gap: var(--cds-gap-xs); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .mv-card { display: grid; gap: var(--cds-gap-md); }
+  .mv-card h2 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); text-wrap: balance; }
+  .mv-sub { margin: 0; max-width: 75ch; color: var(--color-fg-muted); line-height: 1.5; }
+  .mv-chart { position: relative; min-height: 260px; overflow-x: auto; overflow-y: hidden; }
+  .mv-chart svg { display: block; }
+  .mv-chart svg text { font-family: var(--font-anthropic-sans); font-size: 12px; fill: var(--cds-text-secondary); }
+  .mv-chart svg text.mv-cell-text { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .mv-chart svg .mv-hit { cursor: default; }
+  .mv-tip {
+    position: absolute; z-index: 2; pointer-events: none; white-space: nowrap;
+    background: var(--cds-surface-popover); border: 1px solid var(--cds-border);
+    box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius);
+    padding: 8px 10px; font-size: var(--cds-font-size-caption); color: var(--color-fg); line-height: 1.5;
+  }
+  .mv-tip div:first-child { font-weight: 600; }
+  .mv-tip span { color: var(--cds-text-secondary); }
+  .mv-parts {
+    list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cds-gap-xs) var(--cds-gap-lg);
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.45;
+  }
+  .mv-parts b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+  .mv-legend {
+    list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-lg);
+    font-size: var(--cds-font-size-caption); color: var(--color-fg-muted);
+  }
+  .mv-legend li { display: flex; align-items: center; gap: 6px; }
+  .mv-key { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; flex: none; }
+  .mv-key-ring { border: 2px solid; background: transparent; }
+  .mv-key-line { width: 14px; height: 0; border-radius: 0; border-top: 2px solid var(--cds-chart-reference); }
+  .mv-k1 { background: var(--mv-s1); border-color: var(--mv-s1); }
+  .mv-k2 { background: var(--mv-s2); border-color: var(--mv-s2); }
+  .mv-k3 { background: var(--mv-s3); border-color: var(--mv-s3); }
+  .mv-k2.mv-key-ring, .mv-k3.mv-key-ring { background: transparent; }
+  .mv details > summary { cursor: pointer; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .mv-table-wrap { overflow-x: auto; margin-top: var(--cds-gap-sm); max-height: 420px; overflow-y: auto; }
+  .mv-table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .mv-table th, .mv-table td { padding: 4px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--color-border-line); }
+  .mv-table th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); position: sticky; top: 0; background: var(--color-panel); }
+  .mv-table .mv-num { text-align: right; }
+  .mv-foot { margin: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.5; max-width: 80ch; }
+  .mv-foot p { margin: var(--cds-gap-xs) 0 0; }
+  @media print { .mv-chart, .mv-table-wrap { overflow: visible; max-height: none; } }
+</style>
+
+<div class="mv" id="mapsql-v3">
+  <header class="mv-head" id="overview">
+    <h1 class="mv-title">MapSQL v3, part by part</h1>
+    <p class="mv-lede" data-read lang="en">Part 7 runs <b data-draw="hl" data-fmt="int" data-source="headline" data-field="faster" data-row="0">—</b> of the <b data-draw="hl" data-fmt="int" data-source="headline" data-field="measured" data-row="0">—</b> benchmarked workloads and layouts at least 5% faster than MapSQL 2.2, and <b data-draw="hl" data-fmt="int" data-source="headline" data-field="slower" data-row="0">—</b> of them at least 5% slower. The median speed-up is <b data-draw="hl" data-fmt="x" data-source="headline" data-field="median" data-row="0">—</b>.</p>
+  </header>
+
+  <section class="mv-kpis" id="headline">
+    <div class="mv-tile" id="tile-median" data-embeddable>
+      <div class="mv-tile-label">Median speed-up over 2.2, Part 7</div>
+      <div class="mv-tile-value dash-skeleton" data-draw="hl" data-fmt="x" data-source="headline" data-field="median" data-row="0">—</div>
+      <div class="mv-tile-note">Over every suite, workload and layout</div>
+    </div>
+    <div class="mv-tile" id="tile-best" data-embeddable>
+      <div class="mv-tile-label">Largest speed-up over 2.2</div>
+      <div class="mv-tile-value dash-skeleton" data-draw="hl" data-fmt="x" data-source="headline" data-field="best" data-row="0">—</div>
+      <div class="mv-tile-note" data-draw="hl" data-fmt="text" data-source="headline" data-field="best_workload" data-row="0">—</div>
+    </div>
+    <div class="mv-tile" id="tile-instructions" data-embeddable>
+      <div class="mv-tile-label">Median instructions per operation against 2.2</div>
+      <div class="mv-tile-value dash-skeleton" data-draw="hl" data-fmt="pct" data-source="headline" data-field="instructions_change" data-row="0">—</div>
+      <div class="mv-tile-note">Part 7, counted by Cachegrind with CI's compiler</div>
+    </div>
+    <div class="mv-tile" id="tile-index" data-embeddable>
+      <div class="mv-tile-label">Database with three indexes, Part 7</div>
+      <div class="mv-tile-value dash-skeleton" data-draw="fp" data-fmt="pct" data-source="footprint_change" data-field="change" data-where="item=database&amp;variant=keyed">—</div>
+      <div class="mv-tile-note">Each index entry stores its row ID once</div>
+    </div>
+  </section>
+
+  <div class="mv-filters" id="filters">
+    <label class="mv-filter" for="mv-suite">Suite
+      <select id="mv-suite" class="dash-select" data-draw="suite-select" aria-label="Suite" data-source="speed_parts"></select>
+    </label>
+    <label class="mv-filter" for="mv-layout">MapSQL layout
+      <select id="mv-layout" class="dash-select" data-draw="layout-select" aria-label="MapSQL layout" data-source="speed_parts"></select>
+    </label>
+  </div>
+
+  <section class="mv-card" id="speed-by-part" data-embeddable>
+    <h2>Speed-up over 2.2, part by part</h2>
+    <p class="mv-sub">Each part's own benchmark, run back to back on one machine, the better of two rounds. Each cell is that part's rate divided by 2.2's. "Fastest layout" compares the fastest of row, column and PAX (or hybrid) at each stage.</p>
+    <ul class="mv-parts" id="what-each-part-did">
+      <li><b>Part 2</b> · page cache without bucket clears, an open-addressing page table, 3-lane CRC32C, binary search in B+tree nodes</li>
+      <li><b>Part 3</b> · UPDATE in place, checking only the columns it writes</li>
+      <li><b>Part 4</b> · index scans fetch rows in batches; a one-pointer Status</li>
+      <li><b>Part 5</b> · a prepared statement is parsed once</li>
+      <li><b>Part 6</b> · parallel scans of column tables, a one-key GROUP BY table, faster string compares</li>
+      <li><b>Part 7</b> · index entries store their row ID once; a smaller library, and one without the network</li>
+    </ul>
+    <p class="mv-sub">A dot marks a noisy cell: its two rounds, or 2.2's, differ by more than 30%. "Insert, one commit for all" is the noisiest. The same code gives either about 80k or about 220k rows/s, depending on whether a checkpoint lands in the timed window.</p>
+    <div class="mv-chart dash-skeleton" data-draw="speed-heat" data-source="speedup" role="img" aria-label="Heatmap of each part's speed-up over MapSQL 2.2 for every workload of the chosen suite and layout"></div>
+    <details id="speed-table">
+      <summary>Table of these speed-ups</summary>
+      <div class="mv-table-wrap">
+        <table class="mv-table" data-source="speedup" data-row-key="suite,workload,layout,stage">
+          <thead><tr><th data-field="label">Workload</th><th data-field="layout">Layout</th><th data-field="stage_label">Stage</th><th class="mv-num" data-field="rate">Rate</th><th class="mv-num" data-field="rate_22">2.2's rate</th><th class="mv-num" data-field="speedup">Speed-up</th><th data-field="noisy">Noisy</th></tr></thead>
+          <tbody data-draw="speed-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="mv-card" id="instructions-by-part" data-embeddable>
+    <h2>Instructions per operation, part by part</h2>
+    <p class="mv-sub">Counted by Cachegrind in CI (GCC 14) on 20,000-row tables. The counts are exact, so even a small change is real. Part 4's rise on row-layout scans is what the CI gate caught. "Part 6 fix" keeps an OK Status inline, which brings every workload below Part 3. Part 7 isn't pushed yet, so its counts come from CI's setup run in Docker (Ubuntu 24.04, GCC 14), which matched CI to within 0.1%.</p>
+    <div class="mv-chart dash-skeleton" data-draw="instr-heat" data-source="instr_change" role="img" aria-label="Heatmap of each part's instructions per operation against MapSQL 2.2 for eighteen profiling workloads"></div>
+    <details id="instructions-table">
+      <summary>Table of these counts</summary>
+      <div class="mv-table-wrap">
+        <table class="mv-table" data-source="instr_change" data-row-key="workload,stage">
+          <thead><tr><th data-field="label">Workload</th><th data-field="stage_label">Stage</th><th class="mv-num" data-field="instructions">Instructions</th><th class="mv-num" data-field="instructions_22">2.2's</th><th class="mv-num" data-field="change">Change</th></tr></thead>
+          <tbody data-draw="instr-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="mv-card" id="rivals" data-embeddable>
+    <h2>Against SQLite, DuckDB and PostgreSQL</h2>
+    <p class="mv-sub">Throughput relative to SQLite 3.55 from the same session, on a log scale: right of the line is faster than SQLite. MapSQL is Part 6, in the layout chosen above.</p>
+    <ul class="mv-legend" id="rivals-legend">
+      <li><span class="mv-key mv-k1"></span>MapSQL, Part 6</li>
+      <li><span class="mv-key mv-k2"></span>DuckDB 2.0.1, 16 cores</li>
+      <li><span class="mv-key mv-k2 mv-key-ring"></span>DuckDB 2.0.1, 1 core</li>
+      <li><span class="mv-key mv-k3"></span>PostgreSQL 18.7, 16 cores</li>
+      <li><span class="mv-key mv-k3 mv-key-ring"></span>PostgreSQL 18.7, 1 core</li>
+      <li><span class="mv-key mv-key-line"></span>SQLite = 1×</li>
+    </ul>
+    <div class="mv-chart dash-skeleton" data-draw="rivals-chart" data-source="vs_sqlite" role="img" aria-label="Dot plot of MapSQL, DuckDB and PostgreSQL throughput relative to SQLite for each workload of the chosen suite"></div>
+    <details id="rivals-table">
+      <summary>Table of these results</summary>
+      <div class="mv-table-wrap">
+        <table class="mv-table" data-source="vs_sqlite" data-row-key="suite,workload,engine">
+          <thead><tr><th data-field="label">Workload</th><th data-field="engine">Engine</th><th class="mv-num" data-field="rate">Rate</th><th class="mv-num" data-field="sqlite_rate">SQLite's rate</th><th class="mv-num" data-field="ratio">Against SQLite</th></tr></thead>
+          <tbody data-draw="rivals-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="mv-card" id="footprint" data-embeddable>
+    <h2>Footprint, Part 7</h2>
+    <p class="mv-sub">Index entries end with their row ID, so the B+tree no longer stores it a second time. The shared library is linked with unused sections dropped, and it can be built without the server and network code.</p>
+    <div class="mv-kpis">
+      <div class="mv-tile" id="tile-library">
+        <div class="mv-tile-label">libmapsql.so, text and data</div>
+        <div class="mv-tile-value dash-skeleton" data-draw="fp" data-fmt="mb" data-source="footprint" data-field="bytes" data-where="item=library&amp;variant=gc">—</div>
+        <div class="mv-tile-note">Part 6: <span data-draw="fp" data-fmt="mb" data-source="footprint" data-field="bytes" data-where="item=library&amp;variant=part6">—</span> · change <span data-draw="fp" data-fmt="pct" data-source="footprint_change" data-field="change" data-where="item=library&amp;variant=gc">—</span></div>
+      </div>
+      <div class="mv-tile" id="tile-embedded">
+        <div class="mv-tile-label">Built without the network</div>
+        <div class="mv-tile-value dash-skeleton" data-draw="fp" data-fmt="mb" data-source="footprint" data-field="bytes" data-where="item=library&amp;variant=embedded">—</div>
+        <div class="mv-tile-note">MAPSQL_OMIT_NETWORK · change <span data-draw="fp" data-fmt="pct" data-source="footprint_change" data-field="change" data-where="item=library&amp;variant=embedded">—</span></div>
+      </div>
+      <div class="mv-tile" id="tile-database">
+        <div class="mv-tile-label">1M-row table with three indexes</div>
+        <div class="mv-tile-value dash-skeleton" data-draw="fp" data-fmt="mb" data-source="footprint" data-field="bytes" data-where="item=database&amp;variant=keyed">—</div>
+        <div class="mv-tile-note">Part 6: <span data-draw="fp" data-fmt="mb" data-source="footprint" data-field="bytes" data-where="item=database&amp;variant=part6">—</span> · change <span data-draw="fp" data-fmt="pct" data-source="footprint_change" data-field="change" data-where="item=database&amp;variant=keyed">—</span></div>
+      </div>
+    </div>
+  </section>
+
+  <details class="mv-foot" id="method">
+    <summary>How these were measured</summary>
+    <p>Speed: each part's own mapsql_bench, built in Release with GCC 16 and run back to back on one 16-core machine, two interleaved rounds, keeping the better. Parts 1–5 ran together. Part 6 ran afterwards, interleaved with SQLite. Part 7 ran later still, interleaved with Part 6 again; the two runs of Part 6 agree to within 1% (median). Main and time series use 1,000,000 rows; wide uses 100,000. Part 1 changed no engine code, so its run stands for 2.2. Parts 1–6 are pushed; Part 7 is committed and waits to be pushed with parts 8 and 9.</p>
+    <p>Rivals: SQLite, DuckDB and PostgreSQL come from the run of December 28, through the same benchmark, with DuckDB and PostgreSQL on 1 core and on 16. Each engine is divided by the SQLite of its own session, so drift between sessions cancels out.</p>
+    <p>Instructions: the CI job "Instruction counts (Cachegrind)" on Ubuntu 24.04 with GCC 14, per operation (a run with N iterations minus a run with none).</p>
+  </details>
+</div>
+
+<script>
+  const SUITE_LABEL = {main: 'Main, 1M rows', wide: 'Wide orders, 100k rows', timeseries: 'Time series, 1M rows'};
+  const LAYOUT_LABEL = {best: 'Fastest layout', row: 'Row', column: 'Column', pax: 'PAX', hybrid: 'Hybrid'};
+  const SPEED_STAGES = [['p2', 'Part 2'], ['p3', 'Part 3'], ['p4', 'Part 4'], ['p5', 'Part 5'], ['p6', 'Part 6'], ['p7', 'Part 7']];
+  const INSTR_STAGES = [['p2', 'Part 2'], ['p3', 'Part 3'], ['p4', 'Part 4'], ['p5', 'Part 5'], ['p6', 'Part 6'], ['p6fix', 'Part 6 fix'], ['p7', 'Part 7']];
+  const key = (...parts) => parts.join('|');
+
+  dash.calc('speedup', {
+    inputs: ['speed_parts'],
+    title: 'Speed-up over 2.2',
+    description: "Each part's rate (the better of two rounds) divided by 2.2's (Part 1's run) for the same suite, workload and layout; the \"best\" layout is the fastest layout of each stage. Noisy: the two rounds of the stage, or of 2.2, differ by more than 30%.",
+    fn: (speed_parts) => {
+      const rows = speed_parts.map((r) => ({...r, rate: +r.rate, rate_low: +r.rate_low}));
+      const best = new Map();
+      for (const r of rows) {
+        const k = key(r.suite, r.workload, r.stage);
+        if (!best.has(k) || r.rate > best.get(k).rate) best.set(k, r);
+      }
+      for (const r of best.values()) rows.push({...r, layout: 'best', best_of: r.layout});
+      const base = new Map(rows.filter((r) => r.stage === 'p1').map((r) => [key(r.suite, r.workload, r.layout), r]));
+      return rows.filter((r) => r.stage !== 'p1').map((r) => {
+        const b = base.get(key(r.suite, r.workload, r.layout));
+        // Noisy: this stage's two rounds, or 2.2's, differ by more than 30%.
+        const spread = Math.max(r.rate / r.rate_low, b ? b.rate / b.rate_low : 1);
+        return {suite: r.suite, workload: r.workload, label: r.label, order: +r.order, unit: r.unit,
+          layout: r.layout, best_of: r.best_of ?? null, base_best_of: b?.best_of ?? null,
+          stage: r.stage, stage_label: r.stage_label, rate: r.rate, rate_low: r.rate_low,
+          rate_22: b ? b.rate : null, speedup: b ? r.rate / b.rate : null, noisy: spread > 1.3};
+      });
+    },
+  });
+
+  dash.calc('instr_change', {
+    inputs: ['instructions'],
+    title: 'Instructions against 2.2',
+    description: "Each part's instructions per operation divided by 2.2's (Part 1's CI count), minus one.",
+    fn: (instructions) => {
+      const base = new Map(instructions.filter((r) => r.stage === 'p1').map((r) => [r.workload, +r.instructions]));
+      return instructions.filter((r) => r.stage !== 'p1').map((r) => {
+        const b = base.get(r.workload);
+        return {workload: r.workload, layout: r.layout, label: r.label, order: +r.order, stage: r.stage,
+          stage_label: r.stage_label, instructions: +r.instructions, instructions_22: b ?? null,
+          change: b ? +r.instructions / b - 1 : null};
+      });
+    },
+  });
+
+  dash.calc('vs_sqlite', {
+    inputs: ['rivals'],
+    title: 'Throughput against SQLite',
+    description: "Each engine's rate divided by SQLite's from the same session, suite and workload; \"MapSQL, fastest layout\" is MapSQL's fastest layout for each workload.",
+    fn: (rivals) => {
+      const sqlite = new Map(rivals.filter((r) => r.family === 'SQLite').map((r) => [key(r.session, r.suite, r.workload), +r.rate]));
+      const rows = rivals.filter((r) => r.family !== 'SQLite').map((r) => {
+        const s = sqlite.get(key(r.session, r.suite, r.workload));
+        return {suite: r.suite, workload: r.workload, label: r.label, order: +r.order, unit: r.unit,
+          engine: r.engine, family: r.family, cores: r.cores, layout: r.layout, best_of: null,
+          rate: +r.rate, sqlite_rate: s ?? null, ratio: s ? +r.rate / s : null};
+      });
+      const best = new Map();
+      for (const r of rows) {
+        if (r.family !== 'MapSQL' || r.ratio == null) continue;
+        const k = key(r.suite, r.workload);
+        if (!best.has(k) || r.ratio > best.get(k).ratio) best.set(k, r);
+      }
+      for (const r of best.values()) rows.push({...r, engine: 'MapSQL, fastest layout', layout: 'best', best_of: r.layout});
+      return rows;
+    },
+  });
+
+  dash.calc('footprint_change', {
+    inputs: ['footprint'],
+    title: 'Footprint change',
+    description: "Each size divided by Part 6's for the same item, minus one.",
+    fn: (footprint) => {
+      const base = new Map(footprint.filter((r) => r.variant === 'part6').map((r) => [r.item, +r.bytes]));
+      return footprint.map((r) => ({item: r.item, variant: r.variant, label: r.label, bytes: +r.bytes,
+        change: base.has(r.item) ? +r.bytes / base.get(r.item) - 1 : null}));
+    },
+  });
+
+  dash.calc('headline', {
+    inputs: ['speedup', 'instr_change'],
+    title: 'Part 7 against 2.2',
+    description: 'Over every suite, workload and layout (not the "fastest layout" rows): how many run at least 5% faster or slower in Part 7 than in 2.2, the median and largest speed-ups, and the median change in instructions of Part 7.',
+    fn: (speedup, instr_change) => {
+      const latest = speedup.filter((r) => r.stage === 'p7' && r.layout !== 'best' && r.speedup != null);
+      const top = latest.reduce((m, r) => (!m || r.speedup > m.speedup ? r : m), null);
+      const counts = instr_change.filter((r) => r.stage === 'p7' && r.change != null).map((r) => r.change);
+      return [{
+        measured: latest.length,
+        faster: latest.filter((r) => r.speedup >= 1.05).length,
+        slower: latest.filter((r) => r.speedup <= 1 / 1.05).length,
+        median: latest.length ? d3.median(latest, (r) => r.speedup) : null,
+        best: top ? top.speedup : null,
+        best_workload: top ? `${top.label}, ${LAYOUT_LABEL[top.layout] ?? top.layout} layout` : null,
+        instructions_change: counts.length ? d3.median(counts) : null,
+      }];
+    },
+  });
+
+  // ----- Formatting and theme -----------------------------------------------------------------
+  const fmtX = (v) => (v == null ? '—' : `${v >= 10 ? d3.format('.0f')(v) : d3.format('.2~r')(v)}×`);
+  const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${d3.format('.1f')(Math.abs(v) * 100)}%`);
+  const fmtRate = (v) => (v == null ? '—' : v >= 1000 ? d3.format('.3~s')(v) : d3.format('.3~r')(v));
+  const fmtMb = (v) => (v == null ? '—' : `${d3.format('.3~r')(v / 1e6)} MB`);
+  const fmtInt = (v) => (v == null ? '—' : d3.format(',')(Math.round(v)));
+  const FORMATS = {x: fmtX, pct: fmtPct, mb: fmtMb, int: fmtInt, text: (v) => (v == null ? '—' : String(v))};
+
+  // Every color the drawings need, resolved to sRGB from the dashboard's own tokens, so the
+  // validated light or dark steps follow whichever theme the reader has.
+  const probe = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+  function resolve(css, fallback) {
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillStyle = fallback;
+    probe.fillStyle = css;
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+    return a === 0 ? d3.rgb(fallback) : d3.rgb(r, g, b);
+  }
+  function luminance(c) {
+    const lin = (u) => { u /= 255; return u <= 0.03928 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  }
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  function theme(el) {
+    const card = el.closest('.mv-card') || el;
+    const panel = resolve(getComputedStyle(card).backgroundColor, '#ffffff');
+    const dark = luminance(panel) < 0.2;
+    return dark
+      ? {dark, panel, s1: '#3987e5', s2: '#d95926', s3: '#199e70', good: '#3987e5', bad: '#e66767', mid: '#383835'}
+      : {dark, panel, s1: '#2a78d6', s2: '#eb6834', s3: '#1baf7a', good: '#2a78d6', bad: '#e34948', mid: '#f0efec'};
+  }
+  // The legend's swatches take the same steps as the drawings.
+  function applyTheme() {
+    const card = document.querySelector('#mapsql-v3 .mv-card');
+    if (!card) return;
+    const t = theme(card);
+    document.querySelectorAll('#mapsql-v3').forEach((el) => {
+      el.style.setProperty('--mv-s1', t.s1);
+      el.style.setProperty('--mv-s2', t.s2);
+      el.style.setProperty('--mv-s3', t.s3);
+    });
+  }
+  dash.onData(applyTheme);
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    applyTheme();
+    ['speed-heat', 'instr-heat', 'rivals-chart'].forEach((n) => dash.draw(n));
+  });
+
+  const params = () => ({suite: dash.params().suite || 'main', layout: dash.params().layout || 'best'});
+
+  function failed(el, status, what) {
+    if (status === 'loading') return true;
+    el.classList.remove('dash-skeleton');
+    if (status === 'ok') return false;
+    el.replaceChildren();
+    if (status === 'error' || status === 'missing') {
+      const p = document.createElement('p');
+      p.className = 'mv-sub';
+      p.textContent = `The ${what} didn't load.`;
+      el.append(p);
+    } else {
+      el.textContent = '—';
+    }
+    return true;
+  }
+
+  // A tooltip kept inside its chart's box.
+  function tooltip(el) {
+    const tip = document.createElement('div');
+    tip.className = 'mv-tip';
+    tip.hidden = true;
+    el.append(tip);
+    return {
+      show(event, lines) {
+        tip.replaceChildren(...lines.map(([label, value], i) => {
+          const line = document.createElement('div');
+          if (i === 0 || value == null) line.textContent = label;
+          else { const s = document.createElement('span'); s.textContent = `${label} `; line.append(s, value); }
+          return line;
+        }));
+        tip.hidden = false;
+        const [x, y] = d3.pointer(event, el);
+        const left = Math.min(x + el.scrollLeft + 14, el.scrollLeft + el.clientWidth - tip.offsetWidth - 4);
+        const top = y + 14 + tip.offsetHeight > el.clientHeight ? y - tip.offsetHeight - 10 : y + 14;
+        tip.style.left = `${Math.max(el.scrollLeft + 4, left)}px`;
+        tip.style.top = `${Math.max(0, top)}px`;
+      },
+      hide() { tip.hidden = true; },
+    };
+  }
+
+  // The widest of these labels as drawn in `svg`.
+  function widest(svg, labels) {
+    const probeText = svg.append('text').attr('x', -1000);
+    let width = 0;
+    for (const l of labels) width = Math.max(width, probeText.text(l).node().getComputedTextLength());
+    probeText.remove();
+    return width;
+  }
+
+  // A grid of cells colored on a diverging log scale: blue is better than 2.2, red worse.
+  // `cells` maps "row|column" to {better, text, tip}; `better` is 2 for twice as good.
+  function heatmap(el, {rows, columns, cells, full, steps, note}) {
+    const t = theme(el);
+    el.replaceChildren();
+    const width = Math.max(320, el.clientWidth);
+    const svg = d3.select(el).append('svg');
+    const labelWidth = Math.ceil(widest(svg, rows.map((r) => r.label))) + 12;
+    const cellHeight = 26, gap = 2, top = 30;
+    const cellWidth = Math.max(46, Math.min(96, Math.floor((width - labelWidth) / columns.length)));
+    const plotWidth = labelWidth + cellWidth * columns.length;
+    const legendTop = top + rows.length * cellHeight + 18;
+    const height = legendTop + 34;
+    svg.attr('width', plotWidth).attr('height', height).attr('viewBox', `0 0 ${plotWidth} ${height}`);
+    const color = (better) => {
+      const s = Math.max(-1, Math.min(1, Math.log(better) / Math.log(full)));
+      return d3.rgb(d3.interpolateLab(t.mid, s >= 0 ? t.good : t.bad)(Math.abs(s)));
+    };
+    const ink = d3.rgb('#0b0b0b'), white = d3.rgb('#ffffff');
+    const tip = tooltip(el);
+    svg.append('g').selectAll('text').data(columns).join('text')
+      .attr('x', (c, i) => labelWidth + i * cellWidth + (cellWidth - gap) / 2).attr('y', top - 10)
+      .attr('text-anchor', 'middle').text((c) => c.label);
+    const row = svg.append('g').selectAll('g').data(rows).join('g')
+      .attr('transform', (r, i) => `translate(0,${top + i * cellHeight})`);
+    row.append('text').attr('x', labelWidth - 10).attr('y', (cellHeight - gap) / 2).attr('dy', '0.35em')
+      .attr('text-anchor', 'end').text((r) => r.label);
+    columns.forEach((c, i) => {
+      const g = row.append('g').attr('transform', `translate(${labelWidth + i * cellWidth},0)`);
+      g.append('rect').attr('width', cellWidth - gap).attr('height', cellHeight - gap).attr('rx', 3)
+        .style('fill', (r) => { const v = cells.get(key(r.key, c.key)); return v ? color(v.better).formatHex() : t.mid; });
+      g.append('text').attr('class', 'mv-cell-text').attr('x', (cellWidth - gap) / 2).attr('y', (cellHeight - gap) / 2)
+        .attr('dy', '0.35em').attr('text-anchor', 'middle')
+        .style('fill', (r) => {
+          const v = cells.get(key(r.key, c.key));
+          const fill = v ? color(v.better) : d3.rgb(t.mid);
+          return contrast(white, fill) > contrast(ink, fill) ? '#ffffff' : '#0b0b0b';
+        })
+        .text((r) => cells.get(key(r.key, c.key))?.text ?? '–');
+      g.filter((r) => cells.get(key(r.key, c.key))?.noisy).append('circle')
+        .attr('cx', cellWidth - gap - 5).attr('cy', 5).attr('r', 2.5)
+        .style('fill', (r) => {
+          const fill = color(cells.get(key(r.key, c.key)).better);
+          return contrast(white, fill) > contrast(ink, fill) ? '#ffffff' : '#0b0b0b';
+        });
+      g.append('rect').attr('class', 'mv-hit').attr('width', cellWidth).attr('height', cellHeight).style('fill', 'transparent')
+        .on('pointerenter pointermove', (event, r) => { const v = cells.get(key(r.key, c.key)); if (v) tip.show(event, v.tip); })
+        .on('pointerleave', () => tip.hide());
+    });
+    // The scale, from worse through the same to better.
+    const legend = svg.append('g').attr('transform', `translate(${labelWidth},${legendTop})`);
+    const stepWidth = Math.min(64, (plotWidth - labelWidth) / steps.length);
+    steps.forEach((s, i) => {
+      legend.append('rect').attr('x', i * stepWidth).attr('width', stepWidth - gap).attr('height', 10).attr('rx', 2)
+        .style('fill', color(s).formatHex());
+      legend.append('text').attr('x', i * stepWidth + (stepWidth - gap) / 2).attr('y', 24).attr('text-anchor', 'middle')
+        .text(note(s));
+    });
+  }
+
+  // ----- Drawings -----------------------------------------------------------------------------
+  dash.draw('hl', (el) => {
+    const d = dash.data(el.dataset.source);
+    if (d.status === 'loading') return;
+    el.classList.remove('dash-skeleton');
+    const row = d.status === 'ok' && Array.isArray(d.data) ? d.data[0] : null;
+    el.textContent = row ? (FORMATS[el.dataset.fmt] ?? FORMATS.text)(row[el.dataset.field]) : '—';
+  });
+
+  dash.draw('fp', (el) => {
+    const d = dash.data(el.dataset.source);
+    if (d.status === 'loading') return;
+    el.classList.remove('dash-skeleton');
+    const where = new URLSearchParams(el.dataset.where.replaceAll('&amp;', '&'));
+    const row = d.status === 'ok' ? d.data.find((r) => [...where].every(([k, v]) => String(r[k]) === v)) : null;
+    el.textContent = row ? FORMATS[el.dataset.fmt](row[el.dataset.field]) : '—';
+  });
+
+  dash.draw('suite-select', (sel) => {
+    const d = dash.data('speed_parts');
+    const suites = d.status === 'ok' ? [...new Set(d.data.map((r) => r.suite))] : ['main'];
+    sel.replaceChildren(...suites.map((s) => new Option(SUITE_LABEL[s] ?? s, s)));
+    sel.value = params().suite;
+    sel.onchange = () => dash.setParams({suite: sel.value});
+  });
+
+  dash.draw('layout-select', (sel) => {
+    const d = dash.data('speed_parts');
+    const {suite, layout} = params();
+    const layouts = d.status === 'ok' ? [...new Set(d.data.filter((r) => r.suite === suite).map((r) => r.layout))] : [];
+    sel.replaceChildren(new Option(LAYOUT_LABEL.best, 'best'), ...layouts.map((l) => new Option(LAYOUT_LABEL[l] ?? l, l)));
+    sel.value = layouts.includes(layout) ? layout : 'best';
+    sel.onchange = () => dash.setParams({layout: sel.value});
+  });
+
+  // The chosen layout, or the fastest when the suite doesn't have it.
+  function shownLayout(rows, suite) {
+    const {layout} = params();
+    return rows.some((r) => r.suite === suite && r.layout === layout) ? layout : 'best';
+  }
+
+  function speedRows() {
+    const d = dash.data('speedup');
+    if (d.status !== 'ok') return {status: d.status, rows: []};
+    const {suite} = params();
+    const layout = shownLayout(d.data, suite);
+    return {status: 'ok', layout, rows: d.data.filter((r) => r.suite === suite && r.layout === layout)};
+  }
+
+  dash.draw('speed-heat', (el) => {
+    const {status, rows, layout} = speedRows();
+    if (failed(el, status, 'speed results')) return;
+    const workloads = [...d3.group(rows, (r) => r.workload).values()].map((g) => g[0]).sort((a, b) => a.order - b.order);
+    const cells = new Map(rows.map((r) => [key(r.workload, r.stage), {
+      better: r.speedup ?? 1,
+      noisy: r.noisy,
+      text: fmtX(r.speedup),
+      tip: [[`${r.label} · ${r.stage_label}`],
+        ['Layout', layout === 'best' ? `fastest: ${r.best_of} (2.2: ${r.base_best_of})` : LAYOUT_LABEL[r.layout] ?? r.layout],
+        ['Rate', `${fmtRate(r.rate)} ${r.unit} (other round ${fmtRate(r.rate_low)})`],
+        ['2.2', `${fmtRate(r.rate_22)} ${r.unit}`], ['Speed-up', `${fmtX(r.speedup)}${r.noisy ? ', noisy' : ''}`]],
+    }]));
+    heatmap(el, {
+      rows: workloads.map((w) => ({key: w.workload, label: w.label})),
+      columns: SPEED_STAGES.map(([k, label]) => ({key: k, label})),
+      cells, full: 8, steps: [0.5, 1, 2, 4, 8], note: (s) => fmtX(s),
+    });
+  });
+
+  dash.draw('speed-rows', (tbody) => {
+    const {status, rows} = speedRows();
+    if (status !== 'ok') { tbody.replaceChildren(); return; }
+    const sorted = [...rows].sort((a, b) => a.order - b.order || a.stage.localeCompare(b.stage));
+    tbody.replaceChildren(...sorted.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = [r.suite, r.workload, r.layout, r.stage].map(encodeURIComponent).join(',');
+      for (const [v, num] of [[r.label], [r.layout === 'best' ? `${r.best_of} (fastest)` : r.layout], [r.stage_label],
+        [`${fmtRate(r.rate)} ${r.unit}`, 1], [`${fmtRate(r.rate_22)} ${r.unit}`, 1], [fmtX(r.speedup), 1],
+        [r.noisy ? 'yes' : '']]) {
+        const td = document.createElement('td');
+        if (num) td.className = 'mv-num';
+        td.textContent = v;
+        tr.append(td);
+      }
+      return tr;
+    }));
+  });
+
+  dash.draw('instr-heat', (el) => {
+    const d = dash.data('instr_change');
+    if (failed(el, d.status, 'instruction counts')) return;
+    const workloads = [...d3.group(d.data, (r) => r.workload).values()].map((g) => g[0]).sort((a, b) => a.order - b.order);
+    const cells = new Map(d.data.map((r) => [key(r.workload, r.stage), {
+      better: r.change == null ? 1 : 1 / (1 + r.change),
+      text: fmtPct(r.change),
+      tip: [[`${r.label} · ${r.stage_label}`], ['Instructions', fmtInt(r.instructions)], ['2.2', fmtInt(r.instructions_22)],
+        ['Change', fmtPct(r.change)]],
+    }]));
+    heatmap(el, {
+      rows: workloads.map((w) => ({key: w.workload, label: w.label})),
+      columns: INSTR_STAGES.map(([k, label]) => ({key: k, label})),
+      cells, full: 2, steps: [0.8, 1, 1.25, 1.6, 2], note: (s) => fmtPct(1 / s - 1),
+    });
+  });
+
+  dash.draw('instr-rows', (tbody) => {
+    const d = dash.data('instr_change');
+    if (d.status !== 'ok') { tbody.replaceChildren(); return; }
+    const sorted = [...d.data].sort((a, b) => a.order - b.order || a.stage.localeCompare(b.stage));
+    tbody.replaceChildren(...sorted.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = [r.workload, r.stage].map(encodeURIComponent).join(',');
+      for (const [v, num] of [[r.label], [r.stage_label], [fmtInt(r.instructions), 1], [fmtInt(r.instructions_22), 1], [fmtPct(r.change), 1]]) {
+        const td = document.createElement('td');
+        if (num) td.className = 'mv-num';
+        td.textContent = v;
+        tr.append(td);
+      }
+      return tr;
+    }));
+  });
+
+  function rivalRows() {
+    const d = dash.data('vs_sqlite');
+    if (d.status !== 'ok') return {status: d.status, rows: []};
+    const {suite} = params();
+    const layout = shownLayout(d.data.filter((r) => r.family === 'MapSQL'), suite);
+    return {status: 'ok', layout, rows: d.data.filter((r) => r.suite === suite && r.ratio != null &&
+      (r.family !== 'MapSQL' || r.layout === layout))};
+  }
+
+  dash.draw('rivals-chart', (el) => {
+    const {status, rows} = rivalRows();
+    if (failed(el, status, 'rival results')) return;
+    const t = theme(el);
+    el.replaceChildren();
+    const series = [
+      {test: (r) => r.family === 'MapSQL', color: t.s1, filled: true},
+      {test: (r) => r.family === 'DuckDB' && r.cores === '16', color: t.s2, filled: true},
+      {test: (r) => r.family === 'DuckDB' && r.cores === '1', color: t.s2, filled: false},
+      {test: (r) => r.family === 'PostgreSQL' && r.cores === '16', color: t.s3, filled: true},
+      {test: (r) => r.family === 'PostgreSQL' && r.cores === '1', color: t.s3, filled: false},
+    ];
+    const styled = rows.map((r) => ({...r, style: series.find((s) => s.test(r))})).filter((r) => r.style);
+    const workloads = [...d3.group(styled, (r) => r.workload).values()].map((g) => g[0]).sort((a, b) => a.order - b.order);
+    const width = Math.max(340, el.clientWidth);
+    const svg = d3.select(el).append('svg');
+    const labelWidth = Math.ceil(widest(svg, workloads.map((w) => w.label))) + 14;
+    const rowHeight = 30, top = 34;
+    const height = top + workloads.length * rowHeight + 8;
+    svg.attr('width', width).attr('height', height).attr('viewBox', `0 0 ${width} ${height}`);
+    const [lo, hi] = d3.extent(styled, (r) => r.ratio);
+    const x = d3.scaleLog().domain([Math.min(lo, 1) / 1.6, Math.max(hi, 1) * 1.6]).range([labelWidth + 8, width - 12]);
+    let ticks = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000].filter((v) => v >= x.domain()[0] && v <= x.domain()[1]);
+    // Crowded: powers of ten only.
+    if ((x.range()[1] - x.range()[0]) / ticks.length < 44) ticks = ticks.filter((v) => Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-9);
+    const grid = svg.append('g');
+    grid.selectAll('line').data(ticks).join('line').attr('x1', (v) => x(v)).attr('x2', (v) => x(v))
+      .attr('y1', top - 6).attr('y2', height - 8)
+      .style('stroke', (v) => (v === 1 ? 'var(--cds-chart-reference)' : 'var(--cds-chart-grid)'))
+      .style('stroke-width', (v) => (v === 1 ? 1.5 : 1));
+    grid.selectAll('text').data(ticks).join('text').attr('x', (v) => x(v)).attr('y', top - 12).attr('text-anchor', 'middle')
+      .text((v) => `${d3.format('~')(v)}×`);
+    const tip = tooltip(el);
+    const row = svg.append('g').selectAll('g').data(workloads).join('g')
+      .attr('transform', (w, i) => `translate(0,${top + i * rowHeight + rowHeight / 2})`);
+    row.append('text').attr('x', labelWidth).attr('dy', '0.35em').attr('text-anchor', 'end').text((w) => w.label);
+    row.append('line').each(function (w) {
+      const own = styled.filter((r) => r.workload === w.workload);
+      const [a, b] = d3.extent(own, (r) => r.ratio);
+      d3.select(this).attr('x1', x(a)).attr('x2', x(b)).style('stroke', 'var(--cds-chart-muted)').style('stroke-width', 1);
+    });
+    row.each(function (w) {
+      const own = styled.filter((r) => r.workload === w.workload).sort((a, b) => (a.family === 'MapSQL') - (b.family === 'MapSQL'));
+      const dots = d3.select(this).selectAll('g.mv-dot').data(own).join('g').attr('class', 'mv-dot')
+        .attr('transform', (r) => `translate(${x(r.ratio)},0)`);
+      dots.append('circle').attr('r', 7).style('fill', t.panel.formatHex());
+      dots.append('circle').attr('r', (r) => (r.style.filled ? 5 : 4))
+        .style('fill', (r) => (r.style.filled ? r.style.color : t.panel.formatHex()))
+        .style('stroke', (r) => r.style.color).style('stroke-width', (r) => (r.style.filled ? 0 : 2));
+      dots.append('circle').attr('class', 'mv-hit').attr('r', 12).style('fill', 'transparent')
+        .on('pointerenter pointermove', (event, r) => tip.show(event, [
+          [r.family === 'MapSQL' ? `MapSQL, Part 6 · ${r.best_of ? `${r.best_of} (fastest layout)` : `${r.layout} layout`}` : r.engine],
+          [r.label], ['Rate', `${fmtRate(r.rate)} ${r.unit}`], ['SQLite', `${fmtRate(r.sqlite_rate)} ${r.unit}`],
+          ['Against SQLite', fmtX(r.ratio)]]))
+        .on('pointerleave', () => tip.hide());
+    });
+  });
+
+  dash.draw('rivals-rows', (tbody) => {
+    const {status, rows} = rivalRows();
+    if (status !== 'ok') { tbody.replaceChildren(); return; }
+    const sorted = [...rows].sort((a, b) => a.order - b.order || a.engine.localeCompare(b.engine));
+    tbody.replaceChildren(...sorted.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = [r.suite, r.workload, r.engine].map(encodeURIComponent).join(',');
+      for (const [v, num] of [[r.label], [r.best_of ? `MapSQL, Part 6 (${r.best_of}, fastest)` : r.engine],
+        [`${fmtRate(r.rate)} ${r.unit}`, 1], [`${fmtRate(r.sqlite_rate)} ${r.unit}`, 1], [fmtX(r.ratio), 1]]) {
+        const td = document.createElement('td');
+        if (num) td.className = 'mv-num';
+        td.textContent = v;
+        tr.append(td);
+      }
+      return tr;
+    }));
+  });
+</script>

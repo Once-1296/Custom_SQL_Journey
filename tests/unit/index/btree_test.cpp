@@ -1,5 +1,6 @@
 #include "index/btree.h"
 
+#include "index/table_index.h"
 #include "storage/file.h"
 #include "support/random.h"
 
@@ -453,6 +454,217 @@ TEST(BTreeTest, NodesWithoutTheHintAreStillSearched)
         tree.VisitRange(Key(100), Key(110), [&](std::uint64_t v) { visited.push_back(v); }).IsOk());
     EXPECT_EQ(visited.size(), 10u);
     EXPECT_EQ(tree.Check().Value(), 2000u);
+}
+
+// An index's entry: its key, then its value (the row ID) in 8 big-endian bytes.
+std::string KeyEndingWith(std::string_view key, std::uint64_t value)
+{
+    std::string entry(key);
+    for (int shift = 56; shift >= 0; shift -= 8)
+    {
+        entry += static_cast<char>((value >> shift) & 0xff);
+    }
+    return entry;
+}
+
+// A tree whose keys hold their values (an index's) is the same map as any other tree.
+TEST_P(BTreeModelTest, KeysThatHoldTheirValuesMatchAMap)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    std::mt19937_64 random(seed);
+    const std::uint32_t page_size = GetParam();
+    std::unique_ptr<Pager> pager = SmallPager(page_size);
+    BTree tree = BTree::Create(*pager, true).Value();
+    std::map<std::string, std::uint64_t> model;
+    const std::size_t max_prefix = BTree::MaxKeySize(page_size) - 8;
+    const auto random_entry = [&]
+    {
+        // Short prefixes from a small alphabet and few values, so entries collide; sometimes a
+        // long prefix.
+        const std::size_t length = random() % 8 == 0 ? random() % (max_prefix + 1) : random() % 4;
+        std::string prefix(length, 'a');
+        for (char &c : prefix)
+        {
+            c = static_cast<char>("ab\0\xff"[random() % 4]);
+        }
+        const std::uint64_t value = random() % 64 == 0 ? random() : random() % 300;
+        return std::pair(KeyEndingWith(prefix, value), value);
+    };
+    const std::uint64_t operations = 20'000 * test::TestScale();
+    for (std::uint64_t step = 0; step < operations; ++step)
+    {
+        const bool growing = (step / 4000) % 2 == 0;
+        const auto [key, value] = random_entry();
+        if (random() % 100 < (growing ? 70 : 30))
+        {
+            const bool added = model.emplace(key, value).second;
+            ASSERT_EQ(tree.Insert(key, value).Value(), added) << step;
+        }
+        else
+        {
+            auto it = model.lower_bound(key);
+            const std::string erase = it != model.end() && random() % 2 == 0 ? it->first : key;
+            ASSERT_EQ(tree.Erase(erase).Value(), model.erase(erase) == 1) << step;
+        }
+        if (step % 997 == 0)
+        {
+            ASSERT_EQ(tree.Check().Value(), model.size()) << step;
+            ASSERT_EQ(Contents(tree), model) << step;
+            const std::string probe = random_entry().first;
+            std::vector<std::uint64_t> in_range;
+            for (auto it = model.lower_bound(probe); it != model.end(); ++it)
+            {
+                in_range.push_back(it->second);
+            }
+            std::vector<std::uint64_t> visited;
+            ASSERT_TRUE(
+                tree.VisitRange(probe, std::nullopt, [&](std::uint64_t v) { visited.push_back(v); })
+                    .IsOk());
+            ASSERT_EQ(visited, in_range) << step;
+        }
+    }
+    ASSERT_EQ(tree.Check().Value(), model.size());
+    for (const auto &[key, value] : model)
+    {
+        ASSERT_EQ(tree.Find(key).Value(), value);
+    }
+}
+
+// The same entries, with their values stored once instead of twice: about a third fewer pages
+// for a BIGINT index (9-byte keys, 8-byte row IDs).
+TEST(BTreeTest, KeysThatHoldTheirValuesTakeLessRoom)
+{
+    std::unique_ptr<Pager> plain_pager = SmallPager(4096);
+    std::unique_ptr<Pager> keyed_pager = SmallPager(4096);
+    BTree plain = BTree::Create(*plain_pager).Value();
+    BTree keyed = BTree::Create(*keyed_pager, true).Value();
+    for (std::uint64_t row = 1; row <= 50'000; ++row)
+    {
+        const std::string key = KeyEndingWith("k" + KeyEndingWith("", row * 7919 % 50'000), row);
+        ASSERT_TRUE(plain.Insert(key, row).Value());
+        ASSERT_TRUE(keyed.Insert(key, row).Value());
+    }
+    EXPECT_EQ(Contents(keyed), Contents(plain));
+    EXPECT_LT(keyed_pager->PageCount() * 10, plain_pager->PageCount() * 8)
+        << keyed_pager->PageCount() << " pages against " << plain_pager->PageCount();
+}
+
+// Each tree says in its pages how it keeps its values, so a tree opened by its root reads its
+// entries right either way (a 2.x file's indexes store them after their keys).
+TEST(BTreeTest, AnOpenedTreeKnowsHowItKeepsItsValues)
+{
+    std::unique_ptr<Pager> pager = SmallPager(512);
+    PageId plain_root;
+    PageId keyed_root;
+    {
+        BTree plain = BTree::Create(*pager).Value();
+        BTree keyed = BTree::Create(*pager, true).Value();
+        for (std::uint64_t row = 1; row <= 500; ++row)
+        {
+            ASSERT_TRUE(plain.Insert(KeyEndingWith("x", row), row + 1).Value());
+            ASSERT_TRUE(keyed.Insert(KeyEndingWith("x", row), row).Value());
+        }
+        plain_root = plain.Root();
+        keyed_root = keyed.Root();
+    }
+    BTree plain = BTree::Open(*pager, plain_root).Value();
+    BTree keyed = BTree::Open(*pager, keyed_root).Value();
+    EXPECT_EQ(plain.Check().Value(), 500u);
+    EXPECT_EQ(keyed.Check().Value(), 500u);
+    EXPECT_EQ(plain.Find(KeyEndingWith("x", 42)).Value(), 43u);
+    EXPECT_EQ(keyed.Find(KeyEndingWith("x", 42)).Value(), 42u);
+}
+
+TEST(BTreeTest, AKeyMustEndWithItsValueWhereKeysHoldThem)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager, true).Value();
+    const Status too_short = tree.Insert("short", 1).GetStatus();
+    EXPECT_EQ(too_short.Code(), ErrorCode::kInternal);
+    EXPECT_EQ(too_short.Message(), "a B+tree key doesn't end with its value");
+    const Status other_value = tree.Insert(KeyEndingWith("k", 5), 6).GetStatus();
+    EXPECT_EQ(other_value.Code(), ErrorCode::kInternal);
+    EXPECT_EQ(other_value.Message(), "a B+tree key doesn't end with its value");
+    EXPECT_TRUE(tree.Insert(KeyEndingWith("k", 5), 5).Value());
+    EXPECT_EQ(tree.Check().Value(), 1u);
+}
+
+// A B+tree index's keys end with their rows' IDs, so it keeps each ID once: its pages say so in
+// byte 13 (docs/internals/storage.md).
+TEST(BTreeTest, AnIndexKeepsEachRowIdOnce)
+{
+    std::unique_ptr<Pager> pager = SmallPager(512);
+    std::unique_ptr<TableIndex> index =
+        TableIndex::Create(*pager, IndexSchema{.name = "by_n", .columns = {0}},
+                           {LogicalType::BigInt()}, 1024)
+            .Value();
+    for (std::int64_t n = 1; n <= 300; ++n)
+    {
+        const Value row[] = {Value::BigInt(n * 7 % 300)};
+        ASSERT_TRUE(index->Add(row, RowId(static_cast<std::uint64_t>(n))).IsOk());
+    }
+    BTree tree = BTree::Open(*pager, index->Root()).Value();
+    ASSERT_GE(tree.Height().Value(), 2);
+    EXPECT_EQ(tree.Check().Value(), 300u);
+    for (std::uint32_t page = 1; page < pager->PageCount(); ++page)
+    {
+        const ReadGuard guard = pager->Read(PageId(page)).Value();
+        const PageType type = GetPageType(guard.Data());
+        if (type == PageType::kBTreeLeaf || type == PageType::kBTreeInternal)
+        {
+            EXPECT_EQ(guard.Data()[13], std::byte{1}) << "page " << page;
+        }
+    }
+}
+
+// A key in a leaf of such a tree that is too short to end with a value is damage.
+TEST(BTreeTest, AKeyTooShortToHoldItsValueIsDamage)
+{
+    std::unique_ptr<Pager> pager = SmallPager();
+    BTree tree = BTree::Create(*pager, true).Value();
+    ASSERT_TRUE(tree.Insert(KeyEndingWith("k", 5), 5).Value());
+    {
+        // The root leaf's only entry, at byte 24: its key's length, 9, made 4.
+        WriteGuard guard = pager->Write(tree.Root()).Value();
+        guard.Data()[24] = std::byte{4};
+        guard.Data()[22] = std::byte{0};
+    }
+    const Status status = tree.Check().GetStatus();
+    EXPECT_EQ(status.Code(), ErrorCode::kCorruption);
+    EXPECT_EQ(status.Message(),
+              "the database file is damaged: a B+tree leaf's key is too short to hold its value");
+    // Lookups and range reads find it too, rather than read a value from before the key.
+    EXPECT_EQ(tree.Find(KeyEndingWith("k", 5)).GetStatus().Message(), status.Message());
+    EXPECT_EQ(tree.VisitRange("", std::nullopt, [](std::uint64_t) {}).Message(), status.Message());
+}
+
+// A node that keeps its values differently from its root is damage, found by Check and by reads.
+TEST(BTreeTest, ANodeThatDisagreesWithItsRootIsDamaged)
+{
+    std::unique_ptr<Pager> pager = SmallPager(512);
+    BTree tree = BTree::Create(*pager, true).Value();
+    for (std::uint64_t row = 1; row <= 300; ++row)
+    {
+        ASSERT_TRUE(tree.Insert(KeyEndingWith("x", row), row).Value());
+    }
+    ASSERT_GE(tree.Height().Value(), 2);
+    std::uint32_t damaged = 0;
+    for (std::uint32_t page = 1; page < pager->PageCount() && damaged == 0; ++page)
+    {
+        WriteGuard guard = pager->Write(PageId(page)).Value();
+        if (PageId(page) != tree.Root() && GetPageType(guard.Data()) == PageType::kBTreeLeaf)
+        {
+            guard.Data()[13] = std::byte{0};
+            damaged = page;
+        }
+    }
+    ASSERT_NE(damaged, 0u);
+    const Status status = tree.Check().GetStatus();
+    EXPECT_EQ(status.Code(), ErrorCode::kCorruption);
+    EXPECT_EQ(status.Message(), "the database file is damaged: a B+tree page " +
+                                    std::to_string(damaged) +
+                                    " doesn't keep its values as its root does");
 }
 
 INSTANTIATE_TEST_SUITE_P(PageSizes, BTreeModelTest, testing::Values(512u, 1024u, 4096u),

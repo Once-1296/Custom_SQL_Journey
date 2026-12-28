@@ -116,6 +116,17 @@ add_executable(mapsql_unit_tests
     unit/types/type_test.cpp
     unit/types/value_test.cpp
 )
+# Without the network (MAPSQL_OMIT_NETWORK), its tests go; the C API's suite runs embedded only.
+set(mapsql_capi_modes embedded server)
+if(MAPSQL_OMIT_NETWORK)
+    get_target_property(mapsql_test_sources mapsql_unit_tests SOURCES)
+    list(REMOVE_ITEM mapsql_test_sources
+        unit/common/chacha20_poly1305_test.cpp unit/common/x25519_test.cpp
+        unit/net/noise_test.cpp unit/net/protocol_test.cpp unit/net/secure_channel_test.cpp
+        unit/server/server_test.cpp)
+    set_property(TARGET mapsql_unit_tests PROPERTY SOURCES ${mapsql_test_sources})
+    set(mapsql_capi_modes embedded)
+endif()
 # Shared test helpers are included as "support/...".
 target_include_directories(mapsql_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # Some tests read files from the repository, such as the spec in docs/.
@@ -163,16 +174,18 @@ else()
         target_link_libraries(mapsql_bench_sqlite PUBLIC ${MATH_LIBRARY})
     endif()
 endif()
-add_executable(mapsql_server_bench bench/server_bench.cpp)
-target_link_libraries(mapsql_server_bench PRIVATE mapsql::core mapsql_bench_sqlite)
-mapsql_configure_target(mapsql_server_bench)
+if(NOT MAPSQL_OMIT_NETWORK)
+    add_executable(mapsql_server_bench bench/server_bench.cpp)
+    target_link_libraries(mapsql_server_bench PRIVATE mapsql::core mapsql_bench_sqlite)
+    mapsql_configure_target(mapsql_server_bench)
+endif()
 
 add_executable(mapsql_capi_test capi/capi_test.c)
 set_target_properties(mapsql_capi_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
                                                   LINKER_LANGUAGE CXX)
 target_link_libraries(mapsql_capi_test PRIVATE mapsql::core)
 mapsql_configure_target(mapsql_capi_test)
-foreach(mode IN ITEMS embedded server)
+foreach(mode IN LISTS mapsql_capi_modes)
     add_test(NAME CapiTest.${mode}
              COMMAND mapsql_capi_test ${mode} ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
@@ -190,7 +203,7 @@ if(WIN32)
         COMMAND_EXPAND_LISTS)
 endif()
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/shared_test)
-foreach(mode IN ITEMS embedded server)
+foreach(mode IN LISTS mapsql_capi_modes)
     add_test(NAME CapiSharedTest.${mode}
              COMMAND mapsql_capi_shared_test ${mode} ${CMAKE_CURRENT_BINARY_DIR}/shared_test)
 endforeach()

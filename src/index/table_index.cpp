@@ -93,7 +93,8 @@ Result<std::unique_ptr<TableIndex>> TableIndex::Create(Pager &pager, IndexSchema
     {
     case IndexKind::kBTree:
     {
-        MAPSQL_ASSIGN_OR_RETURN(BTree tree, BTree::Create(pager));
+        // Every entry's key ends with its row ID (AppendKeyRowId), its value.
+        MAPSQL_ASSIGN_OR_RETURN(BTree tree, BTree::Create(pager, true));
         return std::unique_ptr<TableIndex>(
             new BTreeIndex(pager, std::move(schema), std::move(types), tree));
     }
@@ -121,8 +122,11 @@ Result<std::unique_ptr<TableIndex>> TableIndex::Open(Pager &pager, IndexSchema s
     switch (schema.kind)
     {
     case IndexKind::kBTree:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(BTree tree, BTree::Open(pager, root));
         return std::unique_ptr<TableIndex>(
-            new BTreeIndex(pager, std::move(schema), std::move(types), BTree::Open(pager, root)));
+            new BTreeIndex(pager, std::move(schema), std::move(types), tree));
+    }
     case IndexKind::kHash:
     {
         MAPSQL_ASSIGN_OR_RETURN(HashIndex hash, HashIndex::Open(pager, root));

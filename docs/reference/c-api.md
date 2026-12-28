@@ -206,6 +206,10 @@ program, on a thread of its own: what `mapsqld` does, for tests and for programs
 share their database. `mapsql_server_port` gives the port it got (pass 0 to pick a free one),
 `mapsql_server_errmsg` why it didn't start, and `mapsql_server_stop` stops and frees it.
 
+A library built with `-DMAPSQL_OMIT_NETWORK=ON` (embedded only) keeps these functions, but
+`mapsql_server_start` answers `MAPSQL_NOT_SUPPORTED`, as does `mapsql_open` with a `mapsql://`
+URI.
+
 ## Threads
 
 A connection and its statements belong to one thread at a time. Different connections may be

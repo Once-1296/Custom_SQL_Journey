@@ -8,7 +8,9 @@
 #include "common/sql_text.h"
 #include "common/version.h"
 #include "execution/cast.h"
+#ifndef MAPSQL_OMIT_NETWORK
 #include "server/server.h"
+#endif
 #include "types/number.h"
 
 #include <cstring>
@@ -725,7 +727,9 @@ extern "C"
 
 struct mapsql_server
 {
+#ifndef MAPSQL_OMIT_NETWORK
     std::unique_ptr<mapsql::Server> server;
+#endif
     std::string message;
 };
 
@@ -763,6 +767,10 @@ extern "C"
                                                        std::string(uri))
                                           : parsed.GetStatus());
             }
+#ifdef MAPSQL_OMIT_NETWORK
+            return fail(Status(ErrorCode::kNotSupported,
+                               "this MapSQL was built without the network (MAPSQL_OMIT_NETWORK)"));
+#else
             mapsql::Server::Options options;
             options.path = parsed->path;
             options.address = address;
@@ -776,6 +784,7 @@ extern "C"
             }
             (*server)->server = std::move(*started);
             return MAPSQL_OK;
+#endif
         }
         catch (...)
         {
@@ -786,7 +795,12 @@ extern "C"
 
     int mapsql_server_port(mapsql_server *server)
     {
+#ifdef MAPSQL_OMIT_NETWORK
+        static_cast<void>(server);
+        return 0;
+#else
         return server != nullptr && server->server != nullptr ? server->server->Port() : 0;
+#endif
     }
 
     const char *mapsql_server_errmsg(mapsql_server *server)

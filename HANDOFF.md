@@ -1,26 +1,251 @@
-# Handoff: MapSQL 2.2.0 (Parts 1 to 13 done: the whole roadmap)
+# Handoff: MapSQL v3 (parts 1–6 done and pushed, Part 7 committed, parts 8–10 to go)
 
-This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL v2.0.0 is
-released**: all eleven parts of the roadmap are built, every decision was reviewed and accepted
-(2026-12-26), and the release is tagged `v2.0.0` with its downloads and the documentation site.
-**Part 12** (closing the gap with SQLite, and where MapSQL wins) is done on `v2/part_12` and
-released as **v2.1.0** (2026-12-27: tag `v2.1.0`, branch `releases/v_2_1_0`, the GitHub release,
-and the site at /2.1/ and /latest/); its decisions are in ROADMAP.md for the user to read
-(section 7.11). **Part 13** (packages and platforms, batches in every binding, group commit) is
-done on `v2/part_13` and released as **2.2.0** (2026-12-27: tags `v2.2.0` and
-`bindings/go/v2.2.0` on `releases/v_2_2_0`, PyPI, the site at /2.2/ and /latest/; section 7.12).
-Read this file in full before touching code: who you work with and how, what exists, how it fits
-together, how to build and test it, and what could come next (section 10).
+This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL 2.2.0 is
+released** (the whole v2 roadmap; sections 1–12 below describe v2 and are still the reference for
+how the code fits together). **v3, speed and footprint, is under way**: the user's goals and the
+accepted 10-part plan are in `ROADMAP.md` ("v3: speed and footprint"), and **section v3 below is
+where the work stands and how to resume it**. Read section v3 first, then sections 1, 5 and 11.
 
-Written 2026-12-24 and updated through 2026-12-27 (Part 13, section 7.12).
+Written 2026-12-24; v3 status as of 2026-12-28 (end of the session that built parts 1–6).
 
 ---
 
-## 0. First steps
+## v3. Where the work stands (read first)
 
-1. `git switch v2/part_13` (Part 13's branch, from `v2/part_12`; `releases/v_2_1_0` and the tag
-   `v2.1.0` point at 2.1's release commit on `v2/part_12`, as `releases/v_2_0_0` and `v2.0.0` do
-   at 2.0's on `v2/part_11`) and read this whole file.
+### v3.1 Resume in this order
+
+1. ~~Finish Part 7~~ (v3.4): done and committed on 2026-12-29.
+2. **Fill the dashboard** (v3.6) with that run's numbers. The user asked for it ("a visualization
+   for the performance improvements with each part and also all comparisons").
+3. **Part 8** (v3.7), then **Part 9** (v3.8), each on a branch from the previous part.
+4. **Benchmark gate for parts 7–9** (v3.3), then push `v3/part_7`, `v3/part_8` and `v3/part_9`
+   for CI; prune older v3 branches (v3.2).
+5. **Part 10** (v3.9), gate, push for CI.
+6. **Clean up** (v3.11) and report to the user.
+
+The user's instructions for v3 (2026-12-28): do the ten parts in order; push for CI after parts
+3, 6, 9 and 10; **just before each push, show the benchmarks actually improve**; DuckDB and
+PostgreSQL as rivals at one core and at all cores; parallel scans required (done in Part 6); keep
+`systemd-inhibit` running until all the work is done (v3.11).
+
+### v3.2 Branches and pushing
+
+- On GitHub now: `main`, `gh-pages`, `releases/v_1_0_2`, `releases/v_2_2_0`, `v3/part_6`.
+  Locally also `v3/part_7` (from `v3/part_6`, Part 7 committed on it).
+- On 2026-12-28 the user had every other branch deleted, keeping **main, gh-pages and the latest
+  per version (2–3 for v3)**. 22 branches whose commits were all in a kept branch or tag were
+  deleted; v1's `phase1`…`phase5` had unique commits and are now annotated tags
+  `archive/phase1`, `archive/phase2`, `archive/phase3`, `archive/phase3_5`, `archive/phase4`,
+  `archive/phase4_5`, `archive/phase5`. Tags: `v1.0.2`, `v2.0.0`, `v2.1.0`, `v2.2.0`,
+  `bindings/go/v2.2.0`.
+- Each v3 part branches from the previous: `v3/part_8` from `v3/part_7` once Part 7 is committed.
+- **Push permission**: v3 branches for CI after Part 9 (parts 7–9 together) and after Part 10.
+  Ask before releases, tags, site deploys, package uploads or anything on `main`. Never open PRs.
+- After pushing 7–9, delete older v3 branches whose commits a newer one contains, keeping 2–3.
+  Before deleting any branch: `git rev-list --count B ^kept1 ^kept2 ... ^tags` must be 0 (or
+  `git cherry` must show the commits landed under other hashes). Run multi-ref git commands in
+  **bash**, not zsh: zsh doesn't word-split `$list`.
+
+### v3.3 How a gate works (proving a part improves things)
+
+Two measurements, because each misses what the other sees:
+
+- **Instructions per operation** (exact, repeatable): `tools/perf/instructions.py --profile
+  build/release/tests/mapsql_profile [--check tests/bench/instructions.json] [--json OUT]`. 18
+  workloads at 20,000 rows under Cachegrind, N iterations minus 0. CI's job "Instruction counts
+  (Cachegrind)" runs it with **GCC 14** and fails on +3% against the file's `gcc-14` counts; the
+  `gcc-16` counts are for local runs. **Local GCC 16 can't show what GCC 14 fails to inline**:
+  reproduce CI exactly with `tools/perf/ci14/run.sh check REF [PATCH]` (Docker, Ubuntu 24.04,
+  g++-14, Valgrind; matched CI to within 0.1%), and find the function responsible with
+  `tools/perf/ci14/run.sh diff OLD NEW row window 100`. (`run.sh check` gave Part 7's
+  gcc-14 counts; the image `mapsql-ci14` is built; builds land in `/tmp/mapsql-ci14/`.)
+- **Wall clock** (what users see): `tools/perf/bench_stages.sh OUT 2 old=PATH new=PATH` runs
+  each build's `mapsql_bench` (main and time series at 1M rows, wide at 100k), interleaved,
+  two rounds; compare the better round. Single runs flag many false regressions. Known noise:
+  "insert, one commit for all" is **bimodal** (the same code gives ~80k or ~220k rows/s,
+  depending on whether a checkpoint lands in the timed window); "update an order's status"
+  (wide) swings ~2×. A workload whose rounds differ by >30% is noise unless it repeats.
+- **Check every binary is what you think** before benchmarking (`ls -l` size, `git -C worktree
+  log -1`): all v3 builds still print version 2.2.0. This session lost a run to a "Part 6"
+  binary that was really 2.2's.
+- Baselines: `build/benchdata/baseline/{main,wide,timeseries}.json` (2.2 through Part 1's
+  driver, with SQLite, DuckDB 2.0.1 and PostgreSQL 18.7 at 1 and 16 cores),
+  `build/benchdata/baseline/instructions-2.2.json`, `build/benchdata/parts/` (each part's own
+  run: `{suite}-p{1..7}-{1,2}.json`, `{suite}-sqlite-{1,2}.json`).
+- Rivals in the benchmark: configure the `bench` preset (`MAPSQL_BENCH_RIVALS=ON`; DuckDB from
+  the system package, PostgreSQL via libpq in a throwaway cluster); engines `duckdb`, `duckdb-1`,
+  `postgres`, `postgres-1`, `sqlite`, `sqlite-rowid`.
+
+### v3.4 Parts done, and Part 7's state
+
+| Part | Commit (on `v3/part_6`'s history) | What |
+|---|---|---|
+| 1 | `fcd6d816` | Profiling harness: `mapsql_profile`, `tools/perf/`, Cachegrind in CI, DuckDB and PostgreSQL in the bench |
+| 2 | `1f4254f1` | Maps replaced not cleared, 3-lane CRC32C, open-addressing page table, B+tree key-length hint (catalog v4) |
+| 3 | `6be5c649`, `95ca7450` | In-place UPDATE (`TableStore::Replace`), written columns in the plan, encode into a kept buffer |
+| 4 | `85084588`, `271dbed9` | Batched index fetches (`GetInto`), one-pointer `Status`, `common/hot.h` |
+| 5 | `2f3b3ffc` | Parse once on prepare; no token hash-consing |
+| 6 | `9f3e027e`, `3ecccc70`, `4a29c980` | Parallel scans (`threads`), one-key GROUP BY table, string compare fast paths; the gate's fixes; `Status` owns a plain pointer (GCC 14 inlining, fixed CI) |
+
+Every decision made is in `docs/decisions.md` ("Made in v3", pending the user's review) and each
+part's status line is at the end of `ROADMAP.md`. Headline so far (1M rows, against 2.2):
+index lookups 5–10×, ranges 3–6×, column GROUP BY ~6× (16 threads), filtered aggregate 7.7×,
+updates 2–5×; every workload faster than 2.2.
+
+**Part 7 (footprint), committed on `v3/part_7`** (2026-12-29; not pushed, goes with 8 and 9):
+
+- B+tree leaves whose keys end with their value (every index: key + row ID) store no value
+  (`BTree::Create(pager, keyed_values)`, flag bit 0 of page header byte 13, `BTree::Open` now
+  returns `Result` and reads the flag from the root). Index entries 27 → 19 bytes; a 1M-row table
+  with three indexes 204 MB → 183 MB. Tests in `tests/unit/index/btree_test.cpp`
+  (`KeysThatHoldTheirValuesMatchAMap`, `…TakeLessRoom`, `AnOpenedTreeKnowsHowItKeepsItsValues`,
+  `AKeyMustEndWithItsValueWhereKeysHoldThem`, `AnIndexKeepsEachRowIdOnce`,
+  `AKeyTooShortToHoldItsValueIsDamage`, `ANodeThatDisagreesWithItsRootIsDamaged`); mutation
+  checked (the one survivor, a value written into free space after an append, is harmless
+  unless an append fills a page to its last byte). Docs: `docs/internals/storage.md`.
+- `-ffunction-sections -fdata-sections` and `--gc-sections` (`-dead_strip` on macOS) for the
+  shared library: 3,039,062 → 2,882,157 bytes of text + data (−5.2%; Part 6 = `4a29c980`).
+- `MAPSQL_OMIT_NETWORK` (CMake option, preset `omit`, CI job "Linux GCC (no network)"): no server,
+  `mapsql://`, protocol or Noise crypto; the C API keeps every function (`MAPSQL_NOT_SUPPORTED`,
+  tested in `tests/capi/capi_test.c` under `#ifdef`); 2,671,003 bytes (−12.1%). `ParseServerKey`
+  moved to `capi/uri.cpp` so URIs are checked the same. 918 tests in that build. The
+  amalgamation stays whole on purpose.
+- `tests/bench/instructions.json`: both compilers' counts are Part 7's (`gcc-14` from
+  `tools/perf/ci14/run.sh check`, which matches CI to 0.1%), the bar for Part 8.
+- `tools/perf/instructions.py --allocations` (DHAT, for Part 8; untested), `tools/perf/ci14/`
+  (used for Part 7's check: works), `tools/perf/bench_stages.sh`, `tools/perf/dashboard/`.
+- Decided against (in `docs/decisions.md`): default dictionaries (a dict page can't append in
+  place; nothing reads codes yet), prefix compression and varints (entries must keep a fixed
+  stride for the binary search).
+
+Part 7's gate (against Part 6 at `4a29c980`): `build/benchdata/gate7/` (both interleaved, two
+rounds): **median 1.003 over 74**, lookups by key +5–10%. The two outliers were noise, checked:
+update by key (0.57/0.61) gave 0.97 and 1.005 over three more main-suite rounds
+(`build/benchdata/ab7/upd/`; Part 6 itself ranged 19k–31k and 25k–65k rows/s; the update loop
+alone is 0–6% faster in Part 7), and wide column "revenue by region" (0.92) gave 1.01 over four
+rounds with the flags and 1.02 without them (`build/benchdata/ab7/wide/`: a 16-thread scan of
+100k rows; Part 6 ranged 1.10–1.31e8 rows/s), so `-ffunction-sections` stays. Instructions
+(GCC 14, CI's setup): index lookups −2.8%, key lookups −0.9%, batch loads −1.2%, none up >0.1%.
+Tests: dev 1,011, asan and asan-clang 997, release 1,009 (before the last two B+tree tests),
+omit 918, all passing.
+
+**Found for Part 8**: wide, hybrid, "bulk load (one transaction)" fell ~15% in Part 6 (Part 5
+39.6k rows/s; Part 6 30–34k; Part 7 33–35k) while row and column didn't move: a Part 6 change
+on the hybrid write path. Look at it with Part 8's allocation counts.
+
+### v3.5 Data and disk
+
+- **`/mnt/test_bench`** (an internal-NVMe ext4 partition, 124 GB, ~118 GB free; the user calls
+  it an external drive) is approved for v3's big data. Work only in `/mnt/test_bench/mapsql-v3/`;
+  the other files there are the user's old lab experiments (leave them). **Delete
+  `/mnt/test_bench/mapsql-v3/` when Part 9 is done** (the user asked).
+- `/` had 75 GB free after this session cleared 4.4 GB of stale profiling data in `build/`.
+
+### v3.6 The dashboard (asked for, not yet filled)
+
+- **https://claude.ai/artifact/TRCYRiA7cx2eeokEuSqh1f**, "MapSQL v3 Performance", made from the
+  Data artifact type (https://claude.ai/artifact/GZLZthZ2sQjn7T16skfdeF). Created empty; it
+  opens for the user on the first write. Its content lives in the artifact's store (the
+  ArtifactData tool), not in published files. The type's guide is its `SKILL.md` and
+  `artifact-type/reference/*.md` (read them with the Artifact tool's `read` and `path`).
+- Sources in the repo: `tools/perf/dashboard/index.html` (the page: heatmaps of each part's
+  speed-up over 2.2 and of CI instruction counts per part, a dot plot against SQLite, DuckDB and
+  PostgreSQL, footprint tiles; colors validated with the dataviz skill's checker, light and dark),
+  `make_data.py` (builds `speed_parts`, `instructions`, `rivals`, `footprint` as `{rows, meta}`
+  JSON, meta carrying the script's own text) and `test_calcs.mjs` (runs the page's `dash.calc`s
+  on those files in Node). CI counts per part: `build/benchdata/parts/ci-instructions.txt`
+  (from the CI logs; `6fix` is `4a29c980`'s run).
+- To fill it:
+  1. `python3 tools/perf/dashboard/make_data.py "$PWD" build/benchdata/parts/ci-instructions.txt
+     /tmp/mapsql-dash`, then run `test_calcs.mjs` on it and look at the headline.
+  2. Upload each of the four JSON files with the Artifact tool (`url` = the dashboard, `file_path`,
+     `asset: true`), one call per file; each returns a `/_blob/<id>` URL.
+  3. One ArtifactData `batch` to the dashboard: `dash/meta` `{title: "MapSQL v3 Performance"}`;
+     `dash/params` `{suite: "main", layout: "best"}`; `datasets/<id>` for each file
+     `{title, description, source: {kind: "file", url, name, format: "json"}, updated: {at:
+     <ISO time now>, by: "Claude"}, fixed: true}`; `files/index.html` `{text: <index.html>}`.
+  4. Read `data/users/me/check` (then `runs`, `page`) with ArtifactData `get`; fix what they
+     report. Tell the user what it shows, that the footprint numbers are Part 7 in progress, and
+     that "insert, one commit for all" is noisy.
+  - Later parts: add `p8`, `p9`, `p10` to `STAGES` in `make_data.py` and to `SPEED_STAGES` in the
+    page, and their CI counts to `ci-instructions.txt`.
+
+### v3.7 Part 8: platform layer (not started)
+
+ROADMAP item 8: MapSQL's own allocator out of the hot paths; a measured Linux I/O backend; the
+portable path kept. Accepted decision: keep libc for syscalls (wrappers were <2% of samples);
+malloc was 10–30% (jemalloc made lookups 27% faster). Plan:
+
+1. Count allocations per operation for every workload: `tools/perf/instructions.py
+   --allocations --profile build/release/tests/mapsql_profile` (DHAT; check its numbers once
+   by hand first), and find the sites with DHAT's output file (`--dhat-out-file`, viewed with
+   `dh_view.html`, or `--mode` tallies).
+2. Take the biggest sites out of the hot paths: reuse buffers, per-statement arenas
+   (`common/arena.h` exists), slab or free-list pools for fixed-size objects. Don't replace the
+   global `operator new` (MapSQL is a library inside other programs).
+3. Count syscalls per operation (`tools/perf/count_syscalls.c`, LD_PRELOAD) on the write paths;
+   try Linux-only changes (`pwritev` for a commit's WAL frames, `fallocate` for the WAL) behind
+   the existing `File` interface only if the counts and timings show a gain; keep POSIX/Windows.
+4. Gate against Part 7 (instructions and wall clock); docs (`docs/decisions.md`, ROADMAP).
+
+### v3.8 Part 9: rivals and a real schema (not started)
+
+ROADMAP item 9: DuckDB and PostgreSQL in every suite (the bench has them already, with the
+`bench` preset), a Stack Exchange dump and TPC-H, every binding against its language's usual
+store. Agreed with the user on 2026-12-28:
+
+- **Super User's April 2024 dump** (archive.org's last public one, files dated 2024-04-07):
+  `https://archive.org/download/stackexchange/superuser.com.7z`, 1.29 GB; posts, users, comments,
+  votes, badges, tags, post history and links, millions of rows; with all four engines loaded
+  and the XML, ~20–30 GB in `/mnt/test_bench/mapsql-v3/`. (Math, 3.6 GB, would fit if more
+  were wanted; Stack Overflow, 72 GB compressed, doesn't.) **`7z` isn't installed**: ask the user
+  to `sudo pacman -S 7zip`, or `pip install py7zr`.
+- **TPC-H at scale factor 10**, generated locally (DuckDB's `tpch` extension `CALL dbgen(sf=10)`
+  then export, or `tpch-dbgen`), also on the test bench.
+- A suite of real queries on each (the dump's common ones: a user's posts, a question with its
+  answers and comments, tag statistics, top users by reputation; TPC-H's 22), MapSQL against
+  SQLite, DuckDB and PostgreSQL at 1 and 16 cores, with results checked to agree.
+- The user's goal 8 ("show MapSQL beats every major language on it") became, in the accepted
+  plan, each binding (Python, Node, Go, Rust, C++) against that language's usual embedded store
+  (sqlite3 / better-sqlite3 / mattn's go-sqlite3 / rusqlite, ...) on the same queries.
+
+### v3.9 Part 10: hardening (not started)
+
+The long differential (against SQLite), crash-recovery and fuzzing campaigns in release builds;
+a security review of everything v3 changed (parallel scans, the B+tree format, `Status`,
+in-place updates); compatibility tests: 2.x files (no key-length hints, keyed-value flag clear,
+catalog v3) open, read, write and pass `Check()` in 3.0. Then gate, push for CI, report.
+
+### v3.10 Lessons from this session
+
+- Measure noise before believing a regression: A/B the old and new binaries interleaved, best of
+  two; most single-run "regressions" were fsync or checkpoint timing.
+- Parallel scans help only narrow column-format groups; row and PAX scans lost on several threads.
+- `pkill -f PATTERN` and `pgrep -f PATTERN` in a loop match their own shell's command line when
+  it contains PATTERN: kill by PID, or use `pgrep -x`.
+- `std::unordered_map::clear()` costs the bucket count even when empty; GCC 14 may not inline a
+  `std::unique_ptr` destructor that GCC 16 does.
+- The amalgamation inlines each header where first included: don't wrap whole `.cpp` files in
+  `#ifdef`s that a header might first appear inside.
+
+### v3.11 Clean-up at the end
+
+- Remove this session's worktrees: `git worktree list`, then `git worktree remove --force` each
+  one outside the repo (ones under `/tmp/claude-1000/`), and `git worktree prune`.
+- Delete `/mnt/test_bench/mapsql-v3/` after Part 9.
+- Stop the sleep blocker when all ten parts are done: `systemd-inhibit --list` shows "MapSQL v3
+  parts 1-10" with its PID; `kill` that PID (not `pkill -f`).
+- Report to the user: what each part did, the gates' numbers, the dashboard link, and the
+  decisions waiting for their review in `docs/decisions.md`.
+
+---
+
+## 0. First steps (v2 reference)
+
+
+1. For v2's code as released: `git switch releases/v_2_2_0` (or the tags `v2.0.0`, `v2.1.0`,
+   `v2.2.0`; the v2 part branches were deleted on 2026-12-28, their commits are all in
+   `releases/v_2_2_0` and the v3 branches). For current work, see section v3.
 2. Build and test: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`
    (about 970 tests; the first configure downloads GoogleTest and SQLite). The bindings build when
    their tools are installed: Python 3.11+ with headers, Node, Go, and Rust (cargo). Run
@@ -58,11 +283,10 @@ large-scale randomized testing.
   understand trade-offs, so explain *why*, not only *what*. Use **they/them**.
 - **Never edit `documentation/`.** It is the user's LaTeX book, carried over from v1; they write
   its chapters themselves.
-- **Pushing**: `v2/part_1` to `v2/part_7` are on GitHub (`origin`); on 2026-12-26 the user
-  approved pushing `v2/part_7` (its security commits), `v2/part_8`, `v2/part_9` and then
-  `v2/part_10` for CI. Pushing CI fixes to pushed branches is fine. Never open pull requests or
-  change `main` unless asked. (On 2026-12-24 the user approved one change to `main`: a
-  stub `.github/workflows/ci.yml`, see section 3.) Each part branches from the previous one.
+- **Pushing** (v3): see section v3.2. Pushing CI fixes to pushed branches is fine. Never open
+  pull requests or change `main` unless asked. (On 2026-12-24 the user approved one change to
+  `main`: a stub `.github/workflows/ci.yml`, see section 3.) Each part branches from the previous
+  one.
 - The user's email is for identifying them only (e.g. git authorship). Never put it in requests to
   outside services.
 - Commit messages: a short imperative subject, a body explaining what and why, then exactly:
@@ -902,7 +1126,8 @@ the CRC-32C test's check of the table version.
 
 ## 10. What could come next
 
-**The roadmap is done** with Part 13 (section 7.12). Candidates, if the user wants more:
+**The v2 roadmap is done** with Part 13 (section 7.12); **v3 is under way** (section v3). Further
+candidates, beyond v3:
 
 - **Single-row speed, further**: lookups in tables much bigger than the cache (row-group
   directories are read page by page), sorts, joins and aggregates that start over between runs.

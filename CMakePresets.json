@@ -51,6 +51,17 @@
       }
     },
     {
+      "name": "omit",
+      "displayName": "Debug, embedded only (MAPSQL_OMIT_NETWORK: no server or mapsql:// connections)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "MAPSQL_WARNINGS_AS_ERRORS": "ON",
+        "MAPSQL_OMIT_NETWORK": "ON",
+        "MAPSQL_BUILD_BINDINGS": "OFF"
+      }
+    },
+    {
       "name": "tsan",
       "displayName": "Debug + ThreadSanitizer, for parallel scans and the server (CC=clang CXX=clang++)",
       "inherits": "base",
@@ -84,6 +95,7 @@
     { "name": "prof", "configurePreset": "prof" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "omit", "configurePreset": "omit" },
     { "name": "fuzz", "configurePreset": "fuzz" }
   ],
   "testPresets": [
@@ -96,6 +108,7 @@
     { "name": "dev", "inherits": "base", "configurePreset": "dev" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
     { "name": "asan", "inherits": "base", "configurePreset": "asan" },
-    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" }
+    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" },
+    { "name": "omit", "inherits": "base", "configurePreset": "omit" }
   ]
 }

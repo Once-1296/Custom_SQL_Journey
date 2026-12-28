@@ -49,6 +49,10 @@
     `build/release/tools/server/mapsqld`, the libraries are in `build/release/src`, and the
     Python and Node packages are staged in `build/release/bindings/*/stage`.
 
+    For an embedded-only library, add `-DMAPSQL_OMIT_NETWORK=ON` when you configure. That build
+    leaves out the server, `mapsql://` connections and their cryptography, and is about 12%
+    smaller.
+
 === "One file (amalgamation)"
 
     `mapsql-2.2.0-amalgamation.zip` holds `mapsql.h`, `mapsql.hpp` and `mapsql.cpp`: compile
