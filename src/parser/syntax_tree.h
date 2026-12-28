@@ -11,7 +11,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace mapsql
@@ -65,7 +64,8 @@ struct GreenNode
 // Builds a green tree into an arena. Tokens are added in source order and nodes are opened and
 // closed around them. A checkpoint remembers a position, so a node can be opened there later to
 // wrap everything added since: that is how `a + b` becomes a binary expression after `a` has
-// already been built. Identical tokens are created once and shared.
+// already been built. Each token is its own object in the arena: sharing identical ones (2.x)
+// cost a hash table lookup per token, a tenth of preparing a statement, to save a few bytes.
 class GreenBuilder
 {
 public:
@@ -93,21 +93,9 @@ private:
         NodeKind kind;
         std::size_t first_child;
     };
-    struct TokenKey
-    {
-        TokenKind kind;
-        std::string_view text;
-        bool operator==(const TokenKey &) const = default;
-    };
-    struct TokenKeyHash
-    {
-        std::size_t operator()(const TokenKey &key) const noexcept;
-    };
-
     Arena &arena_;
     std::vector<GreenElement> children_; // the children of every open node, innermost last
     std::vector<OpenNode> open_;
-    std::unordered_map<TokenKey, const GreenToken *, TokenKeyHash> tokens_;
 };
 
 // ----- The red tree -------------------------------------------------------------------------

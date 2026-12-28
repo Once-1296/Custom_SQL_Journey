@@ -33,11 +33,6 @@ std::uint32_t GreenElement::Width() const noexcept
     return node != nullptr ? node->width : static_cast<std::uint32_t>(token->text.size());
 }
 
-std::size_t GreenBuilder::TokenKeyHash::operator()(const TokenKey &key) const noexcept
-{
-    return std::hash<std::string_view>{}(key.text) * 31 + static_cast<std::size_t>(key.kind);
-}
-
 void GreenBuilder::StartNode(NodeKind kind)
 {
     open_.push_back({kind, children_.size()});
@@ -45,15 +40,7 @@ void GreenBuilder::StartNode(NodeKind kind)
 
 void GreenBuilder::AddToken(TokenKind kind, std::string_view text)
 {
-    const TokenKey key{kind, text};
-    const auto found = tokens_.find(key);
-    const GreenToken *token = found != tokens_.end() ? found->second : nullptr;
-    if (token == nullptr)
-    {
-        token = arena_.Create<GreenToken>(GreenToken{kind, text});
-        tokens_.emplace(key, token);
-    }
-    children_.push_back(GreenElement{nullptr, token});
+    children_.push_back(GreenElement{nullptr, arena_.Create<GreenToken>(GreenToken{kind, text})});
 }
 
 void GreenBuilder::StartNodeAt(Checkpoint checkpoint, NodeKind kind)

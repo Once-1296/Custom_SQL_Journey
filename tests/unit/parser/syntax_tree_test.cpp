@@ -77,7 +77,9 @@ TEST(GreenBuilderTest, ACheckpointWrapsWhatWasAddedAfterIt)
     EXPECT_EQ(binary->children[1].token->kind, TokenKind::kPlus);
 }
 
-TEST(GreenBuilderTest, IdenticalTokensAreShared)
+// Tokens keep their kind and text, in order; identical ones are separate objects (3.0 stopped
+// sharing them, which cost a hash table lookup per token).
+TEST(GreenBuilderTest, TokensKeepTheirKindAndTextInOrder)
 {
     Arena arena;
     GreenBuilder builder(arena);
@@ -87,8 +89,12 @@ TEST(GreenBuilderTest, IdenticalTokensAreShared)
     builder.AddToken(TokenKind::kName, ",x");
     builder.FinishNode();
     const GreenNode *root = builder.Finish();
-    EXPECT_EQ(root->children[0].token, root->children[1].token);
-    EXPECT_NE(root->children[0].token, root->children[2].token);
+    ASSERT_EQ(root->child_count, 3u);
+    EXPECT_EQ(root->children[0].token->kind, TokenKind::kComma);
+    EXPECT_EQ(root->children[1].token->text, ",");
+    EXPECT_EQ(root->children[2].token->kind, TokenKind::kName);
+    EXPECT_EQ(root->children[2].token->text, ",x");
+    EXPECT_EQ(root->width, 4u);
 }
 
 TEST(GreenBuilderDeathTest, FinishNeedsEveryNodeClosed)

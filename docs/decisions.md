@@ -87,6 +87,9 @@ made while building it, pending review:
 | 4 | `MAPSQL_ALWAYS_INLINE`, `MAPSQL_LIKELY` and `MAPSQL_UNLIKELY` (`common/hot.h`), each use backed by a measurement | No annotations; many | A helper called per value in a scan stopped being inlined when it got a second caller, costing a row scan 15% |
 | 4 | No scan-resistant cache yet | A ring of frames for scans | A ring keeps lookups' pages, but a repeated scan of a column that fits the cache would then be read from the file every time; PostgreSQL limits its ring to tables over a quarter of the cache, which needs table sizes the store doesn't track. No workload measured needs it |
 | 4 | Values keep their bytes in `std::string` | 22 bytes inline | The workloads' texts are short (fit `std::string`'s 15 bytes) or longer than 22 (notes, details); allocations were taken out of the hot paths instead |
+| 5 | Preparing a statement parses it into the connection's parse cache, embedded and in the server, so its first run finds the tree | Parsing to find the parameters, then again to run | Every new statement was parsed twice: a fifth of preparing and running it |
+| 5 | The green tree's tokens are separate objects; identical ones are no longer shared (Part 1's choice) | Hash-consing tokens | The hash table lookup per token, with a node allocated per distinct token, cost a tenth of preparing a statement, and its nodes outweighed the bytes sharing saved |
+| 5 | The syntax tree stays lossless, red nodes and all, for every statement | A separate lean parse to an AST for prepares | The binder reads typed views over red nodes; a second AST would double the parser to save the red tree's 4% |
 
 The [roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md) has the
 project-wide decisions and what each part delivered.

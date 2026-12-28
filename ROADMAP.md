@@ -449,3 +449,7 @@ each only once the benchmarks show the gain.
   ranges of 100 keys 3.1× 2.2's rate (row, 79k/s; 0.72× SQLite) and 4.6× (column); instructions
   per range −78%, per lookup −37% to −40%. A scan-resistant cache and inline value bytes were
   measured and left out (decisions).
+- **v3 Part 5: done** (branch `v3/part_5`). A prepared statement is parsed once, into the
+  connection's cache (embedded and in the server); the green tree no longer hash-conses tokens.
+  Preparing and running a new statement: 123k/s -> 182k/s (+48%, 0.43× SQLite), instructions
+  −34% against 2.2. The full syntax tree stays (decisions).

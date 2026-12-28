@@ -81,6 +81,9 @@ public:
     Result<std::shared_ptr<Entry>> Get(std::string_view sql);
     // An entry that isn't cached (for a session without a cache).
     static Result<std::shared_ptr<Entry>> Make(std::string_view sql);
+    // The entry for `sql` (from `cache`, or made when there is none), checked to hold one
+    // statement, with that statement and its parameters set.
+    static Result<std::shared_ptr<Entry>> Statement(ParseCache *cache, std::string_view sql);
 
 private:
     static constexpr std::size_t kCapacity = 64;
@@ -99,7 +102,5 @@ Result<StatementResult> ExecuteBatchOn(Session &session, std::string_view sql,
                                        ParseCache *cache = nullptr);
 // Runs a script on a session, stopping at the first error.
 Result<std::optional<std::uint64_t>> RunScriptOn(Session &session, std::string_view sql);
-// The parameter names of one statement, for Prepare.
-Result<std::vector<std::string>> ParametersOf(std::string_view sql);
 
 } // namespace mapsql

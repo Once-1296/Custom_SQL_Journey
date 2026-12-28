@@ -437,15 +437,18 @@ void ServerConnection::HandleStatement(Message message)
     }
     if (message.type == MessageType::kPrepare)
     {
-        const Result<std::vector<std::string>> names = ParametersOf(*sql);
-        if (!names.IsOk())
+        // Parsed into the connection's cache, which its first run then finds.
+        const Result<std::shared_ptr<ParseCache::Entry>> entry =
+            ParseCache::Statement(&parse_cache_, *sql);
+        if (!entry.IsOk())
         {
-            SendError(names.GetStatus(), false);
+            SendError(entry.GetStatus(), false);
             return;
         }
+        const std::vector<std::string> &names = (*entry)->parameters.names;
         MessageWriter reply;
-        reply.U32(static_cast<std::uint32_t>(names->size()));
-        for (const std::string &name : *names)
+        reply.U32(static_cast<std::uint32_t>(names.size()));
+        for (const std::string &name : names)
         {
             reply.Bytes(name);
         }

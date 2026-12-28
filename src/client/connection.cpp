@@ -23,9 +23,12 @@ public:
     {
     }
 
+    // Parsed into the cache, so that the first run finds the tree instead of parsing again.
     Result<std::vector<std::string>> Prepare(std::string_view sql) override
     {
-        return ParametersOf(sql);
+        MAPSQL_ASSIGN_OR_RETURN(const std::shared_ptr<ParseCache::Entry> entry,
+                                ParseCache::Statement(&cache_, sql));
+        return entry->parameters.names;
     }
 
     Result<std::vector<StatementResult>> Execute(std::string_view sql,
@@ -73,14 +76,6 @@ Result<const SyntaxNode *> OnlyStatement(const SyntaxTree &tree)
     return statements[0];
 }
 
-Result<std::vector<std::string>> ParametersOf(std::string_view sql)
-{
-    MAPSQL_ASSIGN_OR_RETURN(const SyntaxTree tree, ParseScript(sql));
-    MAPSQL_ASSIGN_OR_RETURN(const SyntaxNode *statement, OnlyStatement(tree));
-    MAPSQL_ASSIGN_OR_RETURN(const StatementParameters parameters, NumberParameters(statement));
-    return parameters.names;
-}
-
 Result<std::shared_ptr<ParseCache::Entry>> ParseCache::Make(std::string_view sql)
 {
     MAPSQL_ASSIGN_OR_RETURN(SyntaxTree tree, ParseScript(sql));
@@ -105,17 +100,17 @@ Result<std::shared_ptr<ParseCache::Entry>> ParseCache::Get(std::string_view sql)
     return entries_.front();
 }
 
-Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
-                                               std::span<const Value> parameters, ParseCache *cache)
+Result<std::shared_ptr<ParseCache::Entry>> ParseCache::Statement(ParseCache *cache,
+                                                                 std::string_view sql)
 {
-    std::shared_ptr<ParseCache::Entry> entry;
+    std::shared_ptr<Entry> entry;
     if (cache != nullptr)
     {
         MAPSQL_ASSIGN_OR_RETURN(entry, cache->Get(sql));
     }
     else
     {
-        MAPSQL_ASSIGN_OR_RETURN(entry, ParseCache::Make(sql));
+        MAPSQL_ASSIGN_OR_RETURN(entry, Make(sql));
     }
     if (entry->statement == nullptr)
     {
@@ -123,6 +118,14 @@ Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_vie
         MAPSQL_ASSIGN_OR_RETURN(entry->parameters, NumberParameters(statement));
         entry->statement = statement;
     }
+    return entry;
+}
+
+Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_view sql,
+                                               std::span<const Value> parameters, ParseCache *cache)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const std::shared_ptr<ParseCache::Entry> entry,
+                            ParseCache::Statement(cache, sql));
     entry->parameters.values.assign(parameters.begin(), parameters.end());
     std::vector<StatementResult> results;
     MAPSQL_RETURN_IF_ERROR(session.Execute(
@@ -134,21 +137,8 @@ Result<std::vector<StatementResult>> ExecuteOn(Session &session, std::string_vie
 Result<StatementResult> ExecuteBatchOn(Session &session, std::string_view sql,
                                        std::span<const std::vector<Value>> rows, ParseCache *cache)
 {
-    std::shared_ptr<ParseCache::Entry> entry;
-    if (cache != nullptr)
-    {
-        MAPSQL_ASSIGN_OR_RETURN(entry, cache->Get(sql));
-    }
-    else
-    {
-        MAPSQL_ASSIGN_OR_RETURN(entry, ParseCache::Make(sql));
-    }
-    if (entry->statement == nullptr)
-    {
-        MAPSQL_ASSIGN_OR_RETURN(const SyntaxNode *statement, OnlyStatement(entry->tree));
-        MAPSQL_ASSIGN_OR_RETURN(entry->parameters, NumberParameters(statement));
-        entry->statement = statement;
-    }
+    MAPSQL_ASSIGN_OR_RETURN(const std::shared_ptr<ParseCache::Entry> entry,
+                            ParseCache::Statement(cache, sql));
     StatementResult total;
     MAPSQL_RETURN_IF_ERROR(session.ExecuteBatch(
         entry->statement, [&](StatementResult result) { total = std::move(result); },
