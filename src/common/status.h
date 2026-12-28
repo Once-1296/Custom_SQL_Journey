@@ -66,6 +66,8 @@ Status DamagedFile(const std::string &what);
 // It is one pointer: null when OK, otherwise to the error's code, message and place. Nearly every
 // function returns one, nearly always OK, so an OK status is as cheap to make, move and test as a
 // pointer (an error, rare by comparison, costs an allocation). Result<T> holds one beside its T.
+// The pointer is a plain one, freed out of line: with a std::unique_ptr, GCC 14 calls its
+// destructor (and Result's) out of line too, for every OK status on the hottest paths.
 class [[nodiscard]] Status
 {
 public:
@@ -75,21 +77,32 @@ public:
     // A failed status. `code` must not be ErrorCode::kOk.
     Status(ErrorCode code, std::string message);
 
-    Status(const Status &other)
-        : error_(other.error_ ? std::make_unique<Error>(*other.error_) : nullptr)
-    {
-    }
+    Status(const Status &other) : error_(other.error_ ? Copy(*other.error_) : nullptr) {}
     Status &operator=(const Status &other)
     {
         if (this != &other)
         {
-            error_ = other.error_ ? std::make_unique<Error>(*other.error_) : nullptr;
+            *this = Status(other);
         }
         return *this;
     }
-    Status(Status &&) noexcept = default;
-    Status &operator=(Status &&) noexcept = default;
-    ~Status() = default;
+    Status(Status &&other) noexcept : error_(std::exchange(other.error_, nullptr)) {}
+    Status &operator=(Status &&other) noexcept
+    {
+        Error *old = std::exchange(error_, std::exchange(other.error_, nullptr));
+        if (old != nullptr) [[unlikely]]
+        {
+            Free(old);
+        }
+        return *this;
+    }
+    ~Status()
+    {
+        if (error_ != nullptr) [[unlikely]]
+        {
+            Free(error_);
+        }
+    }
 
     static Status Ok() noexcept { return Status(); }
 
@@ -128,8 +141,10 @@ private:
     };
     static const std::string &NoMessage() noexcept;
     static const std::optional<SourceSpan> &NoSpan() noexcept;
+    static Error *Copy(const Error &error);
+    static void Free(Error *error) noexcept;
 
-    std::unique_ptr<Error> error_;
+    Error *error_ = nullptr; // owned
 };
 
 std::ostream &operator<<(std::ostream &out, const Status &status);

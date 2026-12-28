@@ -61,8 +61,18 @@ Status::Status(ErrorCode code, std::string message)
     assert(code != ErrorCode::kOk && "use Status() for success; an error needs an error code");
     if (code != ErrorCode::kOk)
     {
-        error_ = std::make_unique<Error>(Error{code, std::move(message), std::nullopt});
+        error_ = new Error{code, std::move(message), std::nullopt};
     }
+}
+
+Status::Error *Status::Copy(const Error &error)
+{
+    return new Error(error);
+}
+
+void Status::Free(Error *error) noexcept
+{
+    delete error;
 }
 
 const std::string &Status::NoMessage() noexcept
