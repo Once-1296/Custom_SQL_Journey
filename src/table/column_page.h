@@ -107,6 +107,11 @@ public:
     // Writes `value` (Store()d for the column's type) over row `row`'s, which CanOverwrite allows.
     static Status Overwrite(std::span<std::byte> page, std::span<const LogicalType> types,
                             std::uint32_t column, std::uint32_t row, const StoredValue &value);
+    // Column `column`'s value in row `row`, straight into row `at` of `out` (a vector of the
+    // column's type): what a lookup reads, with no Value made for it.
+    static Status ReadValueInto(std::span<const std::byte> page, std::span<const LogicalType> types,
+                                std::uint32_t column, std::uint32_t row, Pager &pager, Vector &out,
+                                std::size_t at);
     // The value of column `column` in row `row`.
     static Result<Value> ReadValue(std::span<const std::byte> page,
                                    std::span<const LogicalType> types, std::uint32_t column,

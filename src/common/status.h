@@ -62,6 +62,10 @@ Status DamagedFile(const std::string &what);
 
 // The outcome of an operation that can fail: OK, or an error code with a message.
 // [[nodiscard]] makes the compiler flag every Status that is ignored.
+//
+// It is one pointer: null when OK, otherwise to the error's code, message and place. Nearly every
+// function returns one, nearly always OK, so an OK status is as cheap to make, move and test as a
+// pointer (an error, rare by comparison, costs an allocation). Result<T> holds one beside its T.
 class [[nodiscard]] Status
 {
 public:
@@ -71,30 +75,61 @@ public:
     // A failed status. `code` must not be ErrorCode::kOk.
     Status(ErrorCode code, std::string message);
 
+    Status(const Status &other)
+        : error_(other.error_ ? std::make_unique<Error>(*other.error_) : nullptr)
+    {
+    }
+    Status &operator=(const Status &other)
+    {
+        if (this != &other)
+        {
+            error_ = other.error_ ? std::make_unique<Error>(*other.error_) : nullptr;
+        }
+        return *this;
+    }
+    Status(Status &&) noexcept = default;
+    Status &operator=(Status &&) noexcept = default;
+    ~Status() = default;
+
     static Status Ok() noexcept { return Status(); }
 
-    bool IsOk() const noexcept { return code_ == ErrorCode::kOk; }
-    ErrorCode Code() const noexcept { return code_; }
+    bool IsOk() const noexcept { return error_ == nullptr; }
+    ErrorCode Code() const noexcept { return error_ ? error_->code : ErrorCode::kOk; }
     // Empty for an OK status.
-    const std::string &Message() const noexcept { return message_; }
+    const std::string &Message() const noexcept { return error_ ? error_->message : NoMessage(); }
 
     // "OK", or the code's name and the message, e.g. "SyntaxError: unexpected ')'".
     std::string ToString() const;
 
     // The place in the statement's text that the error is about, when it is about one place: a
     // name that doesn't exist, an operand of the wrong type. The shell underlines it.
-    const std::optional<SourceSpan> &Span() const noexcept { return span_; }
+    const std::optional<SourceSpan> &Span() const noexcept
+    {
+        return error_ ? error_->span : NoSpan();
+    }
     // This status pointing at `span`, unless it already points somewhere (the innermost place
     // is the most precise). An OK status stays as it is.
     Status WithSpan(SourceSpan span) const &;
     Status WithSpan(SourceSpan span) &&;
 
-    bool operator==(const Status &) const = default;
+    bool operator==(const Status &other) const noexcept
+    {
+        return error_ == nullptr || other.error_ == nullptr ? error_ == other.error_
+                                                            : *error_ == *other.error_;
+    }
 
 private:
-    ErrorCode code_ = ErrorCode::kOk;
-    std::string message_;
-    std::optional<SourceSpan> span_;
+    struct Error
+    {
+        ErrorCode code;
+        std::string message;
+        std::optional<SourceSpan> span;
+        bool operator==(const Error &) const = default;
+    };
+    static const std::string &NoMessage() noexcept;
+    static const std::optional<SourceSpan> &NoSpan() noexcept;
+
+    std::unique_ptr<Error> error_;
 };
 
 std::ostream &operator<<(std::ostream &out, const Status &status);

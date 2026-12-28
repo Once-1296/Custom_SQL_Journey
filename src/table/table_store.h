@@ -116,6 +116,13 @@ public:
                          std::span<const std::uint32_t> changed);
     // The listed columns of a live row, in the order listed.
     Status Get(RowId id, std::span<const std::uint32_t> columns, std::vector<Value> &out);
+    // The listed columns of the live rows `ids` (in any order), straight into vectors: `out[k]`
+    // (a vector of column `columns[k]`'s type) gets that column of ids[i] as its row i. Rows that
+    // follow each other on a page (as a range of keys usually does) are read from it without
+    // finding it again, and each row group's delete bitmap is read once. kNotFound for an ID
+    // that isn't live. This is how scans through an index read.
+    Status GetInto(std::span<const RowId> ids, std::span<const std::uint32_t> columns,
+                   std::span<Vector *const> out);
     // The listed columns of the live rows of row group `index`.
     Status ReadRowGroup(std::uint32_t index, std::span<const std::uint32_t> columns, RowBatch &out);
     // The same, straight into vectors: `out[k]` (a vector of column `columns[k]`'s type) gets

@@ -730,9 +730,56 @@ TEST(TableStoreModelTest, RandomOperationsMatchAModel)
                     ASSERT_EQ(got.Code(), ErrorCode::kNotFound);
                 }
             }
-            else if (choice < 96)
+            else if (choice < 94)
             {
                 ASSERT_EQ(ScanAll(*store, AllColumns(types.size())), model);
+            }
+            else if (choice < 96)
+            {
+                // Live rows in any order, some twice, read straight into vectors as an index
+                // scan reads them: the same values as Get gives.
+                std::vector<RowId> ids;
+                for (std::size_t n = pick(1, 30); n > 0; --n)
+                {
+                    auto it = model.begin();
+                    std::advance(it, static_cast<std::ptrdiff_t>(pick(0, model.size() - 1)));
+                    ids.push_back(RowId(it->first));
+                }
+                if (pick(0, 1) == 0)
+                {
+                    std::sort(ids.begin(), ids.end());
+                }
+                std::vector<std::uint32_t> columns;
+                for (std::uint32_t c = 0; c < types.size(); ++c)
+                {
+                    if (pick(0, 2) != 0)
+                    {
+                        columns.push_back(c);
+                    }
+                }
+                std::vector<Vector> vectors;
+                for (const std::uint32_t c : columns)
+                {
+                    vectors.emplace_back(types[c]);
+                }
+                std::vector<Vector *> out;
+                for (Vector &vector : vectors)
+                {
+                    out.push_back(&vector);
+                }
+                const Status read = store->GetInto(ids, columns, out);
+                ASSERT_TRUE(read.IsOk()) << read;
+                for (std::size_t i = 0; i < ids.size(); ++i)
+                {
+                    for (std::size_t k = 0; k < columns.size(); ++k)
+                    {
+                        ASSERT_EQ(vectors[k].GetValue(i), model[ids[i].Value()][columns[k]])
+                            << "row " << ids[i].Value() << ", column " << columns[k];
+                    }
+                }
+                // A row that isn't live: kNotFound.
+                ids.push_back(RowId(next_id + 5));
+                EXPECT_EQ(store->GetInto(ids, columns, out).Code(), ErrorCode::kNotFound);
             }
             else if (choice < 99)
             {

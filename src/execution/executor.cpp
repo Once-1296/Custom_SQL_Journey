@@ -138,36 +138,34 @@ public:
             while (next_found_ < found_->size())
             {
                 const std::size_t count = std::min(kFoundBatch, found_->size() - next_found_);
-                std::vector<std::vector<Value>> rows(count);
-                // An index only holds live rows (a delete removes its entries first), so a scan
-                // that needs no column of them, such as count(*), needn't read them.
-                for (std::size_t i = 0; i < count && !stored_columns_.empty(); ++i)
+                const std::span<const RowId> ids(found_->data() + next_found_, count);
+                // Straight into the batch's vectors. An index only holds live rows (a delete
+                // removes its entries first), so a scan that needs no column of them, such as
+                // count(*), needn't read them.
+                if (!HasColumnsOf(out))
                 {
-                    MAPSQL_RETURN_IF_ERROR(
-                        store.Get((*found_)[next_found_ + i], stored_columns_, rows[i]));
+                    out.Initialize(Types());
                 }
-                out.columns.clear();
-                std::size_t stored = 0;
+                targets_.clear();
                 for (std::size_t c = 0; c < plan_.Columns().size(); ++c)
                 {
-                    Vector column(Types()[c], count);
-                    for (std::size_t i = 0; i < count; ++i)
+                    if (plan_.Columns()[c] == kRowIdColumn)
                     {
-                        if (plan_.Columns()[c] == kRowIdColumn)
+                        Vector &column = out.columns[c];
+                        column.Reset(count);
+                        for (std::size_t i = 0; i < count; ++i)
                         {
-                            column.SetInteger(
-                                i, static_cast<std::int64_t>((*found_)[next_found_ + i].Value()));
-                        }
-                        else
-                        {
-                            column.SetValue(i, rows[i][stored]);
+                            column.SetInteger(i, static_cast<std::int64_t>(ids[i].Value()));
                         }
                     }
-                    if (plan_.Columns()[c] != kRowIdColumn)
+                    else
                     {
-                        ++stored;
+                        targets_.push_back(&out.columns[c]);
                     }
-                    out.columns.push_back(std::move(column));
+                }
+                if (!stored_columns_.empty())
+                {
+                    MAPSQL_RETURN_IF_ERROR(store.GetInto(ids, stored_columns_, targets_));
                 }
                 next_found_ += count;
                 out.size = count;

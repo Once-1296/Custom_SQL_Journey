@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/endian.h"
+#include "common/hot.h"
 #include "common/status.h"
 #include "execution/vector.h"
 #include "storage/pager.h"
@@ -31,7 +32,8 @@ StoredKind StoredKindOf(const LogicalType &type) noexcept;
 
 // Writes a non-NULL fixed-size value of `kind` stored at `in` into row `row` of `out`.
 // kCorruption for a BOOLEAN byte other than 0 or 1.
-inline Status PutFixed(Vector &out, std::size_t row, StoredKind kind, const std::byte *in)
+MAPSQL_ALWAYS_INLINE Status PutFixed(Vector &out, std::size_t row, StoredKind kind,
+                                     const std::byte *in)
 {
     switch (kind)
     {

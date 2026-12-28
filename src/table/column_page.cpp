@@ -740,6 +740,37 @@ Status ColumnPage::ReadColumnInto(std::span<const std::byte> page,
     return Status::Ok();
 }
 
+Status ColumnPage::ReadValueInto(std::span<const std::byte> page,
+                                 std::span<const LogicalType> types, std::uint32_t column,
+                                 std::uint32_t row, Pager &pager, Vector &out, std::size_t at)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const MiniPage mini, LocateMiniPage(page, types, column));
+    if (row >= mini.rows)
+    {
+        return DamagedFile("a column page has fewer rows than its row group says");
+    }
+    if (IsNullAt(mini, row))
+    {
+        out.SetNull(at);
+        return Status::Ok();
+    }
+    MAPSQL_ASSIGN_OR_RETURN(const std::size_t position, PositionOf(mini, row));
+    const StoredKind kind = StoredKindOf(mini.type);
+    if (kind != StoredKind::kBytes)
+    {
+        return PutFixed(out, at, kind,
+                        mini.bytes.data() + mini.values + position * mini.type.FixedSize());
+    }
+    const StoredField field = StoredFieldAt(mini, position);
+    if (!field.overflow)
+    {
+        out.AssignString(at, std::string_view(reinterpret_cast<const char *>(field.bytes.data()),
+                                              field.bytes.size()));
+        return Status::Ok();
+    }
+    return PutStored(out, at, mini.type, field, pager);
+}
+
 Result<bool> ColumnPage::CanOverwrite(std::span<const std::byte> page,
                                       std::span<const LogicalType> types, std::uint32_t column)
 {

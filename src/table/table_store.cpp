@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -1143,6 +1145,129 @@ Status TableStore::Get(RowId id, std::span<const std::uint32_t> columns, std::ve
             }
             offset -= rows;
             page_id = next;
+        }
+    }
+    return Status::Ok();
+}
+
+Status TableStore::GetInto(std::span<const RowId> ids, std::span<const std::uint32_t> columns,
+                           std::span<Vector *const> out)
+{
+    assert(out.size() == columns.size());
+    for (Vector *vector : out)
+    {
+        vector->Reset(ids.size());
+    }
+    // Per column group, the requested columns it holds and the page the last row was on.
+    struct Group
+    {
+        std::vector<std::size_t> targets; // positions in `columns`
+        std::vector<StoredKind> kinds;
+        bool row_format = true;
+        std::optional<ReadGuard> page;
+        std::uint32_t first = 0; // the row group's row the page starts at
+        std::uint32_t rows = 0;
+    };
+    std::vector<Group> groups(layout_.groups.size());
+    for (std::size_t k = 0; k < columns.size(); ++k)
+    {
+        assert(columns[k] < types_.size());
+        Group &group = groups[places_[columns[k]].group];
+        group.targets.push_back(k);
+        group.kinds.push_back(StoredKindOf(types_[columns[k]]));
+    }
+    for (std::uint32_t g = 0; g < groups.size(); ++g)
+    {
+        groups[g].row_format = layout_.groups[g].format == GroupFormat::kRow;
+    }
+    std::uint64_t current = std::numeric_limits<std::uint64_t>::max(); // the row group read
+    RowGroupInfo info;
+    std::vector<bool> deleted;
+    for (std::size_t i = 0; i < ids.size(); ++i)
+    {
+        const std::uint64_t row_group = ids[i].Value() / layout_.row_group_size;
+        const auto target = static_cast<std::uint32_t>(ids[i].Value() % layout_.row_group_size);
+        if (!ids[i].IsValid() || row_group >= row_groups_.size())
+        {
+            return NoSuchRow(ids[i]);
+        }
+        if (row_group != current)
+        {
+            for (Group &group : groups)
+            {
+                group.page.reset();
+            }
+            MAPSQL_ASSIGN_OR_RETURN(info, ReadInfo(row_groups_[row_group]));
+            MAPSQL_ASSIGN_OR_RETURN(deleted, ReadDeleted(info));
+            current = row_group;
+        }
+        if (target >= info.rows || deleted[target])
+        {
+            return NoSuchRow(ids[i]);
+        }
+        for (std::uint32_t g = 0; g < groups.size(); ++g)
+        {
+            Group &group = groups[g];
+            if (group.targets.empty())
+            {
+                continue;
+            }
+            if (!group.page || target < group.first || target >= group.first + group.rows)
+            {
+                group.page.reset();
+                MAPSQL_ASSIGN_OR_RETURN(
+                    const Located at,
+                    Locate(static_cast<std::uint32_t>(row_group), info, g, target));
+                MAPSQL_ASSIGN_OR_RETURN(ReadGuard page,
+                                        pager_.Read(at.page, group.row_format
+                                                                 ? PageType::kRowBlock
+                                                                 : PageType::kColumnBlock));
+                group.rows = group.row_format
+                                 ? SlottedPageView(page.Data()).SlotCount()
+                                 : LoadLe<std::uint32_t>(page.Data().data() + kColumnRowsOffset);
+                group.first = target - at.offset;
+                group.page.emplace(std::move(page));
+            }
+            const std::uint32_t offset = target - group.first;
+            const std::span<const std::byte> data = group.page->Data();
+            if (!group.row_format)
+            {
+                for (const std::size_t k : group.targets)
+                {
+                    MAPSQL_RETURN_IF_ERROR(ColumnPage::ReadValueInto(data, group_types_[g],
+                                                                     places_[columns[k]].index,
+                                                                     offset, pager_, *out[k], i));
+                }
+                continue;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(const std::span<const std::byte> record,
+                                    SlottedPageView(data).Get(static_cast<std::uint16_t>(offset)));
+            for (std::size_t t = 0; t < group.targets.size(); ++t)
+            {
+                const std::size_t k = group.targets[t];
+                MAPSQL_ASSIGN_OR_RETURN(
+                    const StoredField field,
+                    record_formats_[g].FieldAt(record, places_[columns[k]].index));
+                Vector &vector = *out[k];
+                if (field.null)
+                {
+                    vector.SetNull(i);
+                }
+                else if (group.kinds[t] != StoredKind::kBytes)
+                {
+                    MAPSQL_RETURN_IF_ERROR(PutFixed(vector, i, group.kinds[t], field.bytes.data()));
+                }
+                else if (!field.overflow)
+                {
+                    vector.AssignString(
+                        i, std::string_view(reinterpret_cast<const char *>(field.bytes.data()),
+                                            field.bytes.size()));
+                }
+                else
+                {
+                    MAPSQL_RETURN_IF_ERROR(PutStored(vector, i, types_[columns[k]], field, pager_));
+                }
+            }
         }
     }
     return Status::Ok();

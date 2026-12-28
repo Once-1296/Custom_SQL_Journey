@@ -443,3 +443,9 @@ each only once the benchmarks show the gain.
   uniqueness lookups and the old row isn't read twice. Records encode into a kept buffer. At a
   million rows on one core: updates 2.3× 2.2's rate (row layout, 103k/s) and 2.3× (column),
   instructions per update −55% and −62%; batched loads −8% instructions.
+- **v3 Part 4: done** (branch `v3/part_4`). Index scans read rows a batch at a time straight
+  into vectors; `Status` is one pointer; column values read straight into vectors on lookups;
+  `common/hot.h`'s annotations where a measurement asked for them. At a million rows on one core:
+  ranges of 100 keys 3.1× 2.2's rate (row, 79k/s; 0.72× SQLite) and 4.6× (column); instructions
+  per range −78%, per lookup −37% to −40%. A scan-resistant cache and inline value bytes were
+  measured and left out (decisions).

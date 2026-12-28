@@ -56,9 +56,25 @@ std::ostream &operator<<(std::ostream &out, ErrorCode code)
     return out << ErrorCodeName(code);
 }
 
-Status::Status(ErrorCode code, std::string message) : code_(code), message_(std::move(message))
+Status::Status(ErrorCode code, std::string message)
 {
     assert(code != ErrorCode::kOk && "use Status() for success; an error needs an error code");
+    if (code != ErrorCode::kOk)
+    {
+        error_ = std::make_unique<Error>(Error{code, std::move(message), std::nullopt});
+    }
+}
+
+const std::string &Status::NoMessage() noexcept
+{
+    static const std::string empty;
+    return empty;
+}
+
+const std::optional<SourceSpan> &Status::NoSpan() noexcept
+{
+    static const std::optional<SourceSpan> none;
+    return none;
 }
 
 Status Status::WithSpan(SourceSpan span) const &
@@ -68,9 +84,9 @@ Status Status::WithSpan(SourceSpan span) const &
 
 Status Status::WithSpan(SourceSpan span) &&
 {
-    if (!IsOk() && !span_)
+    if (error_ && !error_->span)
     {
-        span_ = span;
+        error_->span = span;
     }
     return std::move(*this);
 }
@@ -81,9 +97,9 @@ std::string Status::ToString() const
     {
         return "OK";
     }
-    std::string text(ErrorCodeName(code_));
+    std::string text(ErrorCodeName(error_->code));
     text += ": ";
-    text += message_;
+    text += error_->message;
     return text;
 }
 
