@@ -129,6 +129,20 @@ gtest_discover_tests(mapsql_unit_tests DISCOVERY_MODE PRE_TEST)
 add_executable(mapsql_bench bench/bench.cpp)
 target_link_libraries(mapsql_bench PRIVATE mapsql::core mapsql_test_sqlite)
 mapsql_configure_target(mapsql_bench)
+# The profiling driver: one workload in a loop, for perf and Cachegrind (tools/perf).
+add_executable(mapsql_profile bench/profile.cpp)
+target_link_libraries(mapsql_profile PRIVATE mapsql::core mapsql_test_sqlite)
+mapsql_configure_target(mapsql_profile)
+# The heavier rivals, for local runs only: DuckDB from the system's package (libduckdb and
+# duckdb.h) and PostgreSQL through libpq, whose server tools (initdb, pg_ctl) must be on PATH.
+if(MAPSQL_BENCH_RIVALS)
+    find_library(MAPSQL_DUCKDB_LIBRARY duckdb REQUIRED)
+    find_path(MAPSQL_DUCKDB_INCLUDE duckdb.h REQUIRED)
+    find_package(PostgreSQL REQUIRED)
+    target_include_directories(mapsql_bench SYSTEM PRIVATE ${MAPSQL_DUCKDB_INCLUDE})
+    target_link_libraries(mapsql_bench PRIVATE ${MAPSQL_DUCKDB_LIBRARY} PostgreSQL::PostgreSQL)
+    target_compile_definitions(mapsql_bench PRIVATE MAPSQL_BENCH_DUCKDB MAPSQL_BENCH_POSTGRES)
+endif()
 # And through the server: what group commit and Batch messages buy (Part 13). Its SQLite
 # reference writes from several threads, each with a connection of its own, so it gets a build
 # of SQLite that allows that (the tests' build has no locking between threads).

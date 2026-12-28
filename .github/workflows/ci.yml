@@ -94,6 +94,38 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
 
+  # Instructions per operation for each profiling workload, counted under Cachegrind (v3 Part 1):
+  # fails when one rises more than 3% above tests/bench/instructions.json's gcc-14 counts.
+  # The counts it measured are uploaded, to update that file after an improvement.
+  instructions:
+    name: Instruction counts (Cachegrind)
+    runs-on: ubuntu-24.04
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Ninja and Valgrind
+        run: sudo apt-get update && sudo apt-get install -y ninja-build valgrind
+
+      - name: Configure
+        run: cmake --preset release -DMAPSQL_BUILD_BINDINGS=OFF -DMAPSQL_BUILD_CLI=OFF
+
+      - name: Build
+        run: cmake --build --preset release --target mapsql_profile
+
+      - name: Count
+        run: >
+          python3 tools/perf/instructions.py --profile build/release/tests/mapsql_profile
+          --check tests/bench/instructions.json --json instructions.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instructions
+          path: instructions.json
+
   # The packages as users install them (Part 13): every binding built from the amalgamation on
   # each platform, with pip, node-gyp, cargo and cgo, then its tests run against what was built.
   # This is where the JavaScript, Go and Rust bindings are tested on Windows.

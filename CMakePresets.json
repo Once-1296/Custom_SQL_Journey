@@ -24,6 +24,23 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
+      "name": "bench",
+      "displayName": "Release, with DuckDB and PostgreSQL in mapsql_bench",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MAPSQL_BENCH_RIVALS": "ON" }
+    },
+    {
+      "name": "prof",
+      "displayName": "Release with frame pointers and symbols, for perf (tools/perf)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O3 -g -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -DNDEBUG",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O3 -g -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -DNDEBUG",
+        "MAPSQL_BUILD_BINDINGS": "OFF"
+      }
+    },
+    {
       "name": "asan",
       "displayName": "Debug + AddressSanitizer + UndefinedBehaviorSanitizer",
       "inherits": "base",
@@ -52,6 +69,8 @@
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
     { "name": "release", "configurePreset": "release" },
+    { "name": "bench", "configurePreset": "bench" },
+    { "name": "prof", "configurePreset": "prof" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "fuzz", "configurePreset": "fuzz" }
   ],

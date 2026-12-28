@@ -206,6 +206,50 @@ close to `mssql` and `mysql`, so the package is `@once-1296/mapsql`.
 - Done when: every package builds and passes its binding's tests on every platform, the
   release workflow makes every download, and the uploads are done (by the user).
 
+## v3: speed and footprint
+
+Asked for on 2026-12-27, after 2.2.0: optimise hard; cut the gap to SQLite to under 2× on the
+major workloads and widen it where MapSQL leads; a smaller footprint; DuckDB and PostgreSQL as
+rivals; a real company's schema; and the same security, quality and binding APIs. The plan came
+from profiling 2.2 ([Profiling](docs/internals/profiling.md)): where MapSQL is slower it executes
+4–18× more instructions per operation, at the same or better instructions per cycle, so v3 cuts
+work per statement. Branches `v3/part_1` … `v3/part_10`; pushed for CI after parts 3, 6, 9 and 10,
+each only once the benchmarks show the gain.
+
+| v3 decision (accepted 2026-12-28) | Alternatives | Why |
+|---|---|---|
+| Keep libc for syscalls; replace only its allocator, with MapSQL's own arenas and slabs | Raw syscalls | The wrappers are under 2% of samples, malloc 10–30%; raw syscalls would end the macOS and Windows packages |
+| A short list of `MAPSQL_OMIT_*` build options, each built and tested in CI; speed from templates and `if constexpr` kernels | Free `#ifdef`s for speed | LTO with native code changed scan speed by −40%; untested preprocessor branches would weaken the safety nets |
+| Page checksums stay on every read, made faster | Verifying once, or not at all | Integrity is a v2 guarantee; the cost was the serial loop |
+| An UPDATE that changes no indexed column writes in place | Append and re-index (2.x) | 40% of an update was index churn for keys that didn't change |
+| Instructions per operation under Cachegrind are CI's regression check; timings are for releases | Timings in CI | Counts repeat exactly; timings on shared runners don't |
+| The SQLite comparison keeps 2.x's schema and adds SQLite's best (`INTEGER PRIMARY KEY`) beside it | Switching | Continuity with the 2.x numbers without hiding SQLite's faster case |
+| DuckDB from the system's package; PostgreSQL through libpq, in a throwaway cluster the benchmark starts (Unix socket, stopped at the end); both at one core and at all cores | A fetched DuckDB build; pgbench beside the benchmark; defaults only | The user's choices: no downloads in the build, one harness for every engine, like-for-like and parallel numbers side by side |
+| Parallel scans across row groups are required in Part 6, tested under TSan | Optional | So the all-core columns are a real contest |
+| The C API and file format stay compatible: 3.0 opens 2.x files, and bindings only gain | A clean break | Packages on four registries depend on them |
+| The real-world schema is a Stack Exchange data dump, beside TPC-H | A private company's schema; TPC-H alone | A real company's production schema, public and licensed for reuse; TPC-H for comparison with published numbers |
+
+1. **Profiling harness** (`v3/part_1`): `mapsql_profile`, `tools/perf/`, Cachegrind counts in CI,
+   DuckDB and PostgreSQL in `mapsql_bench` (`MAPSQL_BENCH_RIVALS`, the `bench` preset).
+2. **Quick wins** (`v3/part_2`): the hash-map clear after big transactions; interleaved CRC32C;
+   an open-addressing page table; integer key comparison; restartable aggregate, sort and
+   index-scan operators.
+3. **Write path** (`v3/part_3`): in-place updates; inserts without intermediate rows; fewer WAL
+   frames per commit.
+4. **Read path and core types** (`v3/part_4`): table cursors; a one-pointer `Status`; values with
+   inline text; per-statement arenas; a scan-resistant cache.
+5. **Front end** (`v3/part_5`): a lean prepare path; the full syntax tree only for tools and
+   diagnostics.
+6. **Analytics** (`v3/part_6`): dictionary codes in filters and GROUP BY; selection vectors;
+   typed kernels and zone maps; parallel scans.
+7. **Footprint** (`v3/part_7`): varints, prefix-compressed B+tree leaves, default dictionaries;
+   `MAPSQL_OMIT_*` options; a smaller library.
+8. **Platform layer** (`v3/part_8`): MapSQL's own allocator; a measured Linux I/O backend.
+9. **Rivals and a real schema** (`v3/part_9`): DuckDB and PostgreSQL in every suite, a Stack
+   Exchange dump and TPC-H, every binding against its language's usual choice.
+10. **Hardening** (`v3/part_10`): the long differential, crash and fuzzing campaigns; security
+    review; compatibility tests.
+
 ## Testing
 
 - **Unit tests:** GoogleTest, run through CTest.
@@ -380,3 +424,9 @@ close to `mssql` and `mysql`, so the package is `@once-1296/mapsql`.
   proxy.golang.org, the GitHub release (32 files), and the site at /2.2/ and /latest/; each
   checked by installing it into an empty folder and running it. Decisions pending review in the bindings and server chapters
   (`docs/decisions.md`, "Made in Part 13").
+
+- **v3 Part 1: done** (branch `v3/part_1`). `mapsql_profile` and `tools/perf/` (perf record and
+  stat on the measured loop, stack folding by subsystem, a syscall counter, Cachegrind instruction
+  counts, run comparisons); CI's instruction-count job; DuckDB and PostgreSQL (one core and all
+  cores) and SQLite with an INTEGER key in `mapsql_bench` (`bench` preset); the 2.2 baseline
+  measured in every suite. [Profiling](docs/internals/profiling.md) explains the numbers.

@@ -7,6 +7,11 @@
 //     mapsql_bench [--scales 10000,100000,1000000] [--dir DIR] [--json FILE] [--seconds S]
 //                  [--engines row,column,pax,sqlite] [--suite main|wide|timeseries]
 //
+// Built with MAPSQL_BENCH_RIVALS=ON it also runs DuckDB (the system's libduckdb) and PostgreSQL
+// (a throwaway cluster through libpq), each on one core and on all of them: the engines
+// duckdb-1, duckdb, postgres-1 and postgres. The engine sqlite-rowid is SQLite with its fastest
+// key (INTEGER PRIMARY KEY, the row id) instead of the BIGINT PRIMARY KEY every engine gets.
+//
 // The main suite is a narrow sales table under every kind of workload. The wide suite is what a
 // layout map is for: a 48-column orders table whose 8 hot columns are read and changed by key
 // while analytics scan two of them, beside 40 wide columns that are seldom read; its engines are
@@ -22,6 +27,7 @@
 #include "mapsql.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -38,7 +44,19 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
+
+#ifdef MAPSQL_BENCH_POSTGRES
+#include <libpq-fe.h>
+#include <unistd.h>
+#endif
+#ifdef MAPSQL_BENCH_DUCKDB
+// The benchmark reads results through duckdb_value_double, which casts any type (HUGEINT sums,
+// DECIMALs, BIGINT counts) to a double; DuckDB marks that family deprecated.
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#include <duckdb.h>
+#endif
 
 namespace
 {
@@ -213,7 +231,9 @@ private:
 class Sqlite final : public Engine
 {
 public:
-    explicit Sqlite(const std::string &path)
+    // `rowid`: declare BIGINT PRIMARY KEY columns as INTEGER PRIMARY KEY, SQLite's fastest key,
+    // which is the row id itself, so a lookup searches one B-tree instead of two.
+    explicit Sqlite(const std::string &path, bool rowid = false) : rowid_(rowid)
     {
         if (sqlite3_open(path.c_str(), &db_) != SQLITE_OK)
         {
@@ -223,11 +243,20 @@ public:
     }
     ~Sqlite() override { sqlite3_close(db_); }
 
-    std::string Name() const override { return std::string("SQLite ") + sqlite3_libversion(); }
+    std::string Name() const override
+    {
+        return std::string("SQLite ") + sqlite3_libversion() + (rowid_ ? ", INTEGER key" : "");
+    }
     std::string Layout() const override { return "sqlite"; }
     std::string TableSuffix() const override { return ""; }
-    void Exec(const std::string &sql) override
+    void Exec(const std::string &statement) override
     {
+        std::string sql = statement;
+        if (const std::size_t at = sql.find("BIGINT PRIMARY KEY");
+            rowid_ && at != std::string::npos && sql.starts_with("CREATE TABLE"))
+        {
+            sql.replace(at, 6, "INTEGER");
+        }
         char *error = nullptr;
         if (sqlite3_exec(db_, sql.c_str(), nullptr, nullptr, &error) != SQLITE_OK)
         {
@@ -246,7 +275,515 @@ public:
 
 private:
     sqlite3 *db_ = nullptr;
+    bool rowid_ = false;
 };
+
+#if defined(MAPSQL_BENCH_DUCKDB) || defined(MAPSQL_BENCH_POSTGRES)
+// The cores the parallel variants of DuckDB and PostgreSQL may use.
+int Cores()
+{
+    return static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
+}
+#endif
+
+#ifdef MAPSQL_BENCH_POSTGRES
+
+// A throwaway PostgreSQL cluster: initdb into DIR/postgres, a Unix socket in a short temporary
+// directory (socket paths are limited to 107 bytes), no TCP, durability as shipped (fsync and
+// synchronous_commit on), 64 MB of shared buffers to match MapSQL's and SQLite's caches, and
+// room for one parallel worker per core. It is stopped and deleted when the benchmark ends.
+class PostgresCluster
+{
+public:
+    static PostgresCluster &Get(const std::filesystem::path &dir)
+    {
+        static std::unique_ptr<PostgresCluster> cluster;
+        if (!cluster)
+        {
+            cluster.reset(new PostgresCluster(dir));
+        }
+        return *cluster;
+    }
+
+    ~PostgresCluster()
+    {
+        Run("pg_ctl -D " + Quote(data_.string()) + " -m fast -w stop > /dev/null");
+        std::filesystem::remove_all(data_);
+        std::filesystem::remove_all(socket_);
+    }
+
+    std::string Conninfo(const std::string &database) const
+    {
+        return "host=" + socket_.string() + " port=" + std::to_string(kPort) +
+               " user=bench dbname=" + database;
+    }
+
+    // A fresh database for one engine's run.
+    std::string CreateDatabase()
+    {
+        const std::string name = "bench_" + std::to_string(++databases_);
+        Admin("CREATE DATABASE " + name);
+        return name;
+    }
+    void DropDatabase(const std::string &name) { Admin("DROP DATABASE IF EXISTS " + name); }
+
+private:
+    static constexpr int kPort = 54329;
+
+    explicit PostgresCluster(const std::filesystem::path &dir)
+        : data_(std::filesystem::absolute(dir) / "postgres"),
+          socket_(std::filesystem::temp_directory_path() /
+                  ("mapsql-bench-pg-" + std::to_string(::getpid())))
+    {
+        std::filesystem::remove_all(data_);
+        std::filesystem::create_directories(socket_);
+        Run("initdb -D " + Quote(data_.string()) +
+            " -A trust -U bench -E UTF8 --locale=C > /dev/null");
+        const int cores = Cores();
+        Run("pg_ctl -D " + Quote(data_.string()) + " -l " + Quote((data_ / "log").string()) +
+            " -w -o \"-k " + socket_.string() + " -p " + std::to_string(kPort) +
+            " -c listen_addresses='' -c shared_buffers=64MB -c max_worker_processes=" +
+            std::to_string(cores + 4) + " -c max_parallel_workers=" + std::to_string(cores) +
+            "\" start > /dev/null");
+    }
+
+    static std::string Quote(const std::string &text) { return "'" + text + "'"; }
+    static void Run(const std::string &command)
+    {
+        if (std::system(command.c_str()) != 0)
+        {
+            Fail("PostgreSQL: " + command + " failed");
+        }
+    }
+    void Admin(const std::string &sql) const
+    {
+        PGconn *conn = PQconnectdb(Conninfo("postgres").c_str());
+        PGresult *result = PQexec(conn, sql.c_str());
+        const bool ok = PQresultStatus(result) == PGRES_COMMAND_OK;
+        const std::string error = PQerrorMessage(conn);
+        PQclear(result);
+        PQfinish(conn);
+        if (!ok)
+        {
+            Fail("PostgreSQL: " + sql + ": " + error);
+        }
+    }
+
+    std::filesystem::path data_;
+    std::filesystem::path socket_;
+    int databases_ = 0;
+};
+
+// The benchmark's SQL in PostgreSQL's dialect: `?` parameters become $1, $2, ..., and DOUBLE
+// becomes DOUBLE PRECISION.
+std::string ForPostgres(const std::string &sql)
+{
+    std::string out;
+    int parameter = 0;
+    bool quoted = false;
+    for (std::size_t i = 0; i < sql.size(); ++i)
+    {
+        const char c = sql[i];
+        if (c == '\'')
+        {
+            quoted = !quoted;
+        }
+        if (c == '?' && !quoted)
+        {
+            out += "$" + std::to_string(++parameter);
+            continue;
+        }
+        if (!quoted && sql.compare(i, 6, "DOUBLE") == 0 &&
+            (i == 0 || !std::isalnum(static_cast<unsigned char>(sql[i - 1]))) &&
+            (i + 6 == sql.size() || !std::isalnum(static_cast<unsigned char>(sql[i + 6]))) &&
+            sql.compare(i + 6, 10, " PRECISION") != 0)
+        {
+            out += "DOUBLE PRECISION";
+            i += 5;
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
+class PostgresStatement final : public Statement
+{
+public:
+    PostgresStatement(PGconn *conn, std::string name, int parameters)
+        : conn_(conn), name_(std::move(name)), values_(static_cast<std::size_t>(parameters))
+    {
+    }
+    ~PostgresStatement() override
+    {
+        PQclear(PQexec(conn_, ("DEALLOCATE " + name_).c_str()));
+    }
+
+    void Int(int index, std::int64_t value) override { Set(index, std::to_string(value)); }
+    void Double(int index, double value) override
+    {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.17g", value);
+        Set(index, text);
+    }
+    void Text(int index, const std::string &value) override { Set(index, value); }
+
+    std::optional<double> Run() override
+    {
+        std::vector<const char *> values = Values();
+        PGresult *result = PQexecPrepared(conn_, name_.c_str(), static_cast<int>(values.size()),
+                                          values.data(), nullptr, nullptr, 0);
+        Check(result);
+        std::optional<double> first;
+        if (PQresultStatus(result) == PGRES_TUPLES_OK && PQntuples(result) > 0 &&
+            PQnfields(result) > 0 && PQgetisnull(result, 0, 0) == 0)
+        {
+            first = std::strtod(PQgetvalue(result, 0, 0), nullptr);
+        }
+        PQclear(result);
+        return first;
+    }
+
+    // PostgreSQL's way to send many statements without waiting for each: pipeline mode.
+    void Add() override
+    {
+        if (PQpipelineStatus(conn_) == PQ_PIPELINE_OFF && PQenterPipelineMode(conn_) != 1)
+        {
+            Fail(std::string("PostgreSQL: ") + PQerrorMessage(conn_));
+        }
+        std::vector<const char *> values = Values();
+        if (PQsendQueryPrepared(conn_, name_.c_str(), static_cast<int>(values.size()),
+                                values.data(), nullptr, nullptr, 0) != 1)
+        {
+            Fail(std::string("PostgreSQL: ") + PQerrorMessage(conn_));
+        }
+        ++pending_;
+    }
+    void Flush() override
+    {
+        if (pending_ == 0)
+        {
+            return;
+        }
+        if (PQpipelineSync(conn_) != 1)
+        {
+            Fail(std::string("PostgreSQL: ") + PQerrorMessage(conn_));
+        }
+        for (; pending_ > 0; --pending_)
+        {
+            while (PGresult *result = PQgetResult(conn_))
+            {
+                Check(result);
+                PQclear(result);
+            }
+        }
+        PGresult *sync = PQgetResult(conn_);
+        if (PQresultStatus(sync) != PGRES_PIPELINE_SYNC)
+        {
+            Fail(std::string("PostgreSQL: the pipeline didn't end: ") + PQerrorMessage(conn_));
+        }
+        PQclear(sync);
+        PQexitPipelineMode(conn_);
+    }
+
+private:
+    void Set(int index, std::string value)
+    {
+        values_.at(static_cast<std::size_t>(index - 1)) = std::move(value);
+    }
+    std::vector<const char *> Values() const
+    {
+        std::vector<const char *> values;
+        for (const std::string &value : values_)
+        {
+            values.push_back(value.c_str());
+        }
+        return values;
+    }
+    void Check(PGresult *result) const
+    {
+        const ExecStatusType status = PQresultStatus(result);
+        if (status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK)
+        {
+            const std::string error = PQresultErrorMessage(result);
+            PQclear(result);
+            Fail("PostgreSQL: " + error);
+        }
+    }
+
+    PGconn *conn_;
+    std::string name_;
+    std::vector<std::string> values_;
+    int pending_ = 0;
+};
+
+class Postgres final : public Engine
+{
+public:
+    // `workers` parallel workers per query besides the leader: 0, or one per core but one.
+    Postgres(PostgresCluster &cluster, int workers) : cluster_(cluster), workers_(workers)
+    {
+        database_ = cluster_.CreateDatabase();
+        conn_ = PQconnectdb(cluster_.Conninfo(database_).c_str());
+        if (PQstatus(conn_) != CONNECTION_OK)
+        {
+            Fail(std::string("can't connect to PostgreSQL: ") + PQerrorMessage(conn_));
+        }
+        Exec("SET max_parallel_workers_per_gather = " + std::to_string(workers_));
+    }
+    ~Postgres() override
+    {
+        PQfinish(conn_);
+        cluster_.DropDatabase(database_);
+    }
+
+    std::string Name() const override
+    {
+        const int version = PQserverVersion(conn_);
+        const int cores = workers_ + 1;
+        return "PostgreSQL " + std::to_string(version / 10000) + "." +
+               std::to_string(version % 10000) + ", " + std::to_string(cores) +
+               (cores == 1 ? " core" : " cores");
+    }
+    std::string Layout() const override { return "postgres"; }
+    std::string TableSuffix() const override { return ""; }
+    void Exec(const std::string &sql) override
+    {
+        PGresult *result = PQexec(conn_, ForPostgres(sql).c_str());
+        const ExecStatusType status = PQresultStatus(result);
+        const std::string error = PQresultErrorMessage(result);
+        PQclear(result);
+        if (status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK)
+        {
+            Fail("PostgreSQL: " + sql + ": " + error);
+        }
+    }
+    std::unique_ptr<Statement> Prepare(const std::string &sql) override
+    {
+        const std::string text = ForPostgres(sql);
+        const std::string name = "s" + std::to_string(++statements_);
+        PGresult *result = PQprepare(conn_, name.c_str(), text.c_str(), 0, nullptr);
+        const ExecStatusType status = PQresultStatus(result);
+        const std::string error = PQresultErrorMessage(result);
+        PQclear(result);
+        if (status != PGRES_COMMAND_OK)
+        {
+            Fail("PostgreSQL: " + sql + ": " + error);
+        }
+        const int parameters =
+            static_cast<int>(std::count(sql.begin(), sql.end(), '?')); // none in literals here
+        return std::make_unique<PostgresStatement>(conn_, name, parameters);
+    }
+
+private:
+    PostgresCluster &cluster_;
+    int workers_;
+    std::string database_;
+    PGconn *conn_ = nullptr;
+    int statements_ = 0;
+};
+
+#endif // MAPSQL_BENCH_POSTGRES
+
+#ifdef MAPSQL_BENCH_DUCKDB
+
+class DuckdbStatement final : public Statement
+{
+public:
+    // `table` is set for `INSERT INTO table VALUES (?, ...)`, whose batches go through DuckDB's
+    // appender, its fastest way to add many rows.
+    DuckdbStatement(duckdb_connection conn, duckdb_prepared_statement stmt, std::string table)
+        : conn_(conn), stmt_(stmt), table_(std::move(table))
+    {
+    }
+    ~DuckdbStatement() override
+    {
+        if (appender_ != nullptr)
+        {
+            duckdb_appender_destroy(&appender_);
+        }
+        duckdb_destroy_prepare(&stmt_);
+    }
+
+    void Int(int index, std::int64_t value) override
+    {
+        duckdb_bind_int64(stmt_, static_cast<idx_t>(index), value);
+        Keep(index, Bound{Bound::kInt, value, 0, {}});
+    }
+    void Double(int index, double value) override
+    {
+        duckdb_bind_double(stmt_, static_cast<idx_t>(index), value);
+        Keep(index, Bound{Bound::kDouble, 0, value, {}});
+    }
+    void Text(int index, const std::string &value) override
+    {
+        duckdb_bind_varchar_length(stmt_, static_cast<idx_t>(index), value.data(),
+                                   static_cast<idx_t>(value.size()));
+        Keep(index, Bound{Bound::kText, 0, 0, value});
+    }
+
+    std::optional<double> Run() override
+    {
+        duckdb_result result;
+        if (duckdb_execute_prepared(stmt_, &result) != DuckDBSuccess)
+        {
+            const std::string error = duckdb_result_error(&result);
+            duckdb_destroy_result(&result);
+            Fail("DuckDB: " + error);
+        }
+        std::optional<double> first;
+        if (duckdb_column_count(&result) > 0 && duckdb_row_count(&result) > 0 &&
+            !duckdb_value_is_null(&result, 0, 0))
+        {
+            first = duckdb_value_double(&result, 0, 0);
+        }
+        duckdb_destroy_result(&result);
+        return first;
+    }
+
+    void Add() override
+    {
+        if (table_.empty())
+        {
+            Run();
+            return;
+        }
+        if (appender_ == nullptr &&
+            duckdb_appender_create(conn_, nullptr, table_.c_str(), &appender_) != DuckDBSuccess)
+        {
+            Fail("DuckDB: can't append to " + table_);
+        }
+        for (const Bound &value : bound_)
+        {
+            const duckdb_state state =
+                value.kind == Bound::kInt ? duckdb_append_int64(appender_, value.integer)
+                : value.kind == Bound::kDouble
+                    ? duckdb_append_double(appender_, value.real)
+                    : duckdb_append_varchar_length(appender_, value.text.data(),
+                                                   static_cast<idx_t>(value.text.size()));
+            if (state != DuckDBSuccess)
+            {
+                Fail(std::string("DuckDB: ") + duckdb_appender_error(appender_));
+            }
+        }
+        if (duckdb_appender_end_row(appender_) != DuckDBSuccess)
+        {
+            Fail(std::string("DuckDB: ") + duckdb_appender_error(appender_));
+        }
+    }
+    void Flush() override
+    {
+        if (appender_ != nullptr && duckdb_appender_flush(appender_) != DuckDBSuccess)
+        {
+            Fail(std::string("DuckDB: ") + duckdb_appender_error(appender_));
+        }
+    }
+
+private:
+    struct Bound
+    {
+        enum Kind
+        {
+            kInt,
+            kDouble,
+            kText
+        } kind;
+        std::int64_t integer;
+        double real;
+        std::string text;
+    };
+    void Keep(int index, Bound value)
+    {
+        if (table_.empty())
+        {
+            return;
+        }
+        if (bound_.size() < static_cast<std::size_t>(index))
+        {
+            bound_.resize(static_cast<std::size_t>(index), Bound{Bound::kInt, 0, 0, {}});
+        }
+        bound_[static_cast<std::size_t>(index - 1)] = std::move(value);
+    }
+
+    duckdb_connection conn_;
+    duckdb_prepared_statement stmt_;
+    std::string table_;
+    duckdb_appender appender_ = nullptr;
+    std::vector<Bound> bound_;
+};
+
+class Duckdb final : public Engine
+{
+public:
+    // `threads` is 1, or 0 for DuckDB's default (one per core).
+    Duckdb(const std::string &path, int threads) : threads_(threads > 0 ? threads : Cores())
+    {
+        if (duckdb_open(path.c_str(), &db_) != DuckDBSuccess ||
+            duckdb_connect(db_, &conn_) != DuckDBSuccess)
+        {
+            Fail("can't open DuckDB");
+        }
+        Exec("SET threads = " + std::to_string(threads_));
+    }
+    ~Duckdb() override
+    {
+        duckdb_disconnect(&conn_);
+        duckdb_close(&db_);
+    }
+
+    std::string Name() const override
+    {
+        std::string version = duckdb_library_version();
+        if (!version.empty() && version[0] == 'v')
+        {
+            version.erase(0, 1);
+        }
+        return "DuckDB " + version + ", " + std::to_string(threads_) +
+               (threads_ == 1 ? " core" : " cores");
+    }
+    std::string Layout() const override { return "duckdb"; }
+    std::string TableSuffix() const override { return ""; }
+    void Exec(const std::string &sql) override
+    {
+        duckdb_result result;
+        if (duckdb_query(conn_, sql.c_str(), &result) != DuckDBSuccess)
+        {
+            const std::string error = duckdb_result_error(&result);
+            duckdb_destroy_result(&result);
+            Fail("DuckDB: " + sql + ": " + error);
+        }
+        duckdb_destroy_result(&result);
+    }
+    std::unique_ptr<Statement> Prepare(const std::string &sql) override
+    {
+        duckdb_prepared_statement stmt = nullptr;
+        if (duckdb_prepare(conn_, sql.c_str(), &stmt) != DuckDBSuccess)
+        {
+            const std::string error = duckdb_prepare_error(stmt);
+            duckdb_destroy_prepare(&stmt);
+            Fail("DuckDB: " + sql + ": " + error);
+        }
+        // INSERT INTO name VALUES (?, ...): batches use the appender.
+        std::string table;
+        const std::string prefix = "INSERT INTO ";
+        if (sql.starts_with(prefix))
+        {
+            const std::size_t end = sql.find(' ', prefix.size());
+            if (end != std::string::npos && sql.compare(end, 8, " VALUES ") == 0)
+            {
+                table = sql.substr(prefix.size(), end - prefix.size());
+            }
+        }
+        return std::make_unique<DuckdbStatement>(conn_, stmt, table);
+    }
+
+private:
+    int threads_;
+    duckdb_database db_ = nullptr;
+    duckdb_connection conn_ = nullptr;
+};
+
+#endif // MAPSQL_BENCH_DUCKDB
 
 // ----- Workloads ----------------------------------------------------------------------------
 
@@ -696,7 +1233,7 @@ Results RunTimeseriesWorkloads(Engine &engine, std::int64_t rows, double budget,
         return static_cast<std::int64_t>(
             std::uniform_int_distribution<std::int64_t>(0, n - 1)(rng));
     };
-    const bool mapsql = engine.Layout() != "sqlite";
+    const bool mapsql = engine.Name().starts_with("MapSQL");
     engine.Exec("CREATE TABLE events (ts BIGINT NOT NULL, sensor BIGINT NOT NULL, value DOUBLE,"
                 " kwh DECIMAL(12, 3), status TEXT)" +
                 std::string(engine.Layout() == "column" ? " USING COLUMN" : ""));
@@ -893,10 +1430,17 @@ int main(int argc, char **argv)
     }
     if (engines.empty())
     {
-        engines = suite == "wide" ? std::vector<std::string>{"row", "column", "hybrid", "sqlite"}
+        engines = suite == "wide"
+                      ? std::vector<std::string>{"row", "column", "hybrid", "sqlite", "sqlite-rowid"}
                   : suite == "timeseries"
                       ? std::vector<std::string>{"row", "column", "sqlite"}
-                      : std::vector<std::string>{"row", "column", "pax", "sqlite"};
+                      : std::vector<std::string>{"row", "column", "pax", "sqlite", "sqlite-rowid"};
+#ifdef MAPSQL_BENCH_DUCKDB
+        engines.insert(engines.end(), {"duckdb-1", "duckdb"});
+#endif
+#ifdef MAPSQL_BENCH_POSTGRES
+        engines.insert(engines.end(), {"postgres-1", "postgres"});
+#endif
     }
     std::filesystem::create_directories(dir);
     std::ofstream json;
@@ -914,14 +1458,31 @@ int main(int argc, char **argv)
         for (const std::string &engine_name : engines)
         {
             const std::filesystem::path path = dir / ("bench_" + engine_name + ".db");
-            for (const char *suffix : {"", "-wal", "-shm", "-journal"})
+            for (const char *suffix : {"", "-wal", "-shm", "-journal", ".wal"})
             {
                 std::filesystem::remove(path.string() + suffix);
             }
             std::unique_ptr<Engine> engine;
-            if (engine_name == "sqlite")
+            if (engine_name == "sqlite" || engine_name == "sqlite-rowid")
             {
-                engine = std::make_unique<Sqlite>(path.string());
+                engine = std::make_unique<Sqlite>(path.string(), engine_name == "sqlite-rowid");
+            }
+            else if (engine_name == "duckdb" || engine_name == "duckdb-1")
+            {
+#ifdef MAPSQL_BENCH_DUCKDB
+                engine = std::make_unique<Duckdb>(path.string(), engine_name == "duckdb" ? 0 : 1);
+#else
+                Fail("this build has no DuckDB: configure with -DMAPSQL_BENCH_RIVALS=ON");
+#endif
+            }
+            else if (engine_name == "postgres" || engine_name == "postgres-1")
+            {
+#ifdef MAPSQL_BENCH_POSTGRES
+                engine = std::make_unique<Postgres>(PostgresCluster::Get(dir),
+                                                    engine_name == "postgres" ? Cores() - 1 : 0);
+#else
+                Fail("this build has no PostgreSQL: configure with -DMAPSQL_BENCH_RIVALS=ON");
+#endif
             }
             else
             {
@@ -935,7 +1496,7 @@ int main(int argc, char **argv)
                                   : RunWorkloads(*engine, rows, budget, 20261226);
             runs.emplace_back(engine->Name(), std::move(results));
             engine.reset();
-            for (const char *suffix : {"", "-wal", "-shm", "-journal"})
+            for (const char *suffix : {"", "-wal", "-shm", "-journal", ".wal"})
             {
                 std::filesystem::remove(path.string() + suffix);
             }
@@ -972,16 +1533,23 @@ int main(int argc, char **argv)
             }
             std::printf("\n");
         }
-        // The answers must match across engines.
-        for (const auto &[question, expected] : runs.back().second.answers) // the last: SQLite
+        // The answers must match across engines: SQLite's are the reference when it ran.
+        const auto reference =
+            std::find_if(runs.begin(), runs.end(),
+                         [](const auto &run) { return run.first.starts_with("SQLite"); });
+        const std::string reference_name =
+            reference != runs.end() ? reference->first : runs.back().first;
+        for (const auto &[question, expected] :
+             (reference != runs.end() ? *reference : runs.back()).second.answers)
         {
             for (const auto &[name, results] : runs)
             {
                 const double got = results.answers.at(question);
                 if (std::fabs(got - expected) > 1e-6 * std::max(1.0, std::fabs(expected)))
                 {
-                    std::printf("\n**Disagreement**: %s gives %.6f for %s, SQLite %.6f\n",
-                                name.c_str(), got, question.c_str(), expected);
+                    std::printf("\n**Disagreement**: %s gives %.6f for %s, %s %.6f\n",
+                                name.c_str(), got, question.c_str(), reference_name.c_str(),
+                                expected);
                     agreed = false;
                 }
             }

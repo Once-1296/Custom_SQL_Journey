@@ -1,0 +1,22 @@
+{
+  "gcc-16": {
+    "column/batchload": 47403,
+    "column/filter": 10217924,
+    "column/group": 13724243,
+    "column/pk": 25523,
+    "column/update": 242775,
+    "column/window": 1058562,
+    "row/batchload": 24931,
+    "row/filter": 15348964,
+    "row/group": 18787813,
+    "row/index": 26720,
+    "row/load": 52371,
+    "row/pk": 24421,
+    "row/pk-after-load": 30783,
+    "row/prepare": 92480,
+    "row/range": 526792,
+    "row/scan": 6074824,
+    "row/update": 152883,
+    "row/window": 1785620
+  }
+}

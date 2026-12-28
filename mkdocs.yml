@@ -110,6 +110,7 @@ nav:
   - Internals:
       - Storage format: internals/storage.md
       - Wire protocol: internals/protocol.md
+      - Profiling: internals/profiling.md
   - Decisions: decisions.md
   - Release notes: release-notes.md
 

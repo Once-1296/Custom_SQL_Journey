@@ -15,6 +15,7 @@ option(MAPSQL_BUILD_TESTS "Build the MapSQL test suites" ${PROJECT_IS_TOP_LEVEL}
 option(MAPSQL_BUILD_CLI "Build the mapsql command-line shell and the mapsqld server" ${PROJECT_IS_TOP_LEVEL})
 option(MAPSQL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(MAPSQL_BUILD_FUZZERS "Build the libFuzzer targets (Clang only)" OFF)
+option(MAPSQL_BENCH_RIVALS "Run DuckDB and PostgreSQL in mapsql_bench too (needs libduckdb and libpq)" OFF)
 set(MAPSQL_SANITIZERS "" CACHE STRING "Sanitizers to build with, e.g. \"address;undefined\"")
 set(MAPSQL_VERSION_SUFFIX "" CACHE STRING "Pre-release suffix of the version; empty for releases")
 
