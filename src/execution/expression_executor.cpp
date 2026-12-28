@@ -12,8 +12,10 @@
 #include "types/number.h"
 
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <unordered_set>
 
 namespace mapsql
@@ -222,7 +224,46 @@ void CompareLoop(const Vector &left, const Vector &right, const Selection &rows,
             }
             const auto x = get(left, row);
             const auto y = get(right, row);
-            out.SetInteger(row, holds(x < y ? -1 : y < x ? 1 : 0) ? 1 : 0);
+            if constexpr (std::is_same_v<decltype(x), const std::string_view>)
+            {
+                const int order = x.compare(y); // once, where x < y and y < x compared twice
+                out.SetInteger(row, holds(order < 0 ? -1 : order > 0 ? 1 : 0) ? 1 : 0);
+            }
+            else
+            {
+                out.SetInteger(row, holds(x < y ? -1 : y < x ? 1 : 0) ? 1 : 0);
+            }
+        });
+}
+
+// = and <> on strings: unequal lengths answer without reading the bytes.
+void StringEqualityLoop(const Vector &left, const Vector &right, const Selection &rows, Vector &out,
+                        bool equal)
+{
+    rows.ForEach(
+        [&](std::size_t row)
+        {
+            if (left.IsNull(row) || right.IsNull(row))
+            {
+                out.SetNull(row);
+                return;
+            }
+            const std::string &x = left.GetString(row);
+            const std::string &y = right.GetString(row);
+            bool same = x.size() == y.size();
+            if (same && x.size() <= 16)
+            {
+                // Short strings, most values: a loop of byte compares beats calling memcmp.
+                for (std::size_t i = 0; i < x.size() && same; ++i)
+                {
+                    same = x[i] == y[i];
+                }
+            }
+            else if (same)
+            {
+                same = std::memcmp(x.data(), y.data(), x.size()) == 0;
+            }
+            out.SetInteger(row, same == equal ? 1 : 0);
         });
 }
 
@@ -284,6 +325,11 @@ bool CompareAlike(BinaryOp op, const Vector &left, const Vector &right, const Se
                        [](const Vector &v, std::size_t row) { return v.GetFloat(row); });
         return true;
     case PhysicalType::kString:
+        if (op == BinaryOp::kEqual || op == BinaryOp::kNotEqual)
+        {
+            StringEqualityLoop(left, right, rows, out, op == BinaryOp::kEqual);
+            return true;
+        }
         CompareLoopFor(op, left, right, rows, out,
                        [](const Vector &v, std::size_t row) -> std::string_view
                        { return v.GetString(row); });

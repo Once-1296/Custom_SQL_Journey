@@ -107,6 +107,12 @@ public:
     // Delete does row by row. kNotFound (with the rows before it deleted) for one that isn't live.
     Status DeleteMany(std::span<const RowId> ids);
     Result<bool> IsLive(RowId id);
+    // Whether `column` is stored in a row-format group (its rows' records hold it), rather than in
+    // column pages.
+    bool InRowFormat(std::uint32_t column) const noexcept
+    {
+        return layout_.groups[places_[column].group].format == GroupFormat::kRow;
+    }
     // Changes a live row's values in place, the row keeping its ID: `row` is the whole new row and
     // `changed` the columns whose values differ from the stored ones. False, changing nothing,
     // when it can't be done in place: a row-format group's new record doesn't fit its page, or a

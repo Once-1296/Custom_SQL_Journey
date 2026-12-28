@@ -79,6 +79,11 @@ Result<PageGuard<kAccess>> BufferPool::Fetch(PageId id, bool read_file)
 {
     assert(id.IsValid() && id.Value() != 0 && "page 0 doesn't go through the buffer pool");
     constexpr bool kWrite = kAccess == Access::kWrite;
+    std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
+    if (shared_)
+    {
+        lock.lock();
+    }
     FrameId frame_id = page_table_.Find(id);
     if (frame_id.IsValid())
     {
@@ -249,6 +254,11 @@ std::size_t BufferPool::PinnedFrameCount() const noexcept
 
 void BufferPool::Unpin(FrameId id) noexcept
 {
+    std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
+    if (shared_)
+    {
+        lock.lock();
+    }
     Frame &frame = frames_[id.Value()];
     assert(frame.pins > 0);
     if (--frame.pins == 0)

@@ -429,6 +429,40 @@ Status ZoneMapIndex::Clear()
     return store_->Truncate();
 }
 
+std::optional<ZoneMapIndex::EncodedBound> ZoneMapIndex::Encode(const std::optional<KeyBound> &bound)
+{
+    if (!bound)
+    {
+        return std::nullopt;
+    }
+    if (bound->value.IsNull())
+    {
+        return EncodedBound{{}, bound->inclusive, true};
+    }
+    return EncodedBound{SingleKey(bound->value), bound->inclusive, false};
+}
+
+bool ZoneMapIndex::MayContain(std::uint32_t group, std::size_t column,
+                              const std::optional<EncodedBound> &low,
+                              const std::optional<EncodedBound> &high) const
+{
+    const auto found = zones_.find(group);
+    if (found == zones_.end())
+    {
+        return true; // nothing known about it
+    }
+    const auto &bound = found->second.bounds[column];
+    if (!bound || (low && low->null) || (high && high->null))
+    {
+        return false;
+    }
+    if (low && (bound->second < low->key || (bound->second == low->key && !low->inclusive)))
+    {
+        return false;
+    }
+    return !(high && (high->key < bound->first || (bound->first == high->key && !high->inclusive)));
+}
+
 bool ZoneMapIndex::MayContain(std::uint32_t group, std::size_t column,
                               const std::optional<KeyBound> &low,
                               const std::optional<KeyBound> &high) const

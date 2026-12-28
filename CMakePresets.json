@@ -51,6 +51,17 @@
       }
     },
     {
+      "name": "tsan",
+      "displayName": "Debug + ThreadSanitizer, for parallel scans and the server (CC=clang CXX=clang++)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "MAPSQL_WARNINGS_AS_ERRORS": "ON",
+        "MAPSQL_SANITIZERS": "thread",
+        "MAPSQL_BUILD_BINDINGS": "OFF"
+      }
+    },
+    {
       "name": "fuzz",
       "displayName": "libFuzzer targets (Clang, ASan + UBSan, -O1, assertions on)",
       "inherits": "base",
@@ -72,6 +83,7 @@
     { "name": "bench", "configurePreset": "bench" },
     { "name": "prof", "configurePreset": "prof" },
     { "name": "asan", "configurePreset": "asan" },
+    { "name": "tsan", "configurePreset": "tsan" },
     { "name": "fuzz", "configurePreset": "fuzz" }
   ],
   "testPresets": [
@@ -83,6 +95,7 @@
     },
     { "name": "dev", "inherits": "base", "configurePreset": "dev" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
-    { "name": "asan", "inherits": "base", "configurePreset": "asan" }
+    { "name": "asan", "inherits": "base", "configurePreset": "asan" },
+    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" }
   ]
 }

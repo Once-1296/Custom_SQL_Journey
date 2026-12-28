@@ -35,6 +35,11 @@ jobs:
             cc: clang-18
             cxx: clang++-18
             preset: asan
+          - name: Linux Clang (TSan)
+            os: ubuntu-24.04
+            cc: clang-18
+            cxx: clang++-18
+            preset: tsan
           - name: macOS Clang
             os: macos-latest
             cc: clang
@@ -84,6 +89,11 @@ jobs:
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+
+      # ThreadSanitizer's shadow memory can't take the runners' high-entropy ASLR.
+      - name: Fewer random mmap bits (TSan)
+        if: matrix.preset == 'tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}

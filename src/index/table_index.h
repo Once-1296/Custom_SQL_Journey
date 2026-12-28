@@ -176,6 +176,17 @@ public:
     // the bounds. False for a group whose column is NULL in every row (NULL meets no bound).
     bool MayContain(std::uint32_t group, std::size_t column, const std::optional<KeyBound> &low,
                     const std::optional<KeyBound> &high) const;
+    // A bound as MayContain compares it: the value's key, encoded once for a whole scan.
+    struct EncodedBound
+    {
+        std::string key;
+        bool inclusive = true;
+        bool null = false; // a NULL bound, which no row meets
+    };
+    static std::optional<EncodedBound> Encode(const std::optional<KeyBound> &bound);
+    // MayContain with bounds Encode made: what a scan asks of every row group.
+    bool MayContain(std::uint32_t group, std::size_t column, const std::optional<EncodedBound> &low,
+                    const std::optional<EncodedBound> &high) const;
 
 private:
     friend class TableIndex;

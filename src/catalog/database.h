@@ -258,6 +258,9 @@ struct DatabaseOptions
     // The write-ahead log's size, in frames, at which a commit copies it into the database file
     // (docs/internals/storage.md, "Checkpoints"). Tests lower it.
     std::uint64_t checkpoint_frames = PageStoreOptions{}.checkpoint_frames;
+    // Threads a scan may use (executor.cpp, "Parallel scans"): 0 for one per core, 1 for none
+    // besides the connection's own.
+    std::size_t threads = 0;
 };
 
 // A database: one file holding a catalog of tables, each stored as its layout map says.
@@ -317,6 +320,9 @@ public:
     // Another connection to this database (`options`' cache size applies; the rest are the
     // database's).
     Result<std::unique_ptr<Database>> Connect(const DatabaseOptions &options = {}) const;
+
+    // The threads a scan may use, at least 1 (DatabaseOptions::threads).
+    std::size_t ScanThreads() const noexcept;
 
     // Commits what this connection changed, as Flush() does, ignoring errors; call Flush()
     // first to see them. (A Session rolls back its own transaction before that.)

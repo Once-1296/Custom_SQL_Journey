@@ -54,6 +54,8 @@ A file or memory URI may end with options, `?NAME=N&NAME=N`:
 - `cache_pages=N`: how many pages the connection keeps in memory (16 384 by default, 64 MiB of
   4 KiB pages). Memory is only taken as pages are read, so a small database uses little; a big
   one reads faster with more.
+- `threads=N`: the threads a big scan under an aggregate may use (one per core by default; 1 for
+  none besides the connection's own). See [parallel scans](../guide/performance.md#parallel-scans).
 
 A server URI may end with `?server_key=KEY`: the server's key as `mapsqld` prints it (64
 hexadecimal digits). The connection then fails with `MAPSQL_PERMISSION_DENIED` unless the server

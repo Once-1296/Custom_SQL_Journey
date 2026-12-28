@@ -3,7 +3,7 @@
 //
 //     mapsql_profile --workload pk [--engine mapsql|sqlite] [--layout row|column|pax]
 //                    [--rows 1000000] [--iterations N] [--warmup N] [--dir DIR] [--fresh]
-//                    [--same-process]
+//                    [--same-process] [--threads N]
 //
 // The table is kept in DIR between runs (DIR/profile-<engine>-<layout>.db) and loaded only when it
 // is missing, or with --fresh. After a load the database is closed and opened again, as a new
@@ -71,9 +71,11 @@ public:
 class Mapsql final : public Engine
 {
 public:
-    explicit Mapsql(const std::string &path)
+    Mapsql(const std::string &path, int threads)
     {
-        if (mapsql_open(("file:" + path).c_str(), nullptr, &db_) != MAPSQL_OK)
+        const std::string uri =
+            "file:" + path + (threads > 0 ? "?threads=" + std::to_string(threads) : "");
+        if (mapsql_open(uri.c_str(), nullptr, &db_) != MAPSQL_OK)
         {
             Fail(std::string("can't open MapSQL: ") + mapsql_errmsg(db_));
         }
@@ -270,6 +272,7 @@ struct Options
     std::filesystem::path dir = "mapsql_profile_data";
     bool fresh = false;
     bool same_process = false;
+    int threads = 0; // MapSQL's scan threads; 0 for its default (one per core)
 };
 
 Options Parse(int argc, char **argv)
@@ -328,6 +331,10 @@ Options Parse(int argc, char **argv)
         {
             options.warmup = std::stoll(value);
         }
+        else if (option == "--threads")
+        {
+            options.threads = std::stoi(value);
+        }
         else if (option == "--dir")
         {
             options.dir = value;
@@ -355,7 +362,7 @@ std::unique_ptr<Engine> Open(const Options &options, const std::filesystem::path
     {
         return std::make_unique<Sqlite>(path.string());
     }
-    return std::make_unique<Mapsql>(path.string());
+    return std::make_unique<Mapsql>(path.string(), options.threads);
 }
 
 void Remove(const std::filesystem::path &path)

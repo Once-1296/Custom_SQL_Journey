@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -108,6 +109,11 @@ public:
     // Forgets every cached page.
     void DiscardAll();
 
+    // While shared, fetches and releases may come from several threads at once (the workers of a
+    // parallel scan, which only read), each holding the pool's mutex. A page's bytes are read
+    // without it, since a pinned page stays in its frame. Nothing may write meanwhile.
+    void SetShared(bool shared) noexcept { shared_ = shared; }
+
     const BufferPoolStats &Stats() const noexcept { return stats_; }
     std::size_t FrameCount() const noexcept { return frames_.size(); }
     // Frames holding a page that has a guard. 0 whenever no operation is in progress.
@@ -142,6 +148,8 @@ private:
     PageTable page_table_;
     std::size_t hand_ = 0;
     BufferPoolStats stats_;
+    bool shared_ = false;
+    std::mutex mutex_;
 };
 
 } // namespace mapsql

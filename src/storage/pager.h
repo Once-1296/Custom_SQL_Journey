@@ -128,6 +128,9 @@ public:
     void SetRoot(std::size_t slot, PageId id) noexcept;
 
     BufferPool &Cache() noexcept { return pool_; }
+    // Starts the transaction's snapshot now if it hasn't started: before threads that only read
+    // share the pool, so none of them starts it.
+    Status StartReading() { return EnsureReading(); }
     const FileHeader &Header() const noexcept { return header_; }
     const std::shared_ptr<PageStore> &Store() const noexcept { return store_; }
 

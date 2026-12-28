@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cstring>
 #include <set>
+#include <thread>
 #include <utility>
 
 namespace mapsql
@@ -825,12 +826,22 @@ Result<std::unique_ptr<Database>> Database::Connect(const DatabaseOptions &optio
     std::unique_ptr<Database> database(new Database());
     database->options_ = options_;
     database->options_.cache_pages = options.cache_pages;
+    database->options_.threads = options.threads;
     MAPSQL_ASSIGN_OR_RETURN(database->pager_,
                             Pager::Connect(pager_->Store(), PagerOptionsOf(database->options_)));
     database->password_iterations_ = password_iterations_;
     MAPSQL_RETURN_IF_ERROR(database->Load());
     MAPSQL_RETURN_IF_ERROR(database->Commit());
     return database;
+}
+
+std::size_t Database::ScanThreads() const noexcept
+{
+    if (options_.threads != 0)
+    {
+        return options_.threads;
+    }
+    return std::max(1u, std::thread::hardware_concurrency());
 }
 
 Database::~Database()

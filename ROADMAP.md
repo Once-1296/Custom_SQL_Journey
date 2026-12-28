@@ -453,3 +453,10 @@ each only once the benchmarks show the gain.
   connection's cache (embedded and in the server); the green tree no longer hash-conses tokens.
   Preparing and running a new statement: 123k/s -> 182k/s (+48%, 0.43× SQLite), instructions
   −34% against 2.2. The full syntax tree stays (decisions).
+- **v3 Part 6: done** (branch `v3/part_6`). Parallel scans for aggregates (`threads`, one per
+  core by default): chunks of 8 row groups aggregated apart and merged in order, exact for
+  counts, integer and DECIMAL sums, min and max; tested under ThreadSanitizer, now a CI job. A
+  GROUP BY of one column has a table of its own; strings compare once; zone-map bounds encode
+  once per scan. At a million rows: GROUP BY on the column layout 21/s -> 41/s on one thread and
+  123/s on 16 (5.8×), a filtered aggregate 30/s -> 165/s; on the row layout 1.6-1.8× with at most
+  4 threads. Dictionary codes wait for Part 7's default dictionaries.

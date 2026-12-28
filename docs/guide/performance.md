@@ -27,6 +27,16 @@ columns that grow in order. Every index costs on every write, so index what quer
 slow down once a table is several times bigger than the cache. A transaction bigger than the
 cache still works: its pages go to the log early.
 
+**Parallel scans.** A GROUP BY or an aggregate over a full scan of at least 16 row groups (32,768
+rows at the default size) splits the scan among threads, one per core by default (`?threads=N`
+in the URI, `DatabaseOptions::threads`). Each thread aggregates chunks of 8 row groups, and the
+chunks are merged in their order, so groups come out in the same order and counts, integer and
+DECIMAL sums, min and max are exactly a one-thread scan's; REAL and DOUBLE sums and averages can
+differ in the last digits. Scans of row-format groups use at most 4 threads (their many pages
+each go through the connection's cache, which the threads share); column-format scans use them
+all. It doesn't happen inside a transaction that has written, through an index or a zone map, or
+with subqueries, functions or DISTINCT in the query's filters, groups or aggregates.
+
 **Give space back with `VACUUM`.** Deleted rows leave free pages that new rows reuse, but the file
 doesn't shrink by itself. `VACUUM` writes the tables again at the front of the file and cuts off
 the free end; it also gives tables made by MapSQL 2.0 the smaller records of 2.1. It rewrites

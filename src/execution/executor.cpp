@@ -8,7 +8,11 @@
 #include "types/number.h"
 
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <cmath>
+#include <cstring>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -83,6 +87,39 @@ bool ColumnsAre(const std::vector<Vector> &columns, std::span<const LogicalType>
 // Reads a table one row group at a time, applying its pushed-down filters to each batch; or,
 // with an index (ScanPlan::Access), only the rows the index finds, or only the row groups a zone
 // map doesn't rule out. Either way every filter is checked on every row read.
+// Whether evaluating `expr` touches nothing but its own evaluator, its input batch and the
+// statement's parameters, so that a worker thread may evaluate it: no subquery, no function
+// (scalar functions may be nondeterministic or call routines), no routine call.
+bool RunsOnAnyThread(const BoundExpr &expr)
+{
+    switch (expr.Kind())
+    {
+    case BoundExprKind::kConstant:
+    case BoundExprKind::kParameter:
+    case BoundExprKind::kUnary:
+    case BoundExprKind::kBinary:
+    case BoundExprKind::kCast:
+    case BoundExprKind::kCase:
+    case BoundExprKind::kInList:
+    case BoundExprKind::kLike:
+        break;
+    case BoundExprKind::kColumnRef:
+        if (cast<BoundColumnRef>(&expr)->Depth() != 0)
+        {
+            return false; // an enclosing query's value
+        }
+        break;
+    case BoundExprKind::kFunction:
+    case BoundExprKind::kAggregate:
+    case BoundExprKind::kSubquery:
+    case BoundExprKind::kUserCall:
+        return false;
+    }
+    return std::all_of(expr.Children().begin(), expr.Children().end(),
+                       [](const std::unique_ptr<BoundExpr> &child)
+                       { return child == nullptr || RunsOnAnyThread(*child); });
+}
+
 class ScanOperator final : public PhysicalOperator
 {
 public:
@@ -127,6 +164,89 @@ public:
     // for (an aggregate added the group's totals); true skips it.
     using CoveredGroups = std::function<Result<bool>(std::uint32_t)>;
     void SetCoveredGroups(CoveredGroups covered) { covered_ = std::move(covered); }
+
+    // ----- For parallel scans (AggregateOperator) -----
+
+    // What one worker thread reads with: evaluators of its own for the filters, and its batch.
+    struct Worker
+    {
+        std::vector<ExpressionEvaluator> filters;
+        DataChunk batch;
+        std::vector<Vector *> targets;
+        std::vector<RowId> row_ids;
+    };
+
+    // Whether this scan, initialized, may be split among threads: a full scan (no index to
+    // follow, no zone map, which leaves few row groups to read, no row groups taken from their
+    // totals) whose filters can run on any thread.
+    bool Splittable() const
+    {
+        return !found_ && !covered_ && zones_.empty() &&
+               std::all_of(plan_.Filters().Get().begin(), plan_.Filters().Get().end(),
+                           [](const ExprPtr &filter) { return RunsOnAnyThread(*filter); });
+    }
+
+    std::uint32_t RowGroupCount() const { return plan_.GetTable().Store().RowGroupCount(); }
+    // Whether it reads records of row-format groups: a row group of those is many pages, each
+    // fetched through the shared pool's mutex, so such a scan gains from a few threads only.
+    bool ReadsRecords() const
+    {
+        const TableStore &store = plan_.GetTable().Store();
+        return std::any_of(stored_columns_.begin(), stored_columns_.end(),
+                           [&](std::uint32_t column) { return store.InRowFormat(column); });
+    }
+
+    // Made on the connection's thread, for one worker.
+    Result<std::unique_ptr<Worker>> MakeWorker() const
+    {
+        auto worker = std::make_unique<Worker>();
+        MAPSQL_ASSIGN_OR_RETURN(worker->filters,
+                                MakeEvaluators(plan_.Filters().Get(), Layout(), context_));
+        worker->batch.Initialize(Types());
+        return worker;
+    }
+
+    // Reads row group `group` into the worker's batch, keeping the rows its filters pass: what
+    // Next does for one row group. False if no row passes. On a worker thread, while the pager's
+    // pool is shared.
+    Result<bool> ReadGroup(std::uint32_t group, Worker &worker) const
+    {
+        DataChunk &out = worker.batch;
+        if (!HasColumnsOf(out))
+        {
+            out.Initialize(Types());
+        }
+        // Again each time: filtering may have replaced the batch's vectors.
+        worker.targets.clear();
+        for (std::size_t c = 0; c < plan_.Columns().size(); ++c)
+        {
+            if (plan_.Columns()[c] != kRowIdColumn)
+            {
+                worker.targets.push_back(&out.columns[c]);
+            }
+        }
+        MAPSQL_RETURN_IF_ERROR(plan_.GetTable().Store().ReadRowGroupInto(
+            group, stored_columns_, worker.targets, worker.row_ids));
+        const std::size_t count = worker.row_ids.size();
+        if (count == 0)
+        {
+            return false;
+        }
+        for (std::size_t c = 0; c < plan_.Columns().size(); ++c)
+        {
+            if (plan_.Columns()[c] == kRowIdColumn)
+            {
+                Vector &column = out.columns[c];
+                column.Reset(count);
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    column.SetInteger(i, static_cast<std::int64_t>(worker.row_ids[i].Value()));
+                }
+            }
+        }
+        out.size = count;
+        return KeepMatching(out, worker.filters);
+    }
 
     bool Reusable() const noexcept override { return true; }
 
@@ -261,17 +381,20 @@ private:
         std::size_t column = 0;
         std::optional<KeyBound> low;
         std::optional<KeyBound> high;
+        std::optional<ZoneMapIndex::EncodedBound> low_key; // encoded once, for every row group
+        std::optional<ZoneMapIndex::EncodedBound> high_key;
     };
 
     // Applies the filters to `out`, keeping the rows that meet them all; false if none does.
-    Result<bool> KeepMatching(DataChunk &out)
+    Result<bool> KeepMatching(DataChunk &out) { return KeepMatching(out, filters_); }
+    static Result<bool> KeepMatching(DataChunk &out, std::vector<ExpressionEvaluator> &filters)
     {
-        if (filters_.empty())
+        if (filters.empty())
         {
             return true;
         }
         Selection rows = Selection::All(out.size);
-        for (ExpressionEvaluator &filter : filters_)
+        for (ExpressionEvaluator &filter : filters)
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, filter.Evaluate(out, rows));
             rows = SelectTrue(*condition, rows);
@@ -292,7 +415,7 @@ private:
     {
         for (const Zone &zone : zones_)
         {
-            if (!zone_map_->MayContain(group, zone.column, zone.low, zone.high))
+            if (!zone_map_->MayContain(group, zone.column, zone.low_key, zone.high_key))
             {
                 return true;
             }
@@ -317,7 +440,7 @@ private:
             zone_map_ = zones;
             for (const ZoneCondition &condition : access.zones)
             {
-                Zone zone{condition.column, std::nullopt, std::nullopt};
+                Zone zone{condition.column, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
                 bool usable = true;
                 if (condition.low)
                 {
@@ -341,6 +464,8 @@ private:
                 }
                 if (usable)
                 {
+                    zone.low_key = ZoneMapIndex::Encode(zone.low);
+                    zone.high_key = ZoneMapIndex::Encode(zone.high);
                     zones_.push_back(std::move(zone));
                 }
             }
@@ -908,52 +1033,24 @@ public:
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
-        if (!prepared_)
-        {
-            MAPSQL_ASSIGN_OR_RETURN(
-                group_exprs_, MakeEvaluators(plan_.Groups().Get(), child_->Layout(), context_));
-            for (const ExprPtr &expr : plan_.Aggregates().Get())
-            {
-                const auto &aggregate = *cast<BoundAggregate>(expr.get());
-                State state;
-                state.aggregate = &aggregate;
-                if (!aggregate.Children().empty())
-                {
-                    MAPSQL_ASSIGN_OR_RETURN(
-                        state.argument, ExpressionEvaluator::Create(aggregate.Child(0),
-                                                                    child_->Layout(), context_));
-                }
-                states_.push_back(std::move(state));
-            }
-            prepared_ = true;
-        }
-        for (ExpressionEvaluator &group : group_exprs_)
-        {
-            group.Reset();
-        }
-        for (State &state : states_)
-        {
-            if (state.argument)
-            {
-                state.argument->Reset();
-                state.extreme = Vector(state.aggregate->Child(0).Type());
-            }
-            state.counts.clear();
-            state.sums.clear();
-            state.float_sums.clear();
-            state.compensation.clear();
-            state.distinct.clear();
-        }
-        groups_ = DataChunk();
-        groups_.Initialize(plan_.Groups().Types());
-        group_of_.clear();
-        group_count_ = 0;
-        totals_filters_.clear();
-        totals_arguments_.clear();
+        MAPSQL_RETURN_IF_ERROR(PrepareFor(child_->Layout()));
+        ResetRun();
         MAPSQL_RETURN_IF_ERROR(PrepareTotals());
-
+        bool done = false;
+        if (ScanOperator *scan = SplittableScan())
+        {
+            MAPSQL_ASSIGN_OR_RETURN(done, RunParallel(*scan));
+            if (!done)
+            {
+                // A worker met an error: run on this thread, which reports it as a one-thread
+                // scan always has.
+                MAPSQL_RETURN_IF_ERROR(child_->Init());
+                ResetRun();
+                MAPSQL_RETURN_IF_ERROR(PrepareTotals());
+            }
+        }
         DataChunk input;
-        while (true)
+        while (!done)
         {
             MAPSQL_ASSIGN_OR_RETURN(const bool more, child_->Next(input));
             if (!more)
@@ -974,6 +1071,64 @@ public:
     Result<bool> Next(DataChunk &out) override { return emitter_.Next(out); }
 
 private:
+    // The evaluators, built once, for input of `layout`.
+    Status PrepareFor(const std::vector<ColumnBinding> &layout)
+    {
+        if (prepared_)
+        {
+            return Status::Ok();
+        }
+        MAPSQL_ASSIGN_OR_RETURN(group_exprs_,
+                                MakeEvaluators(plan_.Groups().Get(), layout, context_));
+        for (const ExprPtr &expr : plan_.Aggregates().Get())
+        {
+            const auto &aggregate = *cast<BoundAggregate>(expr.get());
+            State state;
+            state.aggregate = &aggregate;
+            if (!aggregate.Children().empty())
+            {
+                MAPSQL_ASSIGN_OR_RETURN(state.argument, ExpressionEvaluator::Create(
+                                                            aggregate.Child(0), layout, context_));
+            }
+            states_.push_back(std::move(state));
+        }
+        prepared_ = true;
+        return Status::Ok();
+    }
+
+    // No groups, as a run starts.
+    void ResetRun()
+    {
+        for (ExpressionEvaluator &group : group_exprs_)
+        {
+            group.Reset();
+        }
+        for (State &state : states_)
+        {
+            if (state.argument)
+            {
+                state.argument->Reset();
+                state.extreme = Vector(state.aggregate->Child(0).Type());
+            }
+            state.counts.clear();
+            state.sums.clear();
+            state.float_sums.clear();
+            state.compensation.clear();
+            state.lows.clear();
+            state.highs.clear();
+            state.distinct.clear();
+        }
+        groups_ = DataChunk();
+        groups_.Initialize(plan_.Groups().Types());
+        group_of_.clear();
+        group_count_ = 0;
+        one_key_.clear();
+        one_key_count_ = 0;
+        null_group_.reset();
+        totals_filters_.clear();
+        totals_arguments_.clear();
+    }
+
     struct State
     {
         const BoundAggregate *aggregate = nullptr;
@@ -984,7 +1139,220 @@ private:
         std::vector<double> compensation; // what rounding has lost from float_sums so far
         Vector extreme;                   // min or max so far
         std::vector<std::unordered_set<std::string>> distinct;
+        // A parallel scan's partial (track_prefixes_): the lowest and highest running integer
+        // sum, so that merging finds where a one-thread scan's sum would overflow.
+        std::vector<std::int64_t> lows;
+        std::vector<std::int64_t> highs;
     };
+
+    // ----- Parallel scans -----
+    //
+    // A full scan of many row groups, outside a writing transaction, whose filters, groups and
+    // arguments run on any thread (RunsOnAnyThread), with no DISTINCT aggregate: its row groups
+    // go to worker threads kChunkGroups at a time, each chunk aggregated into a partial operator
+    // of its own, and the partials are merged into this one in chunk order. So groups come out in
+    // the order a one-thread scan finds them, and counts, integer and DECIMAL sums (with where they
+    // overflow), min and max are exactly a one-thread scan's whatever the number of threads; REAL
+    // and DOUBLE sums and averages are added chunk by chunk, so they can differ from a
+    // one-thread scan's in the last bits. A worker that meets an error gives the scan back to
+    // this thread, which runs it as before. The workers read through the connection's pager,
+    // its pool shared for the while (BufferPool::SetShared).
+    static constexpr std::size_t kChunkGroups = 8;
+    static constexpr std::size_t kRecordScanThreads = 4;
+
+    ScanOperator *SplittableScan()
+    {
+        Database *database = context_.GetDatabase();
+        if (database == nullptr || database->ScanThreads() < 2 || database->GetPager().Writing() ||
+            !isa<ScanPlan>(plan_.Children()[0].get()) ||
+            !totals_arguments_.empty()) // whole row groups come from their totals instead
+        {
+            return nullptr;
+        }
+        auto &scan = static_cast<ScanOperator &>(*child_);
+        if (!scan.Splittable() || scan.RowGroupCount() < 2 * kChunkGroups ||
+            !std::all_of(plan_.Groups().Get().begin(), plan_.Groups().Get().end(),
+                         [](const ExprPtr &group) { return RunsOnAnyThread(*group); }))
+        {
+            return nullptr;
+        }
+        for (const State &state : states_)
+        {
+            if (state.aggregate->IsDistinct() ||
+                !std::all_of(state.aggregate->Children().begin(), state.aggregate->Children().end(),
+                             [](const std::unique_ptr<BoundExpr> &argument)
+                             { return RunsOnAnyThread(*argument); }))
+            {
+                return nullptr;
+            }
+        }
+        return &scan;
+    }
+
+    // True when the workers' partials are merged in; false when one met an error.
+    Result<bool> RunParallel(ScanOperator &scan)
+    {
+        const std::size_t count = scan.RowGroupCount();
+        const std::size_t chunks = (count + kChunkGroups - 1) / kChunkGroups;
+        // A scan of records stops gaining past a few threads (measured: 1.6x at 4, less at 8).
+        const std::size_t threads = std::min({context_.GetDatabase()->ScanThreads(), chunks,
+                                              scan.ReadsRecords() ? kRecordScanThreads : chunks});
+        // Everything the workers use is made here, on the connection's thread.
+        std::vector<std::unique_ptr<ScanOperator::Worker>> workers;
+        for (std::size_t t = 0; t < threads; ++t)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<ScanOperator::Worker> worker,
+                                    scan.MakeWorker());
+            workers.push_back(std::move(worker));
+        }
+        std::vector<std::unique_ptr<AggregateOperator>> partials;
+        for (std::size_t c = 0; c < chunks; ++c)
+        {
+            auto partial = std::make_unique<AggregateOperator>(plan_, nullptr, context_);
+            MAPSQL_RETURN_IF_ERROR(partial->PrepareFor(child_->Layout()));
+            partial->ResetRun();
+            partial->track_prefixes_ = true;
+            partials.push_back(std::move(partial));
+        }
+        std::atomic<std::size_t> next{0};
+        std::atomic<bool> failed{false};
+        const auto work = [&](ScanOperator::Worker &worker)
+        {
+            for (std::size_t c = next++; c < chunks && !failed; c = next++)
+            {
+                AggregateOperator &partial = *partials[c];
+                const std::size_t end = std::min(count, (c + 1) * kChunkGroups);
+                for (std::size_t g = c * kChunkGroups; g < end; ++g)
+                {
+                    Result<bool> any = scan.ReadGroup(static_cast<std::uint32_t>(g), worker);
+                    Status status = any.IsOk() && *any
+                                        ? partial.Consume(worker.batch, partial.group_exprs_)
+                                        : any.GetStatus();
+                    if (!status.IsOk())
+                    {
+                        failed = true;
+                        return;
+                    }
+                }
+            }
+        };
+        Pager &pager = context_.GetDatabase()->GetPager();
+        MAPSQL_RETURN_IF_ERROR(pager.StartReading());
+        BufferPool &pool = pager.Cache();
+        pool.SetShared(true);
+        {
+            std::vector<std::thread> running;
+            for (std::size_t t = 1; t < threads; ++t)
+            {
+                running.emplace_back(work, std::ref(*workers[t]));
+            }
+            work(*workers[0]);
+            for (std::thread &thread : running)
+            {
+                thread.join();
+            }
+        }
+        pool.SetShared(false);
+        if (failed)
+        {
+            return false;
+        }
+        for (const std::unique_ptr<AggregateOperator> &partial : partials)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const bool merged, Merge(*partial));
+            if (!merged)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Adds a later chunk's partial: its groups in their order (new ones after this operator's),
+    // then each aggregate's state. False where a one-thread scan would have failed (an integer
+    // sum overflowing), for it to fail there.
+    Result<bool> Merge(AggregateOperator &part)
+    {
+        if (part.group_count_ == 0)
+        {
+            return true;
+        }
+        row_groups_.resize(part.group_count_);
+        if (plan_.Groups().size() == 0)
+        {
+            if (group_count_ == 0)
+            {
+                AddGroup();
+                group_of_.emplace(std::string(), 0);
+            }
+            row_groups_[0] = 0;
+        }
+        else if (plan_.Groups().size() == 1)
+        {
+            FindGroups(part.groups_.columns[0], part.group_count_);
+        }
+        else
+        {
+            std::string key;
+            for (std::size_t g = 0; g < part.group_count_; ++g)
+            {
+                key.clear();
+                for (const Vector &column : part.groups_.columns)
+                {
+                    AppendKey(column, g, key);
+                }
+                auto [found, added] = group_of_.try_emplace(key, group_count_);
+                if (added)
+                {
+                    AddGroup();
+                    for (std::size_t k = 0; k < part.groups_.columns.size(); ++k)
+                    {
+                        groups_.columns[k].AppendRow(part.groups_.columns[k], g);
+                    }
+                    ++groups_.size;
+                }
+                row_groups_[g] = static_cast<std::uint32_t>(found->second);
+            }
+        }
+        for (std::size_t a = 0; a < states_.size(); ++a)
+        {
+            State &into = states_[a];
+            const State &from = part.states_[a];
+            const AggregateKind kind = into.aggregate->Aggregate();
+            for (std::size_t g = 0; g < part.group_count_; ++g)
+            {
+                const std::size_t to = row_groups_[g];
+                into.counts[to] += from.counts[g];
+                if (kind == AggregateKind::kMin || kind == AggregateKind::kMax)
+                {
+                    if (from.extreme.IsNull(g))
+                    {
+                        continue;
+                    }
+                    const bool first = into.extreme.IsNull(to);
+                    const int order = first ? 0 : CompareRows(from.extreme, g, into.extreme, to);
+                    if (first || (kind == AggregateKind::kMin ? order < 0 : order > 0))
+                    {
+                        into.extreme.CopyRow(from.extreme, g, to);
+                    }
+                    continue;
+                }
+                if (kind == AggregateKind::kSum || kind == AggregateKind::kAvg)
+                {
+                    std::int64_t check = 0;
+                    if (!CheckedAdd(into.sums[to], from.lows[g], check) ||
+                        !CheckedAdd(into.sums[to], from.highs[g], check) ||
+                        !CheckedAdd(into.sums[to], from.sums[g], into.sums[to]))
+                    {
+                        return false;
+                    }
+                    AddFloat(into, to, from.float_sums[g]);
+                    AddFloat(into, to, from.compensation[g]);
+                }
+            }
+        }
+        return true;
+    }
 
     // ----- Whole row groups from their totals (TableStore::Totals) -----
     //
@@ -1228,6 +1596,11 @@ private:
             state.sums.push_back(0);
             state.float_sums.push_back(0);
             state.compensation.push_back(0);
+            if (track_prefixes_)
+            {
+                state.lows.push_back(0);
+                state.highs.push_back(0);
+            }
             state.extreme.Resize(group_count_ + 1);
             if (state.aggregate->IsDistinct())
             {
@@ -1271,6 +1644,16 @@ private:
         }
         // Each row's group first, then each aggregate over the whole batch.
         row_groups_.resize(input.size);
+        if (keys.size() == 1)
+        {
+            FindGroups(*keys[0], input.size);
+            for (std::size_t a = 0; a < states_.size(); ++a)
+            {
+                MAPSQL_RETURN_IF_ERROR(
+                    UpdateBatch(states_[a], arguments[a], input.size, row_groups_));
+            }
+            return Status::Ok();
+        }
         std::string key;
         for (std::size_t row = 0; row < input.size; ++row)
         {
@@ -1296,6 +1679,159 @@ private:
             MAPSQL_RETURN_IF_ERROR(UpdateBatch(states_[a], arguments[a], input.size, row_groups_));
         }
         return Status::Ok();
+    }
+
+    // ----- One GROUP BY column -----
+    //
+    // Most GROUP BYs have one column. Its rows find their groups in a table of their own: open
+    // addressing on a hash of the value (an integer, a float's bits with -0 as 0, or a string's
+    // bytes), each slot holding the hash and the group, and a string compared with the group's
+    // own copy in groups_. That is what building an AppendKey string per row and looking it up
+    // in group_of_ gives, without the string or the node it allocates per group.
+    struct OneKeySlot
+    {
+        std::uint64_t hash = 0;
+        std::uint32_t group = 0; // + 1; 0 for an empty slot
+    };
+
+    static std::uint64_t MixBits(std::uint64_t bits) noexcept
+    {
+        bits ^= bits >> 33;
+        bits *= 0xff51afd7ed558ccdull;
+        bits ^= bits >> 33;
+        return bits | 1; // never 0, so a hash can't look like an empty slot's
+    }
+
+    // A hash of a string's bytes, eight at a time: group keys are mostly short, and calling the
+    // standard library's hash for each row cost a sixth of a GROUP BY.
+    static std::uint64_t HashBytes(std::string_view text) noexcept
+    {
+        // Fixed-size loads only (overlapping at the ends), which compile to plain moves.
+        const auto load64 = [&](std::size_t at)
+        {
+            std::uint64_t word = 0;
+            std::memcpy(&word, text.data() + at, 8);
+            return word;
+        };
+        const auto load32 = [&](std::size_t at)
+        {
+            std::uint32_t word = 0;
+            std::memcpy(&word, text.data() + at, 4);
+            return std::uint64_t{word};
+        };
+        const std::size_t n = text.size();
+        std::uint64_t hash = n * 0x9e3779b97f4a7c15ull;
+        if (n >= 8)
+        {
+            for (std::size_t i = 0; i + 8 < n; i += 8)
+            {
+                hash = MixBits(hash ^ load64(i));
+            }
+            hash ^= load64(n - 8);
+        }
+        else if (n >= 4)
+        {
+            hash ^= load32(0) | load32(n - 4) << 32;
+        }
+        else if (n > 0)
+        {
+            const auto byte = [&](std::size_t at)
+            { return std::uint64_t{static_cast<unsigned char>(text[at])}; };
+            hash ^= byte(0) | byte(n / 2) << 8 | byte(n - 1) << 16;
+        }
+        return MixBits(hash);
+    }
+
+    static bool SameBytes(std::string_view a, std::string_view b) noexcept
+    {
+        return a.size() == b.size() &&
+               (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
+    }
+
+    // The bits two values share exactly when AppendKey makes them the same key.
+    static std::uint64_t KeyBits(const Vector &key, std::size_t row) noexcept
+    {
+        if (key.Physical() == PhysicalType::kInteger)
+        {
+            return static_cast<std::uint64_t>(key.GetInteger(row));
+        }
+        const double value = key.GetFloat(row);
+        return std::bit_cast<std::uint64_t>(value == 0 ? 0.0 : value);
+    }
+
+    // Sets row_groups_ for rows 0 to `rows` - 1, adding groups as new values appear.
+    void FindGroups(const Vector &key, std::size_t rows)
+    {
+        const bool strings = key.Physical() == PhysicalType::kString;
+        for (std::size_t row = 0; row < rows; ++row)
+        {
+            if (key.IsNull(row))
+            {
+                if (!null_group_)
+                {
+                    null_group_ = NewGroup(key, row);
+                }
+                row_groups_[row] = *null_group_;
+                continue;
+            }
+            const std::uint64_t bits = strings ? 0 : KeyBits(key, row);
+            const std::uint64_t hash = strings ? HashBytes(key.GetString(row)) : MixBits(bits);
+            if (2 * (one_key_count_ + 1) > one_key_.size())
+            {
+                GrowOneKey();
+            }
+            const std::size_t mask = one_key_.size() - 1;
+            std::size_t i = static_cast<std::size_t>(hash) & mask;
+            while (true)
+            {
+                OneKeySlot &slot = one_key_[i];
+                if (slot.group == 0)
+                {
+                    slot = {hash, NewGroup(key, row) + 1};
+                    ++one_key_count_;
+                    row_groups_[row] = slot.group - 1;
+                    break;
+                }
+                if (slot.hash == hash &&
+                    (strings ? SameBytes(groups_.columns[0].GetString(slot.group - 1),
+                                         key.GetString(row))
+                             : !groups_.columns[0].IsNull(slot.group - 1) &&
+                                   KeyBits(groups_.columns[0], slot.group - 1) == bits))
+                {
+                    row_groups_[row] = slot.group - 1;
+                    break;
+                }
+                i = (i + 1) & mask;
+            }
+        }
+    }
+
+    std::uint32_t NewGroup(const Vector &key, std::size_t row)
+    {
+        const auto group = static_cast<std::uint32_t>(AddGroup());
+        groups_.columns[0].AppendRow(key, row);
+        ++groups_.size;
+        return group;
+    }
+
+    void GrowOneKey()
+    {
+        std::vector<OneKeySlot> old = std::move(one_key_);
+        one_key_.assign(std::max<std::size_t>(64, old.size() * 2), OneKeySlot{});
+        const std::size_t mask = one_key_.size() - 1;
+        for (const OneKeySlot &slot : old)
+        {
+            if (slot.group == 0)
+            {
+                continue;
+            }
+            std::size_t i = static_cast<std::size_t>(slot.hash) & mask;
+            while (one_key_[i].group != 0)
+            {
+                i = (i + 1) & mask;
+            }
+            one_key_[i] = slot;
+        }
     }
 
     // Update() for rows 0 to `rows` - 1 of a batch, row i going to group `groups[i]` (or to group
@@ -1359,6 +1895,11 @@ private:
             else if (!CheckedAdd(state.sums[group], values->GetInteger(row), state.sums[group]))
             {
                 return OutOfRangeError(state.aggregate->ToString(), state.aggregate->Type());
+            }
+            else if (track_prefixes_)
+            {
+                state.lows[group] = std::min(state.lows[group], state.sums[group]);
+                state.highs[group] = std::max(state.highs[group], state.sums[group]);
             }
         }
         return Status::Ok();
@@ -1530,7 +2071,11 @@ private:
     DataChunk groups_; // one row per group: its group values
     std::vector<ExpressionEvaluator> group_exprs_;
     bool prepared_ = false;
+    bool track_prefixes_ = false;           // a parallel scan's partial: State::lows and highs kept
     std::vector<std::uint32_t> row_groups_; // Consume's: each row's group
+    std::vector<OneKeySlot> one_key_;       // FindGroups' table, a power of two of slots
+    std::size_t one_key_count_ = 0;
+    std::optional<std::uint32_t> null_group_; // the group of NULL, with one GROUP BY column
     std::vector<State> states_;
     std::unordered_map<std::string, std::size_t> group_of_;
     std::size_t group_count_ = 0;
