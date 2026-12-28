@@ -220,8 +220,8 @@ private:
         ColumnTotals totals;
     };
     std::unordered_map<std::uint64_t, KeptTotals> totals_;
-    std::vector<bool> whole_row_group_;  // per column group: it holds every column, in order
-    std::vector<std::byte> encoded_;     // AppendRecord's, kept between appends
+    std::vector<bool> whole_row_group_; // per column group: it holds every column, in order
+    std::vector<std::byte> encoded_;    // AppendRecord's, kept between appends
     Status broken_;
 };
 

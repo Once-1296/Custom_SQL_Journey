@@ -122,9 +122,9 @@ struct TableChanges
     // Whether a replaced row's `columns` are its stored ones, as far as `written` tells.
     bool KeepsColumns(std::span<const std::uint32_t> columns) const
     {
-        return written && std::none_of(columns.begin(), columns.end(), [&](std::uint32_t column)
-                                       { return std::ranges::find(*written, column) !=
-                                                written->end(); });
+        return written &&
+               std::none_of(columns.begin(), columns.end(), [&](std::uint32_t column)
+                            { return std::ranges::find(*written, column) != written->end(); });
     }
 
     // Whether the statement leaves the stored row as it is.
@@ -217,10 +217,10 @@ public:
             {
                 if (!changes.deleted.contains(id))
                 {
-                    MAPSQL_RETURN_IF_ERROR(
-                        (changes.written ? table->Update(RowId(id), row, *changes.written)
-                                         : table->Update(RowId(id), row))
-                            .GetStatus());
+                    MAPSQL_RETURN_IF_ERROR((changes.written
+                                                ? table->Update(RowId(id), row, *changes.written)
+                                                : table->Update(RowId(id), row))
+                                               .GetStatus());
                 }
             }
             for (const Row &row : changes.inserted)
@@ -668,10 +668,9 @@ Status ChangeApplier::Apply(PlanKind kind, Table &table, std::span<const RowId> 
                 MAPSQL_RETURN_IF_ERROR(table.Insert(rows[i]).GetStatus());
                 break;
             case PlanKind::kUpdate:
-                MAPSQL_RETURN_IF_ERROR(
-                    (written.empty() ? table.Update(ids[i], rows[i])
-                                     : table.Update(ids[i], rows[i], written))
-                        .GetStatus());
+                MAPSQL_RETURN_IF_ERROR((written.empty() ? table.Update(ids[i], rows[i])
+                                                        : table.Update(ids[i], rows[i], written))
+                                           .GetStatus());
                 break;
             default:
                 MAPSQL_RETURN_IF_ERROR(table.Delete(ids[i]));

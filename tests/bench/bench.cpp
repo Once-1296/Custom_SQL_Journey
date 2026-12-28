@@ -414,10 +414,7 @@ public:
         : conn_(conn), name_(std::move(name)), values_(static_cast<std::size_t>(parameters))
     {
     }
-    ~PostgresStatement() override
-    {
-        PQclear(PQexec(conn_, ("DEALLOCATE " + name_).c_str()));
-    }
+    ~PostgresStatement() override { PQclear(PQexec(conn_, ("DEALLOCATE " + name_).c_str())); }
 
     void Int(int index, std::int64_t value) override { Set(index, std::to_string(value)); }
     void Double(int index, double value) override
@@ -1430,8 +1427,8 @@ int main(int argc, char **argv)
     }
     if (engines.empty())
     {
-        engines = suite == "wide"
-                      ? std::vector<std::string>{"row", "column", "hybrid", "sqlite", "sqlite-rowid"}
+        engines = suite == "wide" ? std::vector<std::string>{"row", "column", "hybrid", "sqlite",
+                                                             "sqlite-rowid"}
                   : suite == "timeseries"
                       ? std::vector<std::string>{"row", "column", "sqlite"}
                       : std::vector<std::string>{"row", "column", "pax", "sqlite", "sqlite-rowid"};
@@ -1534,9 +1531,8 @@ int main(int argc, char **argv)
             std::printf("\n");
         }
         // The answers must match across engines: SQLite's are the reference when it ran.
-        const auto reference =
-            std::find_if(runs.begin(), runs.end(),
-                         [](const auto &run) { return run.first.starts_with("SQLite"); });
+        const auto reference = std::find_if(runs.begin(), runs.end(), [](const auto &run)
+                                            { return run.first.starts_with("SQLite"); });
         const std::string reference_name =
             reference != runs.end() ? reference->first : runs.back().first;
         for (const auto &[question, expected] :
@@ -1547,9 +1543,8 @@ int main(int argc, char **argv)
                 const double got = results.answers.at(question);
                 if (std::fabs(got - expected) > 1e-6 * std::max(1.0, std::fabs(expected)))
                 {
-                    std::printf("\n**Disagreement**: %s gives %.6f for %s, %s %.6f\n",
-                                name.c_str(), got, question.c_str(), reference_name.c_str(),
-                                expected);
+                    std::printf("\n**Disagreement**: %s gives %.6f for %s, %s %.6f\n", name.c_str(),
+                                got, question.c_str(), reference_name.c_str(), expected);
                     agreed = false;
                 }
             }

@@ -250,7 +250,8 @@ Usage Now()
 #ifndef _WIN32
     rusage r{};
     getrusage(RUSAGE_SELF, &r);
-    usage.user = static_cast<double>(r.ru_utime.tv_sec) + static_cast<double>(r.ru_utime.tv_usec) / 1e6;
+    usage.user =
+        static_cast<double>(r.ru_utime.tv_sec) + static_cast<double>(r.ru_utime.tv_usec) / 1e6;
     usage.system =
         static_cast<double>(r.ru_stime.tv_sec) + static_cast<double>(r.ru_stime.tv_usec) / 1e6;
     usage.max_rss_mb = static_cast<double>(r.ru_maxrss) / 1024.0;
@@ -469,8 +470,7 @@ int main(int argc, char **argv)
     }
     else if (w == "index")
     {
-        workload = {"SELECT count(*) FROM sales WHERE customer = ?", 100000,
-                    [&](std::int64_t i)
+        workload = {"SELECT count(*) FROM sales WHERE customer = ?", 100000, [&](std::int64_t i)
                     {
                         engine->Int(1, i % (rows / 10 + 1));
                         return engine->Run();
@@ -564,9 +564,9 @@ int main(int argc, char **argv)
     {
         engine->Prepare(workload.sql);
     }
-    const std::int64_t iterations = options.iterations >= 0 ? options.iterations
-                                                            : workload.iterations;
-    const std::int64_t warmup = loads ? 0
+    const std::int64_t iterations =
+        options.iterations >= 0 ? options.iterations : workload.iterations;
+    const std::int64_t warmup = loads                 ? 0
                                 : options.warmup >= 0 ? options.warmup
                                                       : iterations / 10 + 1;
     for (std::int64_t i = 0; i < warmup; ++i)
@@ -587,9 +587,10 @@ int main(int argc, char **argv)
     const double operations = loads && w != "insert1" ? static_cast<double>(rows * iterations)
                                                       : static_cast<double>(iterations);
     std::printf("%s %s %s: %lld rows, %lld iterations, %.3f s, %.1f ops/s (answer %.6g)\n",
-                options.engine.c_str(), options.engine == "sqlite" ? "sqlite" : options.layout.c_str(),
-                w.c_str(), static_cast<long long>(rows), static_cast<long long>(iterations),
-                seconds, seconds > 0 ? operations / seconds : 0.0, sink);
+                options.engine.c_str(),
+                options.engine == "sqlite" ? "sqlite" : options.layout.c_str(), w.c_str(),
+                static_cast<long long>(rows), static_cast<long long>(iterations), seconds,
+                seconds > 0 ? operations / seconds : 0.0, sink);
     std::fprintf(stderr, "usage: user %.3f s, kernel %.3f s, max RSS %.1f MB\n",
                  after.user - before.user, after.system - before.system, after.max_rss_mb);
     return 0;

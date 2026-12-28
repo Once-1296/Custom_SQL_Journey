@@ -411,9 +411,8 @@ Status TableStore::AppendRecord(std::uint32_t group, std::span<const Value> valu
                                 PageId &last)
 {
     std::vector<std::byte> &record = encoded_;
-    MAPSQL_RETURN_IF_ERROR(record_formats_[group].EncodeInto(values, pager_, record,
-                                                             MaxRecordSize(group),
-                                                             LargestInlineValue()));
+    MAPSQL_RETURN_IF_ERROR(record_formats_[group].EncodeInto(
+        values, pager_, record, MaxRecordSize(group), LargestInlineValue()));
     if (last.IsValid())
     {
         MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(last, PageType::kRowBlock));
@@ -1175,7 +1174,8 @@ Result<TableStore::Located> TableStore::Locate(std::uint32_t row_group, const Ro
         PageId next;
         if (layout_.groups[group].format == GroupFormat::kRow)
         {
-            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(at.page, PageType::kRowBlock));
+            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page,
+                                    pager_.Read(at.page, PageType::kRowBlock));
             const SlottedPageView view(page.Data());
             rows = view.SlotCount();
             next = view.NextPage();
@@ -1255,9 +1255,9 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
                 {
                     continue;
                 }
-                MAPSQL_ASSIGN_OR_RETURN(const bool can,
-                                        ColumnPage::CanOverwrite(page.Data(), group_types_[g],
-                                                                 places_[column].index));
+                MAPSQL_ASSIGN_OR_RETURN(
+                    const bool can,
+                    ColumnPage::CanOverwrite(page.Data(), group_types_[g], places_[column].index));
                 if (!can)
                 {
                     MAPSQL_RETURN_IF_ERROR(undo());
@@ -1271,9 +1271,9 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
         {
             values.push_back(row[column]);
         }
-        MAPSQL_ASSIGN_OR_RETURN(std::vector<std::byte> record,
-                                record_formats_[g].Encode(values, pager_, MaxRecordSize(g),
-                                                          LargestInlineValue()));
+        MAPSQL_ASSIGN_OR_RETURN(
+            std::vector<std::byte> record,
+            record_formats_[g].Encode(values, pager_, MaxRecordSize(g), LargestInlineValue()));
         MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(at.page, PageType::kRowBlock));
         const SlottedPageView view(page.Data());
         records.push_back({g, at, std::move(record)});
@@ -1295,7 +1295,8 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
     {
         for (const NewRecord &made : records)
         {
-            MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(made.at.page, PageType::kRowBlock));
+            MAPSQL_ASSIGN_OR_RETURN(WriteGuard page,
+                                    pager_.Write(made.at.page, PageType::kRowBlock));
             SlottedPage slotted(page.Data());
             const auto slot = static_cast<std::uint16_t>(made.at.offset);
             MAPSQL_ASSIGN_OR_RETURN(const std::span<const std::byte> cell, slotted.Get(slot));
@@ -1324,9 +1325,8 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
                 }
                 MAPSQL_ASSIGN_OR_RETURN(const StoredValue stored,
                                         Store(row[column], group_types_[g][places_[column].index]));
-                MAPSQL_RETURN_IF_ERROR(ColumnPage::Overwrite(page.Data(), group_types_[g],
-                                                             places_[column].index, at.offset,
-                                                             stored));
+                MAPSQL_RETURN_IF_ERROR(ColumnPage::Overwrite(
+                    page.Data(), group_types_[g], places_[column].index, at.offset, stored));
             }
             // The last page's decoded copy, which appends extend, would bring the old value back.
             tails_[g].reset();

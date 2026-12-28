@@ -95,6 +95,7 @@ int fstat(int fd, struct stat *status)
 
 __attribute__((destructor)) static void Report(void)
 {
-    fprintf(stderr, "syscalls: pread %lu (%lu MB), pwrite %lu (%lu MB), sync %lu, fcntl %lu, fstat %lu\n",
+    fprintf(stderr,
+            "syscalls: pread %lu (%lu MB), pwrite %lu (%lu MB), sync %lu, fcntl %lu, fstat %lu\n",
             preads, read_bytes >> 20, pwrites, written_bytes >> 20, syncs, fcntls, fstats);
 }

@@ -41,7 +41,8 @@ TEST(PageTableTest, StaysCorrectUnderRandomInsertsAndErases)
     const std::uint64_t seed = test::TestSeed();
     SCOPED_TRACE(test::DescribeSeed(seed));
     std::mt19937_64 rng(seed);
-    for (const std::size_t frames : {std::size_t{1}, std::size_t{7}, std::size_t{8}, std::size_t{100}})
+    for (const std::size_t frames :
+         {std::size_t{1}, std::size_t{7}, std::size_t{8}, std::size_t{100}})
     {
         PageTable table(frames);
         std::unordered_map<std::uint32_t, std::uint32_t> model;
@@ -65,7 +66,8 @@ TEST(PageTableTest, StaysCorrectUnderRandomInsertsAndErases)
             for (std::uint32_t p = 1; p <= pages; ++p)
             {
                 const auto it = model.find(p);
-                ASSERT_EQ(table.Find(PageId(p)), it == model.end() ? FrameId() : FrameId(it->second))
+                ASSERT_EQ(table.Find(PageId(p)),
+                          it == model.end() ? FrameId() : FrameId(it->second))
                     << "frames " << frames << ", step " << step << ", page " << p;
             }
         }

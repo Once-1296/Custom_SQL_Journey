@@ -351,8 +351,9 @@ TEST(TableStoreTest, ReplaceChangesARowWhereItIsWhenItCan)
                           Row(i, "row " + std::to_string(i), false));
             }
         }
-        EXPECT_EQ(store->Replace(RowId(99), flagged, std::vector<std::uint32_t>{0}).GetStatus().Code(),
-                  ErrorCode::kNotFound);
+        EXPECT_EQ(
+            store->Replace(RowId(99), flagged, std::vector<std::uint32_t>{0}).GetStatus().Code(),
+            ErrorCode::kNotFound);
     }
 }
 
@@ -370,7 +371,8 @@ TEST(TableStoreTest, ReplaceFreesWhatTheOldRecordHeld)
     for (int round = 0; round < 30; ++round)
     {
         const std::size_t length = round % 3 == 0 ? 3000 : round % 3 == 1 ? 100 : 5;
-        const std::vector<Value> next = Row(3, std::string(length, static_cast<char>('a' + round % 26)), round % 2 == 0);
+        const std::vector<Value> next =
+            Row(3, std::string(length, static_cast<char>('a' + round % 26)), round % 2 == 0);
         const bool replaced = store->Replace(RowId(3), next, Changed(next, current)).Value();
         std::vector<Value> got;
         ASSERT_TRUE(store->Get(RowId(3), AllColumns(3), got).IsOk());

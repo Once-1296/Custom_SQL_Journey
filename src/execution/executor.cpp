@@ -912,8 +912,8 @@ public:
         MAPSQL_RETURN_IF_ERROR(child_->Init());
         if (!prepared_)
         {
-            MAPSQL_ASSIGN_OR_RETURN(group_exprs_, MakeEvaluators(plan_.Groups().Get(),
-                                                                 child_->Layout(), context_));
+            MAPSQL_ASSIGN_OR_RETURN(
+                group_exprs_, MakeEvaluators(plan_.Groups().Get(), child_->Layout(), context_));
             for (const ExprPtr &expr : plan_.Aggregates().Get())
             {
                 const auto &aggregate = *cast<BoundAggregate>(expr.get());
@@ -921,9 +921,9 @@ public:
                 state.aggregate = &aggregate;
                 if (!aggregate.Children().empty())
                 {
-                    MAPSQL_ASSIGN_OR_RETURN(state.argument,
-                                            ExpressionEvaluator::Create(aggregate.Child(0),
-                                                                        child_->Layout(), context_));
+                    MAPSQL_ASSIGN_OR_RETURN(
+                        state.argument, ExpressionEvaluator::Create(aggregate.Child(0),
+                                                                    child_->Layout(), context_));
                 }
                 states_.push_back(std::move(state));
             }

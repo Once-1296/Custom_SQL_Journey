@@ -652,8 +652,7 @@ Result<RowId> Table::UpdateColumns(RowId id, std::span<const Value> row,
         return std::any_of(columns.begin(), columns.end(), [&](std::uint32_t column)
                            { return std::ranges::find(changed, column) != changed.end(); });
     };
-    if (std::none_of(indexes_.begin(), indexes_.end(),
-                     [&](const std::unique_ptr<TableIndex> &index)
+    if (std::none_of(indexes_.begin(), indexes_.end(), [&](const std::unique_ptr<TableIndex> &index)
                      { return index->Kind() != IndexKind::kZoneMap && covers(index); }))
     {
         MAPSQL_ASSIGN_OR_RETURN(const bool replaced, store_->Replace(id, row, changed));

@@ -449,8 +449,8 @@ TEST(BTreeTest, NodesWithoutTheHintAreStillSearched)
         ASSERT_EQ(tree.Find(Key(n * 7 % 2000)).Value(), static_cast<std::uint64_t>(n)) << n;
     }
     std::vector<std::uint64_t> visited;
-    ASSERT_TRUE(tree.VisitRange(Key(100), Key(110), [&](std::uint64_t v) { visited.push_back(v); })
-                    .IsOk());
+    ASSERT_TRUE(
+        tree.VisitRange(Key(100), Key(110), [&](std::uint64_t v) { visited.push_back(v); }).IsOk());
     EXPECT_EQ(visited.size(), 10u);
     EXPECT_EQ(tree.Check().Value(), 2000u);
 }

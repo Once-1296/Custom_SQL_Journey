@@ -92,7 +92,7 @@ TEST(Crc32cTest, LongDataGivesTheSameCrcInBlocksOfLanes)
     SCOPED_TRACE(test::DescribeSeed(seed));
     std::mt19937_64 rng(seed);
     const std::vector<std::byte> data = test::RandomBytes(rng, 3 * 8192 + 64);
-    const std::vector<std::size_t> lengths = {2039, 2040, 2041, 2047, 2048, 4079, 4080, 4081,
+    const std::vector<std::size_t> lengths = {2039, 2040, 2041, 2047, 2048, 4079,  4080,    4081,
                                               4092, 4096, 6120, 8188, 8192, 16380, 3 * 8192};
     for (const std::size_t length : lengths)
     {
