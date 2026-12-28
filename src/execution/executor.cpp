@@ -15,6 +15,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace mapsql
 {
@@ -37,6 +38,22 @@ void Gather(const DataChunk &input, std::span<const std::uint32_t> rows, DataChu
         out.columns.push_back(std::move(copy));
     }
     out.size = rows.size();
+}
+
+// Copies rows `begin` to `end` (not included) of `input` into `out`, replacing its contents.
+void GatherRange(const DataChunk &input, std::size_t begin, std::size_t end, DataChunk &out)
+{
+    out.columns.clear();
+    for (const Vector &column : input.columns)
+    {
+        Vector copy(column.Type(), end - begin);
+        for (std::size_t i = begin; i < end; ++i)
+        {
+            copy.CopyRow(column, i, i - begin);
+        }
+        out.columns.push_back(std::move(copy));
+    }
+    out.size = end - begin;
 }
 
 std::vector<std::uint32_t> RowList(const Selection &rows)
@@ -131,7 +148,11 @@ public:
     Status Init() override
     {
         group_ = 0;
-        found_.reset();
+        if (found_)
+        {
+            spare_ids_ = std::move(*found_); // its memory serves the next run
+            found_.reset();
+        }
         next_found_ = 0;
         zone_map_ = nullptr;
         zones_.clear();
@@ -480,7 +501,8 @@ private:
             }
             return Status::Ok();
         }
-        std::vector<Value> equal;
+        std::vector<Value> &equal = equal_;
+        equal.clear();
         for (std::size_t i = 0; i < access.equal.size(); ++i)
         {
             MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> value, exactly(access.equal[i], i));
@@ -492,16 +514,21 @@ private:
             equal.push_back(std::move(*value));
         }
         const std::size_t next = equal.size();
+        std::vector<RowId> &ids = spare_ids_;
+        ids.clear();
+        // Appends the rows found to `ids`.
         const auto find = [&](const std::optional<KeyBound> &low,
-                              const std::optional<KeyBound> &high) -> Result<std::vector<RowId>>
+                              const std::optional<KeyBound> &high) -> Status
         {
             if (auto *tree = dyn_cast<BTreeIndex>(access.index))
             {
-                return tree->Find(equal, low, high);
+                return tree->FindInto(equal, low, high, ids);
             }
-            return cast<HashTableIndex>(access.index)->Find(equal);
+            MAPSQL_ASSIGN_OR_RETURN(const std::vector<RowId> more,
+                                    cast<HashTableIndex>(access.index)->Find(equal));
+            ids.insert(ids.end(), more.begin(), more.end());
+            return Status::Ok();
         };
-        std::vector<RowId> ids;
         if (access.in.size() > 0)
         {
             for (std::size_t i = 0; i < access.in.size(); ++i)
@@ -512,8 +539,7 @@ private:
                     continue;
                 }
                 equal.push_back(std::move(*value));
-                MAPSQL_ASSIGN_OR_RETURN(const std::vector<RowId> more, find({}, {}));
-                ids.insert(ids.end(), more.begin(), more.end());
+                MAPSQL_RETURN_IF_ERROR(find({}, {}));
                 equal.pop_back();
             }
         }
@@ -539,12 +565,12 @@ private:
                 }
                 high = KeyBound{std::move(*value), access.high_inclusive};
             }
-            MAPSQL_ASSIGN_OR_RETURN(ids, find(low, high));
+            MAPSQL_RETURN_IF_ERROR(find(low, high));
         }
         // In ID order, as a full scan would give them.
         std::sort(ids.begin(), ids.end());
         ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-        found_ = std::move(ids);
+        found_.emplace(std::move(ids));
         return Status::Ok();
     }
 
@@ -558,6 +584,8 @@ private:
     CoveredGroups covered_;
     bool prepared_ = false;                   // stored_columns_ and filters_ are made
     std::optional<std::vector<RowId>> found_; // the rows an index found
+    std::vector<RowId> spare_ids_;            // found_'s memory between runs
+    std::vector<Value> equal_;                // an index access's key values, kept for the same
     std::size_t next_found_ = 0;
     const ZoneMapIndex *zone_map_ = nullptr;
     std::vector<Zone> zones_;
@@ -765,11 +793,13 @@ public:
         {
             return false;
         }
-        out.columns.clear();
-        for (ExpressionEvaluator &expr : exprs_)
+        // Copied into the vectors `out` already has, which keeps their memory from batch to
+        // batch and from run to run.
+        out.columns.resize(exprs_.size());
+        for (std::size_t i = 0; i < exprs_.size(); ++i)
         {
-            MAPSQL_ASSIGN_OR_RETURN(const Vector *column, expr.Evaluate(input_));
-            out.columns.push_back(*column);
+            MAPSQL_ASSIGN_OR_RETURN(const Vector *column, exprs_[i].Evaluate(input_));
+            out.columns[i] = *column;
         }
         out.size = input_.size;
         return true;
@@ -885,6 +915,41 @@ private:
 
 // ----- Operators that read all their input first ----------------------------------------------
 
+// Every row of an operator's output, into `all`, with `batch` for each batch the operator gives:
+// both keep their vectors' memory, which a kept plan's next run fills again.
+Status DrainInto(PhysicalOperator &op, DataChunk &all, DataChunk &batch)
+{
+    bool first = true;
+    while (true)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const bool more, op.Next(batch));
+        if (!more)
+        {
+            break;
+        }
+        if (first && batch.columns.size() == op.Types().size())
+        {
+            std::swap(all, batch); // the first batch is taken as it is, not row by row
+            first = false;
+            continue;
+        }
+        if (first)
+        {
+            all.Initialize(op.Types());
+            first = false;
+        }
+        for (std::size_t row = 0; row < batch.size; ++row)
+        {
+            all.AppendRow(batch, row);
+        }
+    }
+    if (first)
+    {
+        all.Initialize(op.Types()); // no batch came
+    }
+    return Status::Ok();
+}
+
 // Every row of an operator's output, in one chunk.
 Result<DataChunk> Drain(PhysicalOperator &op)
 {
@@ -918,17 +983,43 @@ public:
     {
         rows_ = std::move(rows);
         order_ = std::move(order);
+        in_order_ = false;
+        count_ = order_.size();
+        next_ = 0;
+    }
+    // Every row of `rows`, in order. The chunks are swapped, so `rows` gets the emitter's last
+    // one, whose vectors the caller can fill again; and rows that fit one batch go out the same
+    // way, swapped rather than copied.
+    void SwapIn(DataChunk &rows)
+    {
+        std::swap(rows_, rows);
+        order_.clear();
+        in_order_ = true;
+        count_ = rows_.size;
         next_ = 0;
     }
 
     bool Next(DataChunk &out)
     {
-        if (next_ >= order_.size())
+        if (next_ >= count_)
         {
             return false;
         }
-        const std::size_t end = std::min(order_.size(), next_ + kBatchSize);
-        Gather(rows_, std::span(order_).subspan(next_, end - next_), out);
+        if (in_order_ && next_ == 0 && count_ <= kBatchSize)
+        {
+            std::swap(out, rows_);
+            next_ = count_;
+            return true;
+        }
+        const std::size_t end = std::min(count_, next_ + kBatchSize);
+        if (in_order_)
+        {
+            GatherRange(rows_, next_, end, out);
+        }
+        else
+        {
+            Gather(rows_, std::span(order_).subspan(next_, end - next_), out);
+        }
         next_ = end;
         return true;
     }
@@ -936,6 +1027,8 @@ public:
 private:
     DataChunk rows_;
     std::vector<std::uint32_t> order_;
+    bool in_order_ = false; // SwapIn's: every row in order, with no order_
+    std::size_t count_ = 0; // the rows to hand out
     std::size_t next_ = 0;
 };
 
@@ -1032,7 +1125,7 @@ class AggregateOperator final : public PhysicalOperator
 public:
     AggregateOperator(const AggregatePlan &plan, OperatorPtr child, ExecutionContext &context)
         : PhysicalOperator(plan.Bindings(), plan.Types()), plan_(plan), child_(std::move(child)),
-          context_(context)
+          context_(context), group_types_(plan.Groups().Types())
     {
     }
 
@@ -1058,22 +1151,21 @@ public:
                 MAPSQL_RETURN_IF_ERROR(PrepareTotals());
             }
         }
-        DataChunk input;
         while (!done)
         {
-            MAPSQL_ASSIGN_OR_RETURN(const bool more, child_->Next(input));
+            MAPSQL_ASSIGN_OR_RETURN(const bool more, child_->Next(input_));
             if (!more)
             {
                 break;
             }
-            MAPSQL_RETURN_IF_ERROR(Consume(input, group_exprs_));
+            MAPSQL_RETURN_IF_ERROR(Consume(input_, group_exprs_));
         }
         if (group_count_ == 0 && plan_.Groups().size() == 0)
         {
             AddGroup(); // no GROUP BY: one row, even for no input
         }
-        MAPSQL_ASSIGN_OR_RETURN(DataChunk result, Finish());
-        emitter_.Reset(std::move(result), Identity(group_count_));
+        MAPSQL_RETURN_IF_ERROR(Finish(result_));
+        emitter_.SwapIn(result_);
         return Status::Ok();
     }
 
@@ -1117,7 +1209,16 @@ private:
             if (state.argument)
             {
                 state.argument->Reset();
-                state.extreme = Vector(state.aggregate->Child(0).Type());
+                // Its vector from an earlier run, emptied (Finish swaps it out), or a new one.
+                const LogicalType &type = state.aggregate->Child(0).Type();
+                if (state.extreme.Type() == type)
+                {
+                    state.extreme.Reset(0);
+                }
+                else
+                {
+                    state.extreme = Vector(type);
+                }
             }
             state.counts.clear();
             state.sums.clear();
@@ -1127,8 +1228,16 @@ private:
             state.highs.clear();
             state.distinct.clear();
         }
-        groups_ = DataChunk();
-        groups_.Initialize(plan_.Groups().Types());
+        // The group columns too keep their vectors from run to run (Finish swaps them out).
+        if (ColumnsAre(groups_.columns, group_types_, 0))
+        {
+            groups_.Reset();
+        }
+        else
+        {
+            groups_ = DataChunk();
+            groups_.Initialize(group_types_);
+        }
         group_of_.clear();
         group_count_ = 0;
         one_key_.clear();
@@ -1621,13 +1730,15 @@ private:
 
     Status Consume(const DataChunk &input, std::vector<ExpressionEvaluator> &groups)
     {
-        std::vector<const Vector *> keys;
+        std::vector<const Vector *> &keys = keys_;
+        keys.clear();
         for (ExpressionEvaluator &group : groups)
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *values, group.Evaluate(input));
             keys.push_back(values);
         }
-        std::vector<const Vector *> arguments;
+        std::vector<const Vector *> &arguments = arguments_;
+        arguments.clear();
         for (State &state : states_)
         {
             const Vector *values = nullptr;
@@ -1989,22 +2100,37 @@ private:
         return Status::Ok();
     }
 
-    Result<DataChunk> Finish()
+    // The groups and their aggregates, into `result`: the group columns, then one per aggregate.
+    // Its vectors and the ones swapped out of groups_ and the states are kept from run to run.
+    Status Finish(DataChunk &result)
     {
-        DataChunk result;
-        result.columns = std::move(groups_.columns);
-        result.size = group_count_;
-        for (State &state : states_)
+        const std::size_t group_columns = groups_.columns.size();
+        result.columns.resize(group_columns + states_.size());
+        for (std::size_t c = 0; c < group_columns; ++c)
         {
+            std::swap(result.columns[c], groups_.columns[c]);
+        }
+        result.size = group_count_;
+        for (std::size_t a = 0; a < states_.size(); ++a)
+        {
+            State &state = states_[a];
             const BoundAggregate &aggregate = *state.aggregate;
             const LogicalType &type = aggregate.Type();
+            Vector &column = result.columns[group_columns + a];
             if (aggregate.Aggregate() == AggregateKind::kMin ||
                 aggregate.Aggregate() == AggregateKind::kMax)
             {
-                result.columns.push_back(std::move(state.extreme));
+                std::swap(column, state.extreme);
                 continue;
             }
-            Vector column(type, group_count_);
+            if (column.Type() == type)
+            {
+                column.Reset(group_count_);
+            }
+            else
+            {
+                column = Vector(type, group_count_);
+            }
             for (std::size_t g = 0; g < group_count_; ++g)
             {
                 const std::int64_t count = state.counts[g];
@@ -2069,15 +2195,21 @@ private:
                     break;
                 }
             }
-            result.columns.push_back(std::move(column));
         }
-        return result;
+        return Status::Ok();
     }
 
     const AggregatePlan &plan_;
     OperatorPtr child_;
     ExecutionContext &context_;
-    DataChunk groups_; // one row per group: its group values
+    std::vector<LogicalType> group_types_; // the GROUP BY expressions' types
+    DataChunk groups_;                     // one row per group: its group values
+    // Kept between runs for their memory: the child's batches, the result, and what Consume
+    // reads each batch's keys and arguments from.
+    DataChunk input_;
+    DataChunk result_;
+    std::vector<const Vector *> keys_;
+    std::vector<const Vector *> arguments_;
     std::vector<ExpressionEvaluator> group_exprs_;
     bool prepared_ = false;
     bool track_prefixes_ = false;           // a parallel scan's partial: State::lows and highs kept
@@ -2521,82 +2653,116 @@ public:
     }
 
     bool Reusable() const noexcept override { return child_->Reusable(); }
+    void OnlyCounted() noexcept override { counted_only_ = true; }
 
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
-        MAPSQL_ASSIGN_OR_RETURN(DataChunk input, Drain(*child_));
+        counted_ = 0;
+        // Into kept chunks: a kept plan's runs reuse their memory.
+        MAPSQL_RETURN_IF_ERROR(DrainInto(*child_, input_, batch_));
+        DataChunk &input = input_;
         if (kind_ == PlanKind::kDelete)
         {
-            return InitDelete(std::move(input));
+            return InitDelete(input);
         }
         // INSERT's input is the rows; UPDATE's and DELETE's start with the row ID.
         const bool has_id = kind_ != PlanKind::kInsert;
-        std::vector<RowId> ids;
-        std::vector<std::vector<Value>> rows;
+        const std::size_t first = has_id ? 1 : 0;
+        std::vector<RowId> &ids = ids_;
+        ids.clear();
+        // Each row's values, in vectors kept from run to run.
+        std::vector<std::vector<Value>> &rows = rows_;
+        if (rows.size() < input.size)
+        {
+            rows.resize(input.size);
+        }
         for (std::size_t row = 0; row < input.size; ++row)
         {
-            std::vector<Value> values = input.Row(row);
+            std::vector<Value> &values = rows[row];
+            values.clear();
+            for (std::size_t c = first; c < input.columns.size(); ++c)
+            {
+                values.push_back(input.columns[c].GetValue(row));
+            }
             if (has_id)
             {
-                ids.emplace_back(static_cast<std::uint64_t>(values[0].GetInteger()));
-                values.erase(values.begin());
+                ids.emplace_back(static_cast<std::uint64_t>(input.columns[0].GetInteger(row)));
             }
             if (kind_ != PlanKind::kDelete && changes_ == nullptr)
             {
                 MAPSQL_RETURN_IF_ERROR(table_.CheckRow(values));
             }
-            rows.push_back(std::move(values));
         }
+        const std::span<const std::vector<Value>> new_rows(rows.data(), input.size);
         if (changes_ != nullptr)
         {
-            const std::span<const std::vector<Value>> new_rows =
-                kind_ == PlanKind::kDelete ? std::span<const std::vector<Value>>() : rows;
             MAPSQL_RETURN_IF_ERROR((*changes_)(kind_, table_, ids, new_rows, written_));
         }
-        for (std::size_t i = 0; i < rows.size() && changes_ == nullptr; ++i)
+        for (std::size_t i = 0; i < new_rows.size() && changes_ == nullptr; ++i)
         {
             switch (kind_)
             {
             case PlanKind::kInsert:
-                MAPSQL_RETURN_IF_ERROR(table_.Insert(rows[i]).GetStatus());
+                MAPSQL_RETURN_IF_ERROR(table_.Insert(new_rows[i]).GetStatus());
                 break;
             case PlanKind::kUpdate:
-                MAPSQL_RETURN_IF_ERROR(table_.Update(ids[i], rows[i], written_).GetStatus());
+                MAPSQL_RETURN_IF_ERROR(table_.Update(ids[i], new_rows[i], written_).GetStatus());
                 break;
             default:
                 MAPSQL_RETURN_IF_ERROR(table_.Delete(ids[i]));
                 break;
             }
         }
+        if (counted_only_)
+        {
+            counted_ = input.size;
+            return Status::Ok();
+        }
         // The rows go out as they came (without the ID), for RETURNING.
         DataChunk output;
-        if (ColumnsAre(input.columns, Types(), has_id ? 1 : 0))
+        if (ColumnsAre(input.columns, Types(), first))
         {
-            output.columns.assign(std::make_move_iterator(input.columns.begin() + (has_id ? 1 : 0)),
-                                  std::make_move_iterator(input.columns.end()));
+            output.columns.assign(
+                std::make_move_iterator(input.columns.begin() + static_cast<std::ptrdiff_t>(first)),
+                std::make_move_iterator(input.columns.end()));
             output.size = input.size;
         }
         else
         {
             output.Initialize(Types());
-            for (const std::vector<Value> &values : rows)
+            for (const std::vector<Value> &values : new_rows)
             {
                 output.AppendRow(values);
             }
         }
-        emitter_.Reset(std::move(output), Identity(rows.size()));
+        emitter_.SwapIn(output);
         return Status::Ok();
     }
 
-    Result<bool> Next(DataChunk &out) override { return emitter_.Next(out); }
+    Result<bool> Next(DataChunk &out) override
+    {
+        if (counted_only_)
+        {
+            // One batch of no columns, which says how many rows changed.
+            if (counted_ == 0)
+            {
+                return false;
+            }
+            out.columns.clear();
+            out.size = std::exchange(counted_, 0);
+            return true;
+        }
+        return emitter_.Next(out);
+    }
 
 private:
     // DELETE: the IDs come from the first column, and the rest (the old rows, for RETURNING) go
     // out as they came, without a Value made for each.
-    Status InitDelete(DataChunk input)
+    Status InitDelete(DataChunk &input)
     {
-        std::vector<RowId> ids;
+        std::vector<RowId> &ids = ids_;
+        ids.clear();
         ids.reserve(input.size);
         for (std::size_t row = 0; row < input.size; ++row)
         {
@@ -2610,6 +2776,11 @@ private:
         {
             MAPSQL_RETURN_IF_ERROR(table_.DeleteMany(ids));
         }
+        if (counted_only_)
+        {
+            counted_ = input.size;
+            return Status::Ok();
+        }
         DataChunk output;
         if (input.columns.empty())
         {
@@ -2621,8 +2792,7 @@ private:
                                   std::make_move_iterator(input.columns.end()));
             output.size = input.size;
         }
-        const std::size_t count = output.size;
-        emitter_.Reset(std::move(output), Identity(count));
+        emitter_.SwapIn(output);
         return Status::Ok();
     }
 
@@ -2632,6 +2802,14 @@ private:
     const ChangeHandler *changes_;
     std::vector<std::uint32_t> written_; // UPDATE's SET columns
     RowEmitter emitter_;
+    // Kept between runs of a kept plan, for their memory: the input and its batches, the row IDs
+    // and the rows' values.
+    DataChunk input_;
+    DataChunk batch_;
+    std::vector<RowId> ids_;
+    std::vector<std::vector<Value>> rows_;
+    bool counted_only_ = false; // OnlyCounted(): Next gives the count, not the rows
+    std::size_t counted_ = 0;   // the rows changed, for Next to give once
 };
 
 } // namespace
@@ -2691,16 +2869,25 @@ BuildOperator(const LogicalPlan &plan, ExecutionContext &context, const ChangeHa
 }
 
 Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchConsumer &consume,
-               const ChangeHandler *changes)
+               const ChangeHandler *changes, bool only_counted)
 {
     MAPSQL_ASSIGN_OR_RETURN(OperatorPtr root, BuildOperator(plan, context, changes));
+    if (only_counted)
+    {
+        root->OnlyCounted();
+    }
     return RunOperators(*root, consume);
 }
 
 Status RunOperators(PhysicalOperator &root, const BatchConsumer &consume)
 {
-    MAPSQL_RETURN_IF_ERROR(root.Init());
     DataChunk batch;
+    return RunOperators(root, consume, batch);
+}
+
+Status RunOperators(PhysicalOperator &root, const BatchConsumer &consume, DataChunk &batch)
+{
+    MAPSQL_RETURN_IF_ERROR(root.Init());
     while (true)
     {
         MAPSQL_ASSIGN_OR_RETURN(const bool more, root.Next(batch));

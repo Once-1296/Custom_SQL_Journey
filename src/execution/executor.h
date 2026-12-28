@@ -32,6 +32,10 @@ public:
     // Replaces `out` with the next batch of rows: false when there are no more. A batch may
     // have no rows.
     virtual Result<bool> Next(DataChunk &out) = 0;
+    // Tells the root operator that whoever runs it reads only how many rows its batches have,
+    // not the rows (a statement without RETURNING): an INSERT, UPDATE or DELETE then hands on
+    // no columns, rather than its rows copied for nothing.
+    virtual void OnlyCounted() noexcept {}
 
     // The binding and type of each output column.
     const std::vector<ColumnBinding> &Layout() const noexcept { return layout_; }
@@ -66,9 +70,12 @@ Result<std::unique_ptr<PhysicalOperator>> BuildOperator(const LogicalPlan &plan,
                                                         const ChangeHandler *changes = nullptr);
 
 // Runs `plan` to completion, passing each batch with rows to `consume`, which may stop it early.
+// With `only_counted`, `consume` reads only each batch's size (PhysicalOperator::OnlyCounted).
 Status RunPlan(const LogicalPlan &plan, ExecutionContext &context, const BatchConsumer &consume,
-               const ChangeHandler *changes = nullptr);
-// The same with operators already built: a kept plan's, when they're Reusable().
+               const ChangeHandler *changes = nullptr, bool only_counted = false);
+// The same with operators already built: a kept plan's, when they're Reusable(). The batches
+// come in `batch`, which a kept plan keeps too, so its vectors' memory serves every run.
+Status RunOperators(PhysicalOperator &root, const BatchConsumer &consume, DataChunk &batch);
 Status RunOperators(PhysicalOperator &root, const BatchConsumer &consume);
 
 // A PlanRunner for ExecutionContext that runs subqueries with RunPlan.

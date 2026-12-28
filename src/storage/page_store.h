@@ -27,7 +27,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -165,7 +164,9 @@ private:
     std::uint64_t checkpointed_ = 0; // versions up to this one are in the database file
     // Each logged page's committed frames, oldest first.
     std::unordered_map<PageId, std::vector<std::uint64_t>> index_;
-    std::map<std::uint64_t, std::size_t> readers_; // version → snapshots open at it
+    // Version → snapshots open at it, in version order: a few, so a sorted vector, which keeps
+    // its memory where a map would allocate a node for each read transaction.
+    std::vector<std::pair<std::uint64_t, std::size_t>> readers_;
     bool writing_ = false;
 
     // The pages each recent commit changed, for ChangedPages and checkpoints.

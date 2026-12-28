@@ -124,6 +124,9 @@ public:
     Result<std::vector<RowId>> Find(std::span<const Value> equal,
                                     const std::optional<KeyBound> &low = std::nullopt,
                                     const std::optional<KeyBound> &high = std::nullopt);
+    // The same rows, appended to `rows`: a scan run again and again keeps one vector for them.
+    Status FindInto(std::span<const Value> equal, const std::optional<KeyBound> &low,
+                    const std::optional<KeyBound> &high, std::vector<RowId> &rows);
 
 private:
     friend class TableIndex;

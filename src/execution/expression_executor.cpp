@@ -1422,20 +1422,25 @@ const LogicalType &ExpressionEvaluator::Type() const noexcept
     return root_->expr->Type();
 }
 
+namespace
+{
+
+// Recursive, as evaluating is: no list of nodes to allocate on every run of a kept plan.
+void ResetNode(Node &node) noexcept
+{
+    node.filled = 0;
+    node.subquery = {};
+    for (const std::unique_ptr<Node> &child : node.children)
+    {
+        ResetNode(*child);
+    }
+}
+
+} // namespace
+
 void ExpressionEvaluator::Reset() noexcept
 {
-    std::vector<Node *> nodes = {root_.get()};
-    while (!nodes.empty())
-    {
-        Node *node = nodes.back();
-        nodes.pop_back();
-        node->filled = 0;
-        node->subquery = {};
-        for (const std::unique_ptr<Node> &child : node->children)
-        {
-            nodes.push_back(child.get());
-        }
-    }
+    ResetNode(*root_);
 }
 
 Result<const Vector *> ExpressionEvaluator::Evaluate(const DataChunk &input, const Selection &rows)
@@ -1446,6 +1451,15 @@ Result<const Vector *> ExpressionEvaluator::Evaluate(const DataChunk &input, con
 
 Result<Value> EvaluateConstant(const BoundExpr &expr, ExecutionContext &context)
 {
+    // The usual index key, `id = ?` or `id = 42`, needs no evaluator.
+    if (const auto *constant = dyn_cast<BoundConstant>(&expr))
+    {
+        return constant->GetValue();
+    }
+    if (const auto *parameter = dyn_cast<BoundParameter>(&expr))
+    {
+        return context.Parameter(*parameter);
+    }
     MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator evaluator,
                             ExpressionEvaluator::Create(expr, {}, context));
     DataChunk one_row;

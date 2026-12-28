@@ -1,6 +1,7 @@
 #pragma once
 
 #include "catalog/database.h"
+#include "common/function_ref.h"
 #include "common/status.h"
 #include "parser/syntax_tree.h"
 #include "types/type.h"
@@ -125,7 +126,7 @@ private:
     Result<StatementResult> RunKept(const SyntaxNode *statement, const ScriptNames &names);
     // Runs `work` as one statement: a transaction of its own, or within one a savepoint that
     // undoes it if it fails.
-    Status AsOneStatement(const std::function<Status()> &work);
+    Status AsOneStatement(FunctionRef<Status()> work);
 
     Database &database_;
     std::optional<std::string> user_;

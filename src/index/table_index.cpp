@@ -202,17 +202,24 @@ Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
                                             const std::optional<KeyBound> &high)
 {
     std::vector<RowId> rows;
+    MAPSQL_RETURN_IF_ERROR(FindInto(equal, low, high, rows));
+    return rows;
+}
+
+Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<KeyBound> &low,
+                            const std::optional<KeyBound> &high, std::vector<RowId> &rows)
+{
     // NULL equals nothing and bounds nothing.
     for (const Value &value : equal)
     {
         if (value.IsNull())
         {
-            return rows;
+            return Status::Ok();
         }
     }
     if ((low && low->value.IsNull()) || (high && high->value.IsNull()))
     {
-        return rows;
+        return Status::Ok();
     }
     const auto descending = [&](std::size_t i)
     { return i < schema_.descending.size() && schema_.descending[i]; };
@@ -264,7 +271,7 @@ Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
         const std::optional<std::string> after = PrefixEnd(start);
         if (!after)
         {
-            return rows;
+            return Status::Ok();
         }
         start = *after;
     }
@@ -272,10 +279,8 @@ Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
     {
         stop = PrefixEnd(*stop);
     }
-    MAPSQL_RETURN_IF_ERROR(
-        tree_.VisitRange(start, stop ? std::optional<std::string_view>(*stop) : std::nullopt,
-                         [&](std::uint64_t value) { rows.push_back(RowId(value)); }));
-    return rows;
+    return tree_.VisitRange(start, stop ? std::optional<std::string_view>(*stop) : std::nullopt,
+                            [&](std::uint64_t value) { rows.push_back(RowId(value)); });
 }
 
 // ----- Hash -----------------------------------------------------------------------------------

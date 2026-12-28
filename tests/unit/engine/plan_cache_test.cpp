@@ -7,8 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mapsql
@@ -255,6 +257,69 @@ TEST_F(PlanCacheTest, AnIndexStillServesAKeptPlansLookups)
     const std::string some = "SELECT name FROM items WHERE id IN (?, ?) ORDER BY id";
     EXPECT_EQ(Run(some, {Value::BigInt(3), Value::BigInt(1)}), "apple; fig");
     EXPECT_EQ(Run(some, {Value::BigInt(2), Value::BigInt(2)}), "pear");
+}
+
+// A kept plan's operators keep their vectors between runs (for speed), passing them round, so a
+// run may get vectors an earlier run filled: every run must still start from nothing, whatever
+// the runs before it found. Each table runs twice, so later runs reuse what earlier ones left.
+TEST_F(PlanCacheTest, AKeptAggregateStartsEachRunFromNothing)
+{
+    const std::string stats =
+        "SELECT count(*), min(price), max(price), sum(price) FROM items WHERE id >= ?";
+    const std::vector<std::pair<std::int64_t, std::string>> runs = {
+        {1, "3,1.25,3.75,7.5"},  {3, "1,3.75,3.75,3.75"}, {2, "2,2.5,3.75,6.25"},
+        {9, "0,NULL,NULL,NULL"}, {3, "1,3.75,3.75,3.75"}, {9, "0,NULL,NULL,NULL"},
+    };
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (const auto &[id, expected] : runs)
+        {
+            EXPECT_EQ(Run(stats, {Value::BigInt(id)}), expected) << "id >= " << id;
+        }
+    }
+    EXPECT_TRUE(Kept(stats));
+}
+
+TEST_F(PlanCacheTest, AKeptGroupByStartsEachRunFromNoGroups)
+{
+    Script("INSERT INTO items VALUES (4, 'apple', 0.5), (5, 'fig', 1.0)");
+    const std::string by_name =
+        "SELECT name, count(*), min(price) FROM items WHERE id >= ? GROUP BY name";
+    const std::vector<std::pair<std::int64_t, std::string>> runs = {
+        {1, "apple,2,0.5; pear,1,2.5; fig,2,1.0"},
+        {4, "apple,1,0.5; fig,1,1.0"},
+        {6, ""},
+        {2, "pear,1,2.5; fig,2,1.0; apple,1,0.5"},
+        {5, "fig,1,1.0"},
+        {3, "fig,2,1.0; apple,1,0.5"},
+    };
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (const auto &[id, expected] : runs)
+        {
+            EXPECT_EQ(Run(by_name, {Value::BigInt(id)}), expected) << "id >= " << id;
+        }
+    }
+    EXPECT_TRUE(Kept(by_name));
+}
+
+TEST_F(PlanCacheTest, KeptChangesCountOrReturnTheRowsOfEachRun)
+{
+    // Without RETURNING a change only counts its rows; with it, it hands them on.
+    const std::string raise = "UPDATE items SET price = price + 1 WHERE id <= ?";
+    EXPECT_EQ(Run(raise, {Value::BigInt(2)}), "UPDATE 2");
+    EXPECT_TRUE(Kept(raise));
+    EXPECT_EQ(Run(raise, {Value::BigInt(0)}), "UPDATE 0");
+    EXPECT_EQ(Run(raise, {Value::BigInt(3)}), "UPDATE 3");
+    const std::string returning =
+        "UPDATE items SET price = price * 2 WHERE id >= ? RETURNING id, price";
+    EXPECT_EQ(Run(returning, {Value::BigInt(3)}), "3,9.5");
+    EXPECT_EQ(Run(returning, {Value::BigInt(1)}), "1,6.5; 2,9.0; 3,19.0");
+    EXPECT_EQ(Run(returning, {Value::BigInt(9)}), "");
+    const std::string remove = "DELETE FROM items WHERE id >= ? RETURNING name";
+    EXPECT_EQ(Run(remove, {Value::BigInt(3)}), "fig");
+    EXPECT_EQ(Run(remove, {Value::BigInt(1)}), "apple; pear");
+    EXPECT_EQ(Run("SELECT count(*) FROM items"), "0");
 }
 
 } // namespace

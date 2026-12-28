@@ -159,31 +159,30 @@ bool ColumnPage::AppendInPlace(std::span<std::byte> page, std::span<const Stored
     const std::size_t count = columns_.size();
     std::byte *data = page.data();
     // Each mini-page's place now, and after the row: they follow one another, so each moves
-    // by what those before it grow.
-    std::vector<std::size_t> start(count);
-    std::vector<std::size_t> size(count);
-    std::vector<std::size_t> growth(count);
+    // by what those before it grow. In a vector the page keeps, for appends to allocate nothing.
+    std::vector<MiniPageMove> &moves = moves_;
+    moves.resize(count);
     std::size_t shift = 0;
-    std::vector<std::size_t> moved(count);
     for (std::size_t i = 0; i < count; ++i)
     {
-        start[i] = LoadLe<std::uint32_t>(data + kDirectoryOffset + kEntrySize * i);
-        size[i] = LoadLe<std::uint32_t>(data + kDirectoryOffset + kEntrySize * i + 4);
+        MiniPageMove &move = moves[i];
+        move.start = LoadLe<std::uint32_t>(data + kDirectoryOffset + kEntrySize * i);
+        move.size = LoadLe<std::uint32_t>(data + kDirectoryOffset + kEntrySize * i + 4);
         const LogicalType &type = columns_[i].type;
-        growth[i] =
+        move.growth =
             grown + (type.IsVariableSize() ? kEntrySize + (row[i].null ? 0 : row[i].bytes.size())
                                            : type.FixedSize());
-        moved[i] = start[i] + shift;
-        shift += growth[i];
+        move.moved = move.start + shift;
+        shift += move.growth;
     }
     // From the last mini-page to the first, so each moves into room already made.
     for (std::size_t i = count; i-- > 0;)
     {
         const Column &column = columns_[i];
         const StoredValue &value = row[i];
-        const std::byte *from = data + start[i];
-        std::byte *to = data + moved[i];
-        const std::size_t rest = size[i] - head; // values (or entries and their bytes)
+        const std::byte *from = data + moves[i].start;
+        std::byte *to = data + moves[i].moved;
+        const std::size_t rest = moves[i].size - head; // values (or entries and their bytes)
         if (column.type.IsVariableSize())
         {
             const std::size_t entries = rows * kEntrySize;
@@ -227,9 +226,10 @@ bool ColumnPage::AppendInPlace(std::span<std::byte> page, std::span<const Stored
     }
     for (std::size_t i = 0; i < count; ++i)
     {
-        StoreLe(data + kDirectoryOffset + kEntrySize * i, static_cast<std::uint32_t>(moved[i]));
+        StoreLe(data + kDirectoryOffset + kEntrySize * i,
+                static_cast<std::uint32_t>(moves[i].moved));
         StoreLe(data + kDirectoryOffset + kEntrySize * i + 4,
-                static_cast<std::uint32_t>(size[i] + growth[i]));
+                static_cast<std::uint32_t>(moves[i].size + moves[i].growth));
     }
     StoreLe(data + kColumnPageRowsOffset, static_cast<std::uint32_t>(rows + 1));
     Add(row);

@@ -7,6 +7,7 @@
 #include "storage/pager.h"
 #include "storage/record.h"
 #include "table/column_page.h"
+#include "table/stored_field.h"
 #include "types/type.h"
 #include "types/value.h"
 
@@ -173,6 +174,8 @@ private:
     TableStore(Pager &pager, std::vector<LogicalType> types, Layout layout, RecordVersion version);
 
     Result<RowGroupInfo> ReadInfo(PageId page);
+    // The same into `info`, reusing its vectors' memory.
+    Status ReadInfoInto(PageId page, RowGroupInfo &info);
     Status WriteInfo(PageId page, const RowGroupInfo &info);
     Status StartRowGroup();
     Status AppendToGroups(std::span<const Value> row);
@@ -181,6 +184,8 @@ private:
     Status AppendColumnRow(std::uint32_t group, std::span<const Value> values, PageId &first,
                            PageId &last);
     Result<StoredValue> Store(const Value &value, const LogicalType &type);
+    // The same into `stored`, keeping its memory.
+    Status StoreInto(const Value &value, const LogicalType &type, StoredValue &stored);
     Status UpdateRoot(std::int64_t live_delta, bool count_row_group);
     Result<std::vector<bool>> ReadDeleted(const RowGroupInfo &info);
     // Calls visit(row in row group, page values) for each row of `group`'s block, decoding the
@@ -241,6 +246,36 @@ private:
     std::unordered_map<std::uint64_t, KeptTotals> totals_;
     std::vector<bool> whole_row_group_; // per column group: it holds every column, in order
     std::vector<std::byte> encoded_;    // AppendRecord's, kept between appends
+    // GetInto's plan per column group for the columns it was last asked for, which a scan asks
+    // for again on every run, and the row group it reads: kept so a lookup allocates none of it.
+    struct FetchGroup
+    {
+        std::vector<std::size_t> targets; // positions in GetInto's `columns`
+        std::vector<StoredKind> kinds;
+        bool row_format = true;
+        std::optional<ReadGuard> page; // released before GetInto returns
+        std::uint32_t first = 0;       // the row group's row the page starts at
+        std::uint32_t rows = 0;
+    };
+    std::vector<std::uint32_t> fetch_columns_;
+    std::vector<FetchGroup> fetch_groups_;
+    RowGroupInfo fetch_info_;
+    // Replace's, for the same reason: what it reads and the records it makes.
+    struct NewRecord
+    {
+        std::uint32_t group = 0;
+        Located at;
+        std::vector<std::byte> record;
+    };
+    // Appends', the same way.
+    RowGroupInfo append_info_;
+    std::vector<Value> append_copied_;
+    std::vector<StoredValue> append_stored_;
+    RowGroupInfo replace_info_;
+    std::vector<bool> replace_touched_;
+    std::vector<Value> replace_values_;
+    std::vector<NewRecord> replace_records_;
+    std::vector<std::byte> replace_old_;
     Status broken_;
 };
 

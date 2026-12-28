@@ -217,9 +217,17 @@ Result<std::unique_ptr<TableStore>> TableStore::Open(Pager &pager, PageId root,
 
 Result<TableStore::RowGroupInfo> TableStore::ReadInfo(PageId id)
 {
+    RowGroupInfo info;
+    MAPSQL_RETURN_IF_ERROR(ReadInfoInto(id, info));
+    return info;
+}
+
+Status TableStore::ReadInfoInto(PageId id, RowGroupInfo &info)
+{
     MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(id, PageType::kRowGroup));
     const std::byte *data = page.Data().data();
-    RowGroupInfo info;
+    info.first.clear();
+    info.last.clear();
     info.rows = LoadLe<std::uint32_t>(data + kTablePageRowsOffset);
     info.deleted = LoadLe<std::uint32_t>(data + kDeletedOffset);
     info.bitmap = LoadPageId(data + kBitmapOffset);
@@ -240,7 +248,7 @@ Result<TableStore::RowGroupInfo> TableStore::ReadInfo(PageId id)
         info.first.push_back(LoadPageId(data + kBlocksOffset + 8 * g));
         info.last.push_back(LoadPageId(data + kBlocksOffset + 8 * g + 4));
     }
-    return info;
+    return Status::Ok();
 }
 
 Status TableStore::WriteInfo(PageId id, const RowGroupInfo &info)
@@ -376,8 +384,10 @@ Result<RowId> TableStore::Append(std::span<const Value> row)
 Status TableStore::AppendToGroups(std::span<const Value> row)
 {
     const PageId page = row_groups_.back();
-    MAPSQL_ASSIGN_OR_RETURN(RowGroupInfo info, ReadInfo(page));
-    std::vector<Value> copied;
+    // In members kept from row to row, for their memory.
+    RowGroupInfo &info = append_info_;
+    MAPSQL_RETURN_IF_ERROR(ReadInfoInto(page, info));
+    std::vector<Value> &copied = append_copied_;
     for (std::uint32_t g = 0; g < layout_.groups.size(); ++g)
     {
         // A group of every column in order (the row layout's one group) takes the row as it is;
@@ -444,15 +454,24 @@ Status TableStore::AppendRecord(std::uint32_t group, std::span<const Value> valu
 Result<StoredValue> TableStore::Store(const Value &value, const LogicalType &type)
 {
     StoredValue stored;
-    if (value.IsNull())
+    MAPSQL_RETURN_IF_ERROR(StoreInto(value, type, stored));
+    return stored;
+}
+
+Status TableStore::StoreInto(const Value &value, const LogicalType &type, StoredValue &stored)
+{
+    stored.null = value.IsNull();
+    stored.overflow = false;
+    stored.fixed = {};
+    stored.bytes.clear(); // its memory stays for the next value
+    if (stored.null)
     {
-        return stored;
+        return Status::Ok();
     }
-    stored.null = false;
     if (!type.IsVariableSize())
     {
         StoreFixedValue(value, stored.fixed.data());
-        return stored;
+        return Status::Ok();
     }
     const std::span<const std::byte> bytes = ValueBytes(value);
     if (bytes.size() > pager_.PageSize() / 8)
@@ -466,18 +485,18 @@ Result<StoredValue> TableStore::Store(const Value &value, const LogicalType &typ
     {
         stored.bytes.assign(reinterpret_cast<const char *>(bytes.data()), bytes.size());
     }
-    return stored;
+    return Status::Ok();
 }
 
 Status TableStore::AppendColumnRow(std::uint32_t group, std::span<const Value> values,
                                    PageId &first, PageId &last)
 {
     const std::vector<LogicalType> &types = group_types_[group];
-    std::vector<StoredValue> stored;
+    std::vector<StoredValue> &stored = append_stored_; // kept from row to row
+    stored.resize(values.size());
     for (std::size_t i = 0; i < values.size(); ++i)
     {
-        MAPSQL_ASSIGN_OR_RETURN(StoredValue value, Store(values[i], types[i]));
-        stored.push_back(std::move(value));
+        MAPSQL_RETURN_IF_ERROR(StoreInto(values[i], types[i], stored[i]));
     }
     std::optional<ColumnPage> &tail = tails_[group];
     if (!tail && last.IsValid())
@@ -1158,30 +1177,41 @@ Status TableStore::GetInto(std::span<const RowId> ids, std::span<const std::uint
     {
         vector->Reset(ids.size());
     }
-    // Per column group, the requested columns it holds and the page the last row was on.
-    struct Group
+    // Per column group, the requested columns it holds and the page the last row was on: made
+    // again only for other columns than last time.
+    std::vector<FetchGroup> &groups = fetch_groups_;
+    if (groups.size() != layout_.groups.size() ||
+        !std::equal(columns.begin(), columns.end(), fetch_columns_.begin(), fetch_columns_.end()))
     {
-        std::vector<std::size_t> targets; // positions in `columns`
-        std::vector<StoredKind> kinds;
-        bool row_format = true;
-        std::optional<ReadGuard> page;
-        std::uint32_t first = 0; // the row group's row the page starts at
-        std::uint32_t rows = 0;
-    };
-    std::vector<Group> groups(layout_.groups.size());
-    for (std::size_t k = 0; k < columns.size(); ++k)
-    {
-        assert(columns[k] < types_.size());
-        Group &group = groups[places_[columns[k]].group];
-        group.targets.push_back(k);
-        group.kinds.push_back(StoredKindOf(types_[columns[k]]));
+        fetch_columns_.assign(columns.begin(), columns.end());
+        groups.clear();
+        groups.resize(layout_.groups.size());
+        for (std::size_t k = 0; k < columns.size(); ++k)
+        {
+            assert(columns[k] < types_.size());
+            FetchGroup &group = groups[places_[columns[k]].group];
+            group.targets.push_back(k);
+            group.kinds.push_back(StoredKindOf(types_[columns[k]]));
+        }
+        for (std::uint32_t g = 0; g < groups.size(); ++g)
+        {
+            groups[g].row_format = layout_.groups[g].format == GroupFormat::kRow;
+        }
     }
-    for (std::uint32_t g = 0; g < groups.size(); ++g)
+    // The pages are let go however this returns.
+    struct Release
     {
-        groups[g].row_format = layout_.groups[g].format == GroupFormat::kRow;
-    }
+        std::vector<FetchGroup> &groups;
+        ~Release()
+        {
+            for (FetchGroup &group : groups)
+            {
+                group.page.reset();
+            }
+        }
+    } release{groups};
     std::uint64_t current = std::numeric_limits<std::uint64_t>::max(); // the row group read
-    RowGroupInfo info;
+    RowGroupInfo &info = fetch_info_;
     std::vector<bool> deleted;
     for (std::size_t i = 0; i < ids.size(); ++i)
     {
@@ -1193,11 +1223,11 @@ Status TableStore::GetInto(std::span<const RowId> ids, std::span<const std::uint
         }
         if (row_group != current)
         {
-            for (Group &group : groups)
+            for (FetchGroup &group : groups)
             {
                 group.page.reset();
             }
-            MAPSQL_ASSIGN_OR_RETURN(info, ReadInfo(row_groups_[row_group]));
+            MAPSQL_RETURN_IF_ERROR(ReadInfoInto(row_groups_[row_group], info));
             deleted.clear(); // a row group with no deletes has no bitmap to read
             if (info.deleted > 0)
             {
@@ -1211,7 +1241,7 @@ Status TableStore::GetInto(std::span<const RowId> ids, std::span<const std::uint
         }
         for (std::uint32_t g = 0; g < groups.size(); ++g)
         {
-            Group &group = groups[g];
+            FetchGroup &group = groups[g];
             if (group.targets.empty())
             {
                 continue;
@@ -1341,8 +1371,11 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
     }
     const auto row_group = static_cast<std::uint32_t>(id.Value() / layout_.row_group_size);
     const auto target = static_cast<std::uint32_t>(id.Value() % layout_.row_group_size);
-    MAPSQL_ASSIGN_OR_RETURN(const RowGroupInfo info, ReadInfo(row_groups_[row_group]));
-    std::vector<bool> touched(layout_.groups.size(), false);
+    // Its work goes in members kept from one replace to the next, for their memory.
+    RowGroupInfo &info = replace_info_;
+    MAPSQL_RETURN_IF_ERROR(ReadInfoInto(row_groups_[row_group], info));
+    std::vector<bool> &touched = replace_touched_;
+    touched.assign(layout_.groups.size(), false);
     for (const std::uint32_t column : changed)
     {
         touched[places_[column].group] = true;
@@ -1351,22 +1384,19 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
     // First, with nothing changed yet, whether every group can take its new values. A row-format
     // group's new record is made now (which may write overflow chains, freed again if anything
     // can't be done in place).
-    struct NewRecord
-    {
-        std::uint32_t group;
-        Located at;
-        std::vector<std::byte> record;
-    };
-    std::vector<NewRecord> records;
+    std::vector<NewRecord> &kept_records = replace_records_;
+    std::size_t made_count = 0;
+    const auto records = [&]
+    { return std::span<const NewRecord>(kept_records.data(), made_count); };
     const auto undo = [&]() -> Status
     {
-        for (const NewRecord &made : records)
+        for (const NewRecord &made : records())
         {
             MAPSQL_RETURN_IF_ERROR(record_formats_[made.group].FreeOverflow(made.record, pager_));
         }
         return Status::Ok();
     };
-    std::vector<Value> values;
+    std::vector<Value> &copied = replace_values_;
     for (std::uint32_t g = 0; g < layout_.groups.size(); ++g)
     {
         if (!touched[g])
@@ -1395,10 +1425,16 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
             }
             continue;
         }
-        values.clear();
-        for (const std::uint32_t column : layout_.groups[g].columns)
+        // A group of every column in order takes the row as it is, as appends do.
+        std::span<const Value> values = row;
+        if (!whole_row_group_[g])
         {
-            values.push_back(row[column]);
+            copied.clear();
+            for (const std::uint32_t column : layout_.groups[g].columns)
+            {
+                copied.push_back(row[column]);
+            }
+            values = copied;
         }
         // Whether it fits is known from its size, before anything (an overflow chain) is written:
         // a grown record in a full page, as appends leave pages, costs no encoding.
@@ -1419,10 +1455,16 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
                 return false;
             }
         }
-        MAPSQL_ASSIGN_OR_RETURN(
-            std::vector<std::byte> record,
-            record_formats_[g].Encode(values, pager_, MaxRecordSize(g), LargestInlineValue()));
-        records.push_back({g, at, std::move(record)});
+        if (made_count == kept_records.size())
+        {
+            kept_records.emplace_back();
+        }
+        NewRecord &record = kept_records[made_count];
+        record.group = g;
+        record.at = at;
+        MAPSQL_RETURN_IF_ERROR(record_formats_[g].EncodeInto(
+            values, pager_, record.record, MaxRecordSize(g), LargestInlineValue()));
+        ++made_count;
     }
 
     // Then the changes, which can't fail but for I/O; one that does leaves the table half-changed
@@ -1430,14 +1472,15 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
     Status status = Status::Ok();
     const auto apply = [&]() -> Status
     {
-        for (const NewRecord &made : records)
+        for (const NewRecord &made : records())
         {
             MAPSQL_ASSIGN_OR_RETURN(WriteGuard page,
                                     pager_.Write(made.at.page, PageType::kRowBlock));
             SlottedPage slotted(page.Data());
             const auto slot = static_cast<std::uint16_t>(made.at.offset);
             MAPSQL_ASSIGN_OR_RETURN(const std::span<const std::byte> cell, slotted.Get(slot));
-            const std::vector<std::byte> old(cell.begin(), cell.end());
+            std::vector<std::byte> &old = replace_old_; // for its overflow chains, freed after
+            old.assign(cell.begin(), cell.end());
             MAPSQL_ASSIGN_OR_RETURN(const bool updated, slotted.Update(slot, made.record));
             if (!updated)
             {

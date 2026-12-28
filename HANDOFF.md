@@ -1,4 +1,4 @@
-# Handoff: MapSQL v3 (parts 1–6 done and pushed, Part 7 committed, parts 8–10 to go)
+# Handoff: MapSQL v3 (parts 1–6 done and pushed, parts 7–8 committed, 9–10 to go)
 
 This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL 2.2.0 is
 released** (the whole v2 roadmap; sections 1–12 below describe v2 and are still the reference for
@@ -17,7 +17,7 @@ Written 2026-12-24; v3 status as of 2026-12-28 (end of the session that built pa
 1. ~~Finish Part 7~~ (v3.4): done and committed on 2026-12-29.
 2. **Fill the dashboard** (v3.6) with that run's numbers. The user asked for it ("a visualization
    for the performance improvements with each part and also all comparisons").
-3. **Part 8** (v3.7), then **Part 9** (v3.8), each on a branch from the previous part.
+3. ~~Part 8~~ (v3.7): done and committed. **Part 9** (v3.8), on a branch from `v3/part_8`.
 4. **Benchmark gate for parts 7–9** (v3.3), then push `v3/part_7`, `v3/part_8` and `v3/part_9`
    for CI; prune older v3 branches (v3.2).
 5. **Part 10** (v3.9), gate, push for CI.
@@ -129,7 +129,7 @@ rounds with the flags and 1.02 without them (`build/benchdata/ab7/wide/`: a 16-t
 Tests: dev 1,011, asan and asan-clang 997, release 1,009 (before the last two B+tree tests),
 omit 918, all passing.
 
-**Found for Part 8**: wide, hybrid, "bulk load (one transaction)" fell ~15% in Part 6 (Part 5
+**Found for Part 8** (resolved there: +64% against Part 7): wide, hybrid, "bulk load (one transaction)" fell ~15% in Part 6 (Part 5
 39.6k rows/s; Part 6 30–34k; Part 7 33–35k) while row and column didn't move: a Part 6 change
 on the hybrid write path. Look at it with Part 8's allocation counts.
 
@@ -170,23 +170,41 @@ on the hybrid write path. Look at it with Part 8's allocation counts.
   - Later parts: add `p8`, `p9`, `p10` to `STAGES` in `make_data.py` and to `SPEED_STAGES` in the
     page, and their CI counts to `ci-instructions.txt`.
 
-### v3.7 Part 8: platform layer (not started)
+### v3.7 Part 8: platform layer (committed on `v3/part_8`)
 
-ROADMAP item 8: MapSQL's own allocator out of the hot paths; a measured Linux I/O backend; the
-portable path kept. Accepted decision: keep libc for syscalls (wrappers were <2% of samples);
-malloc was 10–30% (jemalloc made lookups 27% faster). Plan:
+Done 2026-12-29, on `v3/part_8` (from `v3/part_7`); not pushed, goes with 7 and 9.
 
-1. Count allocations per operation for every workload: `tools/perf/instructions.py
-   --allocations --profile build/release/tests/mapsql_profile` (DHAT; check its numbers once
-   by hand first), and find the sites with DHAT's output file (`--dhat-out-file`, viewed with
-   `dh_view.html`, or `--mode` tallies).
-2. Take the biggest sites out of the hot paths: reuse buffers, per-statement arenas
-   (`common/arena.h` exists), slab or free-list pools for fixed-size objects. Don't replace the
-   global `operator new` (MapSQL is a library inside other programs).
-3. Count syscalls per operation (`tools/perf/count_syscalls.c`, LD_PRELOAD) on the write paths;
-   try Linux-only changes (`pwritev` for a commit's WAL frames, `fallocate` for the WAL) behind
-   the existing `File` interface only if the counts and timings show a gain; keep POSIX/Windows.
-4. Gate against Part 7 (instructions and wall clock); docs (`docs/decisions.md`, ROADMAP).
+- **Measured first**: after parts 2–7, jemalloc made reads only 2–5% faster and updates 12%
+  (`build/benchdata/ab8/malloc-ab.txt`), so the work went where allocations were per operation.
+  DHAT (`instructions.py --allocations`, and the new `tools/perf/alloc_sites.py`, which prints
+  each site by file and line from the prof build) found them: nearly all were containers rebuilt
+  on every run of a kept plan.
+- **Kept buffers**: ScanOperator's key values and found IDs (`BTreeIndex::FindInto`), the
+  ProjectOperator's output (copy-assigned into kept vectors; the session's `PlanRun::batch`),
+  `TableStore` fetch plan / row-group info / Replace's and appends' buffers (`ReadInfoInto`,
+  `StoreInto`), ColumnPage::AppendInPlace's moves, the ChangeOperator's input, rows and IDs, the
+  AggregateOperator's input, keys, arguments and result; `RowEmitter::SwapIn` swaps a result of
+  one batch out instead of copying it; `ExpressionEvaluator::Reset` recursive;
+  `EvaluateConstant` returns a constant or parameter directly; `PageStore::readers_` a sorted
+  vector; `FunctionRef` (`common/function_ref.h`, tested) for `Session::AsOneStatement`.
+- **Counted-only DML**: `PhysicalOperator::OnlyCounted()`; the session calls it on a kept root
+  (and `RunPlan(..., only_counted)`) when the statement returns no rows.
+- Allocations per operation (row): key lookup 23 → 5, index 30 → 6, range 60 → 11, update
+  128 → 15, one-INSERT load 112 → 32 a row; column batch load 88 → 20 a row.
+- **Gate** (`build/benchdata/gate8/`, Part 7 vs Part 8 interleaved, two rounds): median 1.05 over
+  74 (1.04 over the 58 with steady rounds). Below 1: column update by key 0.63 (noise: that
+  workload's rounds ranged 17k–86k), and 2–7% dips on scans that a direct A/B showed level or
+  better (`build/benchdata/ab8/p8c-scan.txt`: row scan +4%). Instructions (both compilers in
+  `tests/bench/instructions.json`, now Part 8's): GCC 14 lookups −24% to −36%, updates −41% to
+  −51%, loads −14% to −43%, scans within ±1%.
+- **I/O**: a commit is one `fdatasync` and three writes (frames are one `pwrite` each), 2.2×
+  SQLite's commit rate already; bulk loads spend 3–10% in the kernel. No Linux-specific path
+  (decisions). `tools/perf/count_syscalls.c` gave the counts.
+- Tests: dev 1,018 (with `PlanCacheTest`'s three for runs that reuse vectors, mutation checked), release
+  1,015, asan / asan-clang / tsan 1,003, omit 924 (before those three).
+- **Left** (decisions): `StatementResult` (rows as vectors of Values, names and types copied per
+  run) is 4–5 of a lookup's remaining allocations; ChangeApplier's per-statement maps are most of
+  an update's; filters build a selection vector per batch.
 
 ### v3.8 Part 9: rivals and a real schema (not started)
 

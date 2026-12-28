@@ -468,3 +468,14 @@ each only once the benchmarks show the gain.
   cryptography (2.67 MB), as a CI job. Against Part 6: a median of 1.00 over 74 timed workloads,
   lookups by key +5–10%, instructions per index lookup −3%. Default dictionaries, varints and
   prefix-compressed leaves were left out (decisions).
+- **v3 Part 8: done** (branch `v3/part_8`). Allocations out of the hot paths: what a
+  statement's run needs (its batches, key values and row IDs, an UPDATE's rows, a table's fetch
+  plan, row-group headers and record buffers) is kept by whatever uses it and filled again on
+  the next run, and an INSERT, UPDATE or DELETE without RETURNING hands on only its count. A key
+  lookup allocates 5 times instead of 23, an update 15 instead of 128, a column-layout insert 20
+  times a row instead of 88. Instructions per operation with GCC 14: lookups −24% to −36%,
+  updates −41% to −51%, loads −14% to −43%. Against Part 7 at a million rows: a median of 1.05
+  over 74 timed workloads; one-transaction loads +48% to +64% (the hybrid layout's too, which Part
+  6 had slowed), lookups by key +8% to +20% and through an index +3% to +41%, updates by key
+  +19% to +41% (timed apart: the suite's update rounds are noise). A Linux-specific I/O path was measured and not
+  built: a commit is already one `fdatasync` and three writes (decisions).

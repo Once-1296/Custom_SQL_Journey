@@ -11,7 +11,10 @@ around `perf`, Cachegrind instruction counts that CI checks, and a comparison of
 | `fold.py` | Self time by subsystem, the top functions, folded stacks for flame graphs. |
 | `stat.sh` | Instructions, cycles, branch and cache misses of the measured loop. |
 | `count_syscalls.c` | An `LD_PRELOAD` library that counts pread, pwrite, syncs, fcntl and fstat. |
-| `instructions.py` | Instructions per operation under Cachegrind; CI fails when one rises by more than 3%. |
+| `instructions.py` | Instructions per operation under Cachegrind; CI fails when one rises by more than 3%. With `--allocations`, heap allocations per operation under DHAT instead. |
+| `alloc_sites.py` | Where one operation allocates: DHAT's sites for N iterations minus none, by MapSQL file and line (use the prof build). |
+| `bench_stages.sh` | Several builds' `mapsql_bench`, interleaved, for a fair comparison of versions. |
+| `ci14/run.sh` | CI's instruction counts (Ubuntu 24.04, GCC 14) reproduced in Docker, and where two builds' counts differ. |
 | `compare.py` | Two `mapsql_bench --json` runs side by side, and against SQLite. |
 
 ## Builds

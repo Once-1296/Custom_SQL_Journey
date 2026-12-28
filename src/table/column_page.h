@@ -138,6 +138,15 @@ private:
     std::vector<Column> columns_;
     std::uint32_t rows_ = 0;
     PageId next_;
+    // AppendInPlace's: where each mini-page is, and where the row moves it.
+    struct MiniPageMove
+    {
+        std::size_t start = 0;
+        std::size_t size = 0;
+        std::size_t growth = 0;
+        std::size_t moved = 0;
+    };
+    std::vector<MiniPageMove> moves_;
 };
 
 } // namespace mapsql

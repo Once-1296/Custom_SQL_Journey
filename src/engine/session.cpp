@@ -1356,6 +1356,7 @@ struct PlanRun
     ChangeApplier applier;
     ChangeHandler changes;
     std::unique_ptr<PhysicalOperator> root; // built once, when every operator is Reusable()
+    DataChunk batch;                        // root's batches, its memory kept between runs
 };
 
 // Runs a bound, optimized plan with `run`'s context (and its operators, if it has them).
@@ -1377,25 +1378,34 @@ Result<StatementResult> RunWith(PlanRun &run, const SyntaxNode *statement, const
     } forget{run.context};
     StatementResult result;
     std::uint64_t count = 0;
-    const BatchConsumer consume = [&](const DataChunk &batch) -> Result<bool>
+    // What the consumer fills, behind one pointer: a lambda that small is kept inside the
+    // std::function, not allocated for every run.
+    struct Collected
     {
-        count += batch.size;
-        if (bound.returns_rows)
+        StatementResult &result;
+        std::uint64_t &count;
+        bool rows;
+    } collected{result, count, bound.returns_rows};
+    const BatchConsumer consume = [into = &collected](const DataChunk &batch) -> Result<bool>
+    {
+        into->count += batch.size;
+        if (into->rows)
         {
             for (std::size_t row = 0; row < batch.size; ++row)
             {
-                result.rows.push_back(batch.Row(row));
+                into->result.rows.push_back(batch.Row(row));
             }
         }
         return true;
     };
     if (run.root != nullptr)
     {
-        MAPSQL_RETURN_IF_ERROR(RunOperators(*run.root, consume));
+        MAPSQL_RETURN_IF_ERROR(RunOperators(*run.root, consume, run.batch));
     }
     else
     {
-        MAPSQL_RETURN_IF_ERROR(RunPlan(plan, run.context, consume, &run.changes));
+        MAPSQL_RETURN_IF_ERROR(
+            RunPlan(plan, run.context, consume, &run.changes, !bound.returns_rows));
     }
     if (bound.returns_rows)
     {
@@ -2266,17 +2276,18 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
     static const StatementParameters kNoParameters;
     const StatementParameters &parameters =
         kept_parameters_ != nullptr ? *kept_parameters_ : kNoParameters;
-    std::vector<LogicalType> types;
-    types.reserve(parameters.values.size());
-    for (const Value &value : parameters.values)
+    // Whether this run's parameters have the types the kept plan was bound with.
+    const auto same_types = [&](const std::vector<LogicalType> &types)
     {
-        types.push_back(value.Type());
-    }
+        return std::equal(types.begin(), types.end(), parameters.values.begin(),
+                          parameters.values.end(), [](const LogicalType &type, const Value &value)
+                          { return type == value.Type(); });
+    };
     std::unique_ptr<KeptPlan> &kept = kept_slot_->plan_;
     std::unique_ptr<KeptPlan> once; // made for this run only: binding used a parameter's value
     KeptPlan *plan = nullptr;
     if (kept != nullptr && kept->schema_version == database_.SchemaVersion() &&
-        kept->use_indexes == use_indexes_ && kept->parameter_types == types)
+        kept->use_indexes == use_indexes_ && same_types(kept->parameter_types))
     {
         MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, kept->bound));
         plan = kept.get();
@@ -2287,7 +2298,10 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
         auto fresh = std::make_unique<KeptPlan>();
         fresh->schema_version = database_.SchemaVersion();
         fresh->use_indexes = use_indexes_;
-        fresh->parameter_types = std::move(types);
+        for (const Value &value : parameters.values)
+        {
+            fresh->parameter_types.push_back(value.Type());
+        }
         const SlotNames slotted(names, parameters);
         MAPSQL_ASSIGN_OR_RETURN(fresh->bound, BindPlanned(database_, statement, &slotted));
         MAPSQL_RETURN_IF_ERROR(CheckPrivileges(database_, fresh->bound));
@@ -2301,6 +2315,10 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
             BuildOperator(*fresh->plan, fresh->run->context, &fresh->run->changes));
         if (root->Reusable())
         {
+            if (!fresh->bound.returns_rows)
+            {
+                root->OnlyCounted(); // the run counts its rows, and reads none of them
+            }
             fresh->run->root = std::move(root);
         }
         if (slotted.ValueUsed())
@@ -2416,7 +2434,7 @@ Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
     return AsOneStatement([&] { return interpreter_->Execute(statement, emit, parameters); });
 }
 
-Status Session::AsOneStatement(const std::function<Status()> &work)
+Status Session::AsOneStatement(FunctionRef<Status()> work)
 {
     if (!in_transaction_)
     {

@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <system_error>
 
 namespace mapsql
@@ -236,7 +237,17 @@ Result<Snapshot> PageStore::BeginRead(bool deferring)
     {
         MAPSQL_RETURN_IF_ERROR(SyncLocked());
     }
-    ++readers_[latest_];
+    const auto at = std::lower_bound(readers_.begin(), readers_.end(), latest_,
+                                     [](const std::pair<std::uint64_t, std::size_t> &reader,
+                                        std::uint64_t version) { return reader.first < version; });
+    if (at == readers_.end() || at->first != latest_)
+    {
+        readers_.insert(at, {latest_, 1});
+    }
+    else
+    {
+        ++at->second;
+    }
     return Snapshot{latest_};
 }
 
@@ -248,8 +259,10 @@ void PageStore::EndRead(Snapshot snapshot)
 
 void PageStore::EndReadLocked(Snapshot snapshot)
 {
-    const auto it = readers_.find(snapshot.version);
-    assert(it != readers_.end());
+    const auto it = std::lower_bound(readers_.begin(), readers_.end(), snapshot.version,
+                                     [](const std::pair<std::uint64_t, std::size_t> &reader,
+                                        std::uint64_t version) { return reader.first < version; });
+    assert(it != readers_.end() && it->first == snapshot.version);
     if (--it->second == 0)
     {
         readers_.erase(it);
@@ -469,7 +482,7 @@ Status PageStore::CheckpointLocked()
     std::uint64_t target = latest_;
     if (!readers_.empty())
     {
-        target = std::min(target, readers_.begin()->first);
+        target = std::min(target, readers_.front().first);
     }
     if (target > checkpointed_)
     {
