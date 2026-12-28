@@ -89,6 +89,12 @@ bool SlottedPageView::CanInsert(std::size_t size) const noexcept
            (slot_bytes == 0 || SlotCount() < std::numeric_limits<std::uint16_t>::max());
 }
 
+bool SlottedPageView::CanUpdate(std::uint16_t slot, std::size_t size) const noexcept
+{
+    const std::size_t old = GetSlot(slot).length;
+    return size > 0 && (size <= old || size <= FreeSpace() + old);
+}
+
 Status SlottedPageView::CheckSlot(std::uint16_t slot) const
 {
     if (slot >= SlotCount() || GetSlot(slot).offset == 0)

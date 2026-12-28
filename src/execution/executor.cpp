@@ -1962,6 +1962,10 @@ public:
         : PhysicalOperator(plan.Bindings(), plan.Types()), kind_(plan.Kind()), table_(table),
           child_(std::move(child)), changes_(changes)
     {
+        if (const auto *update = dyn_cast<UpdatePlan>(&plan))
+        {
+            written_ = update->Written();
+        }
     }
 
     bool Reusable() const noexcept override { return child_->Reusable(); }
@@ -1996,7 +2000,7 @@ public:
         {
             const std::span<const std::vector<Value>> new_rows =
                 kind_ == PlanKind::kDelete ? std::span<const std::vector<Value>>() : rows;
-            MAPSQL_RETURN_IF_ERROR((*changes_)(kind_, table_, ids, new_rows));
+            MAPSQL_RETURN_IF_ERROR((*changes_)(kind_, table_, ids, new_rows, written_));
         }
         for (std::size_t i = 0; i < rows.size() && changes_ == nullptr; ++i)
         {
@@ -2006,7 +2010,7 @@ public:
                 MAPSQL_RETURN_IF_ERROR(table_.Insert(rows[i]).GetStatus());
                 break;
             case PlanKind::kUpdate:
-                MAPSQL_RETURN_IF_ERROR(table_.Update(ids[i], rows[i]).GetStatus());
+                MAPSQL_RETURN_IF_ERROR(table_.Update(ids[i], rows[i], written_).GetStatus());
                 break;
             default:
                 MAPSQL_RETURN_IF_ERROR(table_.Delete(ids[i]));
@@ -2048,7 +2052,7 @@ private:
         }
         if (changes_ != nullptr)
         {
-            MAPSQL_RETURN_IF_ERROR((*changes_)(kind_, table_, ids, {}));
+            MAPSQL_RETURN_IF_ERROR((*changes_)(kind_, table_, ids, {}, {}));
         }
         else
         {
@@ -2074,6 +2078,7 @@ private:
     Table &table_;
     OperatorPtr child_;
     const ChangeHandler *changes_;
+    std::vector<std::uint32_t> written_; // UPDATE's SET columns
     RowEmitter emitter_;
 };
 

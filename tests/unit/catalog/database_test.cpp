@@ -429,13 +429,21 @@ TEST_F(DatabaseTest, LayoutJsonRoundTrips)
     EXPECT_EQ(database_->LayoutJson("missing").GetStatus().Code(), ErrorCode::kNotFound);
 }
 
-TEST_F(DatabaseTest, UpdatingARowGivesItANewId)
+// An update that changes no column of a B+tree or hash index changes the row where it is, and the
+// row keeps its ID; one that changes such a column moves the row, which gets a new ID.
+TEST_F(DatabaseTest, UpdatingARowKeepsItsIdUnlessAnIndexedColumnChanges)
 {
     Table &orders = MustCreate(Orders(), RowLayout(3));
+    ASSERT_TRUE(
+        database_->CreateIndex("orders", {"by_cents", IndexKind::kBTree, false, {2}}).IsOk());
     const RowId first = orders.Insert(Order(1, "new", 100)).Value();
-    const RowId updated = orders.Update(first, Order(1, "paid", 100)).Value();
-    EXPECT_NE(updated, first);
-    EXPECT_EQ(orders.Get(updated).Value(), Order(1, "paid", 100));
+    EXPECT_EQ(orders.Update(first, Order(1, "paid", 100)).Value(), first);
+    EXPECT_EQ(orders.Get(first).Value(), Order(1, "paid", 100));
+    EXPECT_EQ(orders.Update(first, Order(1, "paid", 100)).Value(), first); // nothing changes
+
+    const RowId moved = orders.Update(first, Order(1, "paid", 250)).Value();
+    EXPECT_NE(moved, first);
+    EXPECT_EQ(orders.Get(moved).Value(), Order(1, "paid", 250));
     EXPECT_EQ(orders.Get(first).GetStatus().Code(), ErrorCode::kNotFound);
     EXPECT_EQ(orders.Update(first, Order(1, "x", 1)).GetStatus().Code(), ErrorCode::kNotFound);
     EXPECT_EQ(orders.RowCount(), 1u);

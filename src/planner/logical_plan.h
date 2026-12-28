@@ -430,13 +430,16 @@ private:
 };
 
 // UPDATE: its child gives each changed row's ID and then its complete new row. It outputs the
-// new rows.
+// new rows. `written` are the columns its SET assigns; every other column of a new row is the
+// stored value, which lets the change skip what can't have changed.
 class UpdatePlan final : public PlanNode<UpdatePlan, PlanKind::kUpdate>
 {
 public:
-    UpdatePlan(Table &table, PlanPtr child, std::uint32_t table_index);
+    UpdatePlan(Table &table, PlanPtr child, std::uint32_t table_index,
+               std::vector<std::uint32_t> written);
     Table &GetTable() const noexcept { return *table_; }
     std::uint32_t TableIndex() const noexcept { return table_index_; }
+    const std::vector<std::uint32_t> &Written() const noexcept { return written_; }
 
     std::vector<ColumnBinding> Bindings() const override;
     std::vector<LogicalType> Types() const override;
@@ -445,6 +448,7 @@ public:
 private:
     Table *table_;
     std::uint32_t table_index_;
+    std::vector<std::uint32_t> written_;
 };
 
 // DELETE: its child gives each deleted row's ID and then the complete row. It outputs the

@@ -37,9 +37,13 @@ public:
     explicit ChangeApplier(Database &database) noexcept : database_(database) {}
 
     // `kind` is the plan kind (kInsert, kUpdate or kDelete); `ids` are the rows an UPDATE
-    // replaces or a DELETE removes, and `rows` the new rows of an INSERT or UPDATE.
+    // replaces or a DELETE removes, and `rows` the new rows of an INSERT or UPDATE. For an
+    // UPDATE, `written` may list the columns it assigns: every other column of `rows` holds the
+    // stored value, and constraints and indexes on those columns alone need no work. Empty
+    // means any column may have changed.
     Status Apply(PlanKind kind, Table &table, std::span<const RowId> ids,
-                 std::span<const std::vector<Value>> rows);
+                 std::span<const std::vector<Value>> rows,
+                 std::span<const std::uint32_t> written = {});
 
 private:
     Database &database_;

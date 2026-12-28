@@ -740,6 +740,42 @@ Status ColumnPage::ReadColumnInto(std::span<const std::byte> page,
     return Status::Ok();
 }
 
+Result<bool> ColumnPage::CanOverwrite(std::span<const std::byte> page,
+                                      std::span<const LogicalType> types, std::uint32_t column)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const MiniPage mini, LocateMiniPage(page, types, column));
+    return !mini.dict && !mini.type.IsVariableSize();
+}
+
+Status ColumnPage::Overwrite(std::span<std::byte> page, std::span<const LogicalType> types,
+                             std::uint32_t column, std::uint32_t row, const StoredValue &value)
+{
+    MAPSQL_ASSIGN_OR_RETURN(const MiniPage mini, LocateMiniPage(page, types, column));
+    if (mini.dict || mini.type.IsVariableSize())
+    {
+        return Status(ErrorCode::kInternal, "a column value can't be overwritten in place");
+    }
+    if (row >= mini.rows)
+    {
+        return DamagedFile("a column page has fewer rows than its row group says");
+    }
+    std::byte *base = page.data() + (mini.bytes.data() - page.data());
+    const auto bit = static_cast<std::byte>(1u << (row % 8));
+    std::byte &nulls = base[1 + row / 8];
+    nulls = value.null ? nulls | bit : nulls & ~bit;
+    const std::size_t size = mini.type.FixedSize();
+    std::byte *slot = base + mini.values + std::size_t{row} * size;
+    if (value.null)
+    {
+        std::memset(slot, 0, size);
+    }
+    else
+    {
+        std::memcpy(slot, value.fixed.data(), size);
+    }
+    return Status::Ok();
+}
+
 Result<Value> ColumnPage::ReadValue(std::span<const std::byte> page,
                                     std::span<const LogicalType> types, std::uint32_t column,
                                     std::uint32_t row, Pager &pager)

@@ -297,6 +297,93 @@ TEST(TableStoreTest, TruncateAndDropGiveEveryPageBack)
     EXPECT_EQ(disk.Get().FreePageCount() + 1, disk.Get().PageCount());
 }
 
+// The columns of `a` that differ from `b`'s, as Table::Update finds them.
+std::vector<std::uint32_t> Changed(const std::vector<Value> &a, const std::vector<Value> &b)
+{
+    std::vector<std::uint32_t> changed;
+    for (std::uint32_t i = 0; i < a.size(); ++i)
+    {
+        if (!(a[i] == b[i]))
+        {
+            changed.push_back(i);
+        }
+    }
+    return changed;
+}
+
+// Replace changes a row where it is, keeping its ID, whenever its new values fit: any value of a
+// row-format group whose new record fits its page, and fixed-size values of column-format groups.
+// A changed text in column format can't be (its bytes would move), and Replace changes nothing.
+TEST(TableStoreTest, ReplaceChangesARowWhereItIsWhenItCan)
+{
+    for (const char *name : {"row", "column", "pax"})
+    {
+        SCOPED_TRACE(name);
+        Disk disk(512);
+        auto store = TableStore::Create(disk.Get(), kTypes, BuiltInLayout(name, 3).Value()).Value();
+        for (std::int64_t i = 0; i < 40; ++i)
+        {
+            ASSERT_TRUE(store->Append(Row(i, "row " + std::to_string(i), false)).IsOk());
+        }
+        const std::uint32_t pages = disk.Get().PageCount();
+        // Fixed-size values: in place in every layout.
+        const std::vector<Value> flagged = Row(1000, "row 7", true);
+        EXPECT_TRUE(store->Replace(RowId(7), flagged, std::vector<std::uint32_t>{0, 2}).Value());
+        std::vector<Value> got;
+        ASSERT_TRUE(store->Get(RowId(7), AllColumns(3), got).IsOk());
+        EXPECT_EQ(got, flagged);
+        // A text no longer than before: in place in row format only. (A longer one fits only if
+        // its page has room left, and appends fill row pages.)
+        const std::vector<Value> renamed = Row(1000, "ROW 7", true);
+        const bool row_format = std::string_view(name) == "row";
+        EXPECT_EQ(store->Replace(RowId(7), renamed, Changed(renamed, flagged)).Value(), row_format);
+        ASSERT_TRUE(store->Get(RowId(7), AllColumns(3), got).IsOk());
+        EXPECT_EQ(got, row_format ? renamed : flagged);
+        // No row was added, and every other row is as it was.
+        EXPECT_EQ(store->LiveRowCount(), 40u);
+        EXPECT_EQ(disk.Get().PageCount(), pages);
+        const Rows rows = ScanAll(*store, AllColumns(3));
+        for (std::int64_t i = 0; i < 40; ++i)
+        {
+            if (i != 7)
+            {
+                EXPECT_EQ(rows.at(static_cast<std::uint64_t>(i)),
+                          Row(i, "row " + std::to_string(i), false));
+            }
+        }
+        EXPECT_EQ(store->Replace(RowId(99), flagged, std::vector<std::uint32_t>{0}).GetStatus().Code(),
+                  ErrorCode::kNotFound);
+    }
+}
+
+// A record that grows past what its page has left, or values moving in and out of overflow
+// chains: Replace either changes the row or nothing, and no page is lost along the way.
+TEST(TableStoreTest, ReplaceFreesWhatTheOldRecordHeld)
+{
+    Disk disk(512);
+    auto store = TableStore::Create(disk.Get(), kTypes, RowLayout(3)).Value();
+    for (std::int64_t i = 0; i < 20; ++i)
+    {
+        ASSERT_TRUE(store->Append(Row(i, "short", false)).IsOk());
+    }
+    std::vector<Value> current = Row(3, "short", false);
+    for (int round = 0; round < 30; ++round)
+    {
+        const std::size_t length = round % 3 == 0 ? 3000 : round % 3 == 1 ? 100 : 5;
+        const std::vector<Value> next = Row(3, std::string(length, static_cast<char>('a' + round % 26)), round % 2 == 0);
+        const bool replaced = store->Replace(RowId(3), next, Changed(next, current)).Value();
+        std::vector<Value> got;
+        ASSERT_TRUE(store->Get(RowId(3), AllColumns(3), got).IsOk());
+        EXPECT_EQ(got, replaced ? next : current) << round;
+        if (replaced)
+        {
+            current = next;
+        }
+    }
+    ASSERT_TRUE(store->Drop().IsOk());
+    EXPECT_EQ(disk.Get().FreePageCount() + 1, disk.Get().PageCount());
+}
+
 TEST(TableStoreTest, ATablesRecordVersionOutlastsTruncateAndReopening)
 {
     for (const RecordVersion version : {RecordVersion::kWide, RecordVersion::kCompact})
@@ -603,6 +690,27 @@ TEST(TableStoreModelTest, RandomOperationsMatchAModel)
                     store.reset();
                     disk.Reopen();
                     store = TableStore::Open(disk.Get(), root, types, layout).Value();
+                }
+            }
+            else if (choice < 82)
+            {
+                // Replaced in place, or (when it can't be) not at all.
+                auto it = model.begin();
+                std::advance(it, static_cast<std::ptrdiff_t>(pick(0, model.size() - 1)));
+                std::vector<Value> row = test::RandomRow(rng, types);
+                for (std::size_t c = 0; c < row.size(); ++c)
+                {
+                    if (pick(0, 2) == 0)
+                    {
+                        row[c] = it->second[c]; // some columns keep their value
+                    }
+                }
+                Result<bool> replaced =
+                    store->Replace(RowId(it->first), row, Changed(row, it->second));
+                ASSERT_TRUE(replaced.IsOk()) << replaced.GetStatus();
+                if (*replaced)
+                {
+                    it->second = std::move(row);
                 }
             }
             else if (choice < 92)

@@ -1343,8 +1343,9 @@ struct PlanRun
     PlanRun(Database &database, const FunctionCaller &call)
         : context(&database, ExecutorPlanRunner()), applier(database),
           changes([this](PlanKind kind, Table &table, std::span<const RowId> ids,
-                         std::span<const std::vector<Value>> rows)
-                  { return applier.Apply(kind, table, ids, rows); })
+                         std::span<const std::vector<Value>> rows,
+                         std::span<const std::uint32_t> written)
+                  { return applier.Apply(kind, table, ids, rows, written); })
     {
         context.SetFunctionCaller(call);
     }

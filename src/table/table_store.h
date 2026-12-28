@@ -25,7 +25,8 @@ struct RowIdTag
 {
 };
 // A row's place in its table: row group × row_group_size + position in the row group. Rows keep
-// their ID until they are deleted; an update deletes the old row and appends the new one.
+// their ID until they are deleted. An update changes the row in place when it can (Replace), and
+// otherwise deletes the old row and appends the new one, which gets a new ID.
 using RowId = StrongId<RowIdTag, std::uint64_t>;
 
 // The live rows of one row group, for some of the table's columns.
@@ -106,6 +107,13 @@ public:
     // Delete does row by row. kNotFound (with the rows before it deleted) for one that isn't live.
     Status DeleteMany(std::span<const RowId> ids);
     Result<bool> IsLive(RowId id);
+    // Changes a live row's values in place, the row keeping its ID: `row` is the whole new row and
+    // `changed` the columns whose values differ from the stored ones. False, changing nothing,
+    // when it can't be done in place: a row-format group's new record doesn't fit its page, or a
+    // changed column of a column-format group is variable-size or dictionary-encoded; then the
+    // caller deletes the row and appends the new one.
+    Result<bool> Replace(RowId id, std::span<const Value> row,
+                         std::span<const std::uint32_t> changed);
     // The listed columns of a live row, in the order listed.
     Status Get(RowId id, std::span<const std::uint32_t> columns, std::vector<Value> &out);
     // The listed columns of the live rows of row group `index`.
@@ -172,6 +180,15 @@ private:
     };
     Result<const BlockDirectory *> DirectoryFor(std::uint32_t row_group, const RowGroupInfo &info,
                                                 std::uint32_t group);
+    // The page of group `group`'s block that holds row `target` of row group `row_group`, and
+    // the row's place in it (a slot, or a row of a column page).
+    struct Located
+    {
+        PageId page;
+        std::uint32_t offset = 0;
+    };
+    Result<Located> Locate(std::uint32_t row_group, const RowGroupInfo &info, std::uint32_t group,
+                           std::uint32_t target);
     Status FreeDirectories(bool keep_root);
     Status CheckUsable() const;
     std::size_t MaxRecordSize(std::uint32_t group) const;
@@ -203,6 +220,8 @@ private:
         ColumnTotals totals;
     };
     std::unordered_map<std::uint64_t, KeptTotals> totals_;
+    std::vector<bool> whole_row_group_;  // per column group: it holds every column, in order
+    std::vector<std::byte> encoded_;     // AppendRecord's, kept between appends
     Status broken_;
 };
 

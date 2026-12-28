@@ -213,7 +213,7 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | Encodings set per column in a top-level `encodings` object | An `encoding` key per group | One place to look; a group's columns can differ |
 | Dictionaries are per page | Per row group or per table | Pages can be appended to without rewriting earlier ones |
 | Rows cut into row groups of 2,048 by default | No row groups; 122,880 as in DuckDB | A unit for deletes, appends and (in Part 8) zone maps, small enough for tests |
-| Deletes are bits in a delete bitmap; an update deletes and appends | Rewriting pages in place | Append-only blocks stay simple in every layout |
+| Deletes are bits in a delete bitmap; an update deletes and appends, unless it can change the row in place (3.0) | Rewriting pages in place | Append-only blocks stay simple in every layout; an update that changes no indexed column and fits where the old values were needn't move the row |
 | Unknown keys are errors | Ignore them | A typo such as `row_groupsize` is caught instead of silently ignored |
 | The page size belongs to the database, not the layout | A page size per table | One buffer pool and one free list for the whole file |
 

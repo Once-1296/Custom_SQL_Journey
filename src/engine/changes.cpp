@@ -114,6 +114,18 @@ struct TableChanges
     std::vector<Row> inserted;
     std::map<std::uint64_t, Row> stored; // stored values of rows read so far
     bool changed_rows = false;           // whether constraints on new rows need checking
+    // The columns the statement's UPDATE assigns, when every replaced row came from it: each
+    // other column of a replaced row is its stored value. Unknown (any column may have changed)
+    // once a foreign key's action replaces rows too.
+    std::optional<std::vector<std::uint32_t>> written;
+
+    // Whether a replaced row's `columns` are its stored ones, as far as `written` tells.
+    bool KeepsColumns(std::span<const std::uint32_t> columns) const
+    {
+        return written && std::none_of(columns.begin(), columns.end(), [&](std::uint32_t column)
+                                       { return std::ranges::find(*written, column) !=
+                                                written->end(); });
+    }
 
     // Whether the statement leaves the stored row as it is.
     bool Untouched(std::uint64_t id) const
@@ -205,7 +217,10 @@ public:
             {
                 if (!changes.deleted.contains(id))
                 {
-                    MAPSQL_RETURN_IF_ERROR(table->Update(RowId(id), row).GetStatus());
+                    MAPSQL_RETURN_IF_ERROR(
+                        (changes.written ? table->Update(RowId(id), row, *changes.written)
+                                         : table->Update(RowId(id), row))
+                            .GetStatus());
                 }
             }
             for (const Row &row : changes.inserted)
@@ -450,6 +465,7 @@ private:
                                           child.Columns()[key.columns[i]].type));
                         }
                         children->replaced[id] = std::move(updated);
+                        children->written.reset();
                     }
                     break;
                 case ReferentialAction::kSetNull:
@@ -468,6 +484,7 @@ private:
                         }
                     }
                     children->replaced[id] = std::move(updated);
+                    children->written.reset();
                     break;
                 }
                 }
@@ -494,17 +511,22 @@ private:
             case ConstraintKind::kUnique:
             {
                 // A new key may not repeat among the new rows, nor be held by a stored row the
-                // statement leaves alone (the constraint's index finds those).
+                // statement leaves alone (the constraint's index finds those). A replaced row
+                // whose key columns the UPDATE doesn't assign keeps the key it had, which no
+                // other stored row holds, so only the new rows need comparing with it.
+                const bool kept = changes.KeepsColumns(constraint.columns);
+                const std::size_t replaced_rows = new_rows.size() - changes.inserted.size();
                 std::unordered_set<std::string> seen;
-                for (const Row *row : new_rows)
+                for (std::size_t r = 0; r < new_rows.size(); ++r)
                 {
+                    const Row *row = new_rows[r];
                     const std::optional<std::string> key = KeyOf(*row, constraint.columns);
                     if (!key)
                     {
                         continue;
                     }
                     bool shared = !seen.insert(*key).second;
-                    if (!shared)
+                    if (!shared && !(kept && r < replaced_rows))
                     {
                         MAPSQL_ASSIGN_OR_RETURN(
                             const std::vector<RowId> holders,
@@ -623,7 +645,8 @@ private:
 } // namespace
 
 Status ChangeApplier::Apply(PlanKind kind, Table &table, std::span<const RowId> ids,
-                            std::span<const std::vector<Value>> rows)
+                            std::span<const std::vector<Value>> rows,
+                            std::span<const std::uint32_t> written)
 {
     // Without constraints of its own or tables that refer to it, a table only needs its rows
     // checked; nothing else has to be read.
@@ -645,7 +668,10 @@ Status ChangeApplier::Apply(PlanKind kind, Table &table, std::span<const RowId> 
                 MAPSQL_RETURN_IF_ERROR(table.Insert(rows[i]).GetStatus());
                 break;
             case PlanKind::kUpdate:
-                MAPSQL_RETURN_IF_ERROR(table.Update(ids[i], rows[i]).GetStatus());
+                MAPSQL_RETURN_IF_ERROR(
+                    (written.empty() ? table.Update(ids[i], rows[i])
+                                     : table.Update(ids[i], rows[i], written))
+                        .GetStatus());
                 break;
             default:
                 MAPSQL_RETURN_IF_ERROR(table.Delete(ids[i]));
@@ -665,6 +691,10 @@ Status ChangeApplier::Apply(PlanKind kind, Table &table, std::span<const RowId> 
         for (std::size_t i = 0; i < ids.size(); ++i)
         {
             target->replaced[ids[i].Value()] = rows[i];
+        }
+        if (!written.empty())
+        {
+            target->written.emplace(written.begin(), written.end());
         }
         break;
     default:

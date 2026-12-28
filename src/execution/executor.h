@@ -51,11 +51,13 @@ private:
 class Table;
 
 // Applies an INSERT, UPDATE or DELETE once its operator has every row: `ids` are the rows an
-// UPDATE replaces or a DELETE removes, `rows` the new rows. The engine checks constraints here
+// UPDATE replaces or a DELETE removes, `rows` the new rows, and `written` the columns an UPDATE
+// assigns (the others keep their stored values). The engine checks constraints here
 // (engine/changes.h); without a handler the operator writes the rows itself, checking only each
 // row's types and NOT NULL.
 using ChangeHandler = std::function<Status(PlanKind kind, Table &table, std::span<const RowId> ids,
-                                           std::span<const std::vector<Value>> rows)>;
+                                           std::span<const std::vector<Value>> rows,
+                                           std::span<const std::uint32_t> written)>;
 
 // The operator tree that runs `plan`. Expressions in it run with `context`, which must outlive
 // the operators, as must `changes`.

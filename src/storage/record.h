@@ -57,6 +57,9 @@ public:
     Result<std::vector<std::byte>> Encode(std::span<const Value> values, Pager &pager,
                                           std::size_t max_size,
                                           std::size_t largest_inline = SIZE_MAX) const;
+    // The same into `out`, whose memory is kept from one record to the next (what appends use).
+    Status EncodeInto(std::span<const Value> values, Pager &pager, std::vector<std::byte> &out,
+                      std::size_t max_size, std::size_t largest_inline = SIZE_MAX) const;
 
     // Decodes the columns listed in `columns`, in that order, into `out` (replacing its contents).
     Status Decode(std::span<const std::byte> record, Pager &pager,

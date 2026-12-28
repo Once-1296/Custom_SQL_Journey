@@ -100,6 +100,13 @@ public:
                                  std::span<const LogicalType> types, std::uint32_t column,
                                  Pager &pager, const std::vector<bool> &deleted,
                                  std::uint32_t first, Vector &out, std::size_t &next);
+    // Whether column `column`'s values can be overwritten in place: plain encoding of a
+    // fixed-size type, where every row has a slot of its own.
+    static Result<bool> CanOverwrite(std::span<const std::byte> page,
+                                     std::span<const LogicalType> types, std::uint32_t column);
+    // Writes `value` (Store()d for the column's type) over row `row`'s, which CanOverwrite allows.
+    static Status Overwrite(std::span<std::byte> page, std::span<const LogicalType> types,
+                            std::uint32_t column, std::uint32_t row, const StoredValue &value);
     // The value of column `column` in row `row`.
     static Result<Value> ReadValue(std::span<const std::byte> page,
                                    std::span<const LogicalType> types, std::uint32_t column,

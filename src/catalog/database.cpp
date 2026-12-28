@@ -614,13 +614,72 @@ Result<RowId> Table::Update(RowId id, std::span<const Value> row)
 {
     MAPSQL_RETURN_IF_ERROR(CheckRow(row));
     MAPSQL_RETURN_IF_ERROR(CheckKeys(row));
+    MAPSQL_ASSIGN_OR_RETURN(const std::vector<Value> old, Get(id));
+    // Values compare by their stored identity, so 0 and -0, or a value and its cast, count as
+    // changed.
+    std::vector<std::uint32_t> changed;
+    for (std::uint32_t i = 0; i < row.size(); ++i)
+    {
+        if (!(old[i] == row[i]))
+        {
+            changed.push_back(i);
+        }
+    }
+    if (changed.empty())
+    {
+        return id;
+    }
+    return UpdateColumns(id, row, changed, &old);
+}
+
+Result<RowId> Table::Update(RowId id, std::span<const Value> row,
+                            std::span<const std::uint32_t> written)
+{
+    MAPSQL_RETURN_IF_ERROR(CheckRow(row));
+    MAPSQL_RETURN_IF_ERROR(CheckKeys(row));
+    return UpdateColumns(id, row, written, nullptr);
+}
+
+Result<RowId> Table::UpdateColumns(RowId id, std::span<const Value> row,
+                                   std::span<const std::uint32_t> changed,
+                                   const std::vector<Value> *stored)
+{
+    // Most updates change no column a B+tree or hash index holds: the row is changed where it is,
+    // keeping its ID, and only zone maps (whose bounds may widen) hear of it.
+    const auto covers = [&](const std::unique_ptr<TableIndex> &index)
+    {
+        const std::vector<std::uint32_t> &columns = index->Schema().columns;
+        return std::any_of(columns.begin(), columns.end(), [&](std::uint32_t column)
+                           { return std::ranges::find(changed, column) != changed.end(); });
+    };
+    if (std::none_of(indexes_.begin(), indexes_.end(),
+                     [&](const std::unique_ptr<TableIndex> &index)
+                     { return index->Kind() != IndexKind::kZoneMap && covers(index); }))
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const bool replaced, store_->Replace(id, row, changed));
+        if (replaced)
+        {
+            for (const std::unique_ptr<TableIndex> &index : indexes_)
+            {
+                if (index->Kind() == IndexKind::kZoneMap && covers(index))
+                {
+                    MAPSQL_RETURN_IF_ERROR(index->Add(row, id)); // its bounds may widen
+                }
+            }
+            return id;
+        }
+    }
     MAPSQL_ASSIGN_OR_RETURN(const bool live, store_->IsLive(id));
     if (!live)
     {
         return Status(ErrorCode::kNotFound, "there is no row " + std::to_string(id.Value()));
     }
     std::vector<Value> old;
-    if (!indexes_.empty())
+    if (stored != nullptr)
+    {
+        old = *stored;
+    }
+    else if (!indexes_.empty())
     {
         MAPSQL_ASSIGN_OR_RETURN(old, Get(id));
     }

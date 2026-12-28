@@ -320,10 +320,13 @@ part of the row group.
 | 32 | 8 per group | First and last page of each group's block |
 
 The delete bitmap has a bit per row of the row group (*row_group_size* bits, rounded up to bytes),
-set for deleted rows. Rows are only ever appended; an update deletes the old row and appends the
-new one. A row's ID is its row group's number × *row_group_size* + its position in the row group.
-Row IDs are internal: SQL never shows them, and a row gets a new ID when it is updated or when its
-table's layout changes.
+set for deleted rows. Rows are appended at the end. An update changes a row where it is when no
+column of a B+tree or hash index changes and the new values fit: a row-format group's new record
+in its page (replacing the old cell), a column-format group's fixed-size, plain-encoded values in
+their mini-page. Otherwise it deletes the old row and appends the new one. A row's ID is its row
+group's number × *row_group_size* + its position in the row group. Row IDs are internal: SQL
+never shows them, and a row gets a new ID when an update moves it or when its table's layout
+changes.
 
 **Row block pages** (type 8) are slotted pages chained through their next-page field. Each cell is
 the record of one row's values for the group's columns, in row order.

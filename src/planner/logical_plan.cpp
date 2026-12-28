@@ -464,8 +464,10 @@ std::string InsertPlan::Describe() const
     return "Insert " + table_->Name();
 }
 
-UpdatePlan::UpdatePlan(Table &table, PlanPtr child, std::uint32_t table_index)
-    : PlanNode(One(std::move(child))), table_(&table), table_index_(table_index)
+UpdatePlan::UpdatePlan(Table &table, PlanPtr child, std::uint32_t table_index,
+                       std::vector<std::uint32_t> written)
+    : PlanNode(One(std::move(child))), table_(&table), table_index_(table_index),
+      written_(std::move(written))
 {
 }
 

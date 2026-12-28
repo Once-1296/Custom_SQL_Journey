@@ -48,6 +48,8 @@ public:
     std::size_t FreeSpace() const noexcept;
     // Whether Insert() would succeed for a cell of `size` bytes.
     bool CanInsert(std::size_t size) const noexcept;
+    // Whether Update() would replace the cell in `slot`, a live one, with one of `size` bytes.
+    bool CanUpdate(std::uint16_t slot, std::size_t size) const noexcept;
 
     // The cell in `slot`. kNotFound if the slot is empty or past the end.
     Result<std::span<const std::byte>> Get(std::uint16_t slot) const;

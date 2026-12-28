@@ -437,3 +437,9 @@ each only once the benchmarks show the gain.
   aggregates added a batch at a time. At a million rows on one core: key lookups +28% (row) and
   +43% (column, now ahead of SQLite), counts through an index +78%, updates +29%, scans +23%;
   instructions per lookup −31%.
+- **v3 Part 3: done** (branch `v3/part_3`). In-place updates: a row keeps its ID and its index
+  entries when no indexed column changes and its new values fit, decided before anything is
+  written; the UPDATE's assigned columns travel with its plan, so unchanged keys skip their
+  uniqueness lookups and the old row isn't read twice. Records encode into a kept buffer. At a
+  million rows on one core: updates 2.3× 2.2's rate (row layout, 103k/s) and 2.3× (column),
+  instructions per update −55% and −62%; batched loads −8% instructions.

@@ -200,8 +200,13 @@ public:
     // Deletes these live rows, as Delete one by one would, reading their values only for the
     // indexes that need them (a zone map doesn't).
     Status DeleteMany(std::span<const RowId> ids);
-    // Replaces a row. The row gets a new ID, which is returned.
+    // Replaces a row, returning its ID afterwards: the same one when no column of a B+tree or hash
+    // index changes and the new values fit where the old ones were, a new one otherwise.
     Result<RowId> Update(RowId id, std::span<const Value> row);
+    // The same, when only the columns in `written` may differ from the stored row (an UPDATE's
+    // SET columns): the stored row is read only if the row has to move.
+    Result<RowId> Update(RowId id, std::span<const Value> row,
+                         std::span<const std::uint32_t> written);
     Result<std::vector<Value>> Get(RowId id);
     // Calls `visit` for every live row, with all its columns, in ID order.
     Status Scan(const std::function<Status(RowId, std::span<const Value>)> &visit);
@@ -220,6 +225,11 @@ private:
     friend class Database;
     Table() = default;
     Status CheckKeys(std::span<const Value> row) const;
+    // Update's work once the checks are done: `changed` are the columns that may differ, and
+    // `stored` the stored row when it was read already.
+    Result<RowId> UpdateColumns(RowId id, std::span<const Value> row,
+                                std::span<const std::uint32_t> changed,
+                                const std::vector<Value> *stored);
 
     std::uint64_t id_ = 0;
     std::string name_;

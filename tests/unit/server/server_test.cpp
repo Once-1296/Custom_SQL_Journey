@@ -535,9 +535,12 @@ TEST_F(ServerTest, AConnectionThatDoesntLogInInTimeIsClosed)
     EXPECT_EQ(ClosedMessage(idle), "the connection was closed");
     SecureStream halfway = Handshaken(); // a handshake isn't a login
     EXPECT_EQ(halfway.Read().GetStatus().Message(), "the connection was closed");
-    // A logged-in connection may stay quiet as long as it likes.
+    // A logged-in connection may stay quiet as long as it likes. (With a timeout a login meets
+    // even under a sanitizer on a busy machine: 200 ms didn't always leave time for SCRAM.)
+    limits.login_timeout = milliseconds(1500);
+    Restart(limits);
     std::unique_ptr<Connection> connection = Login("ada", "hunter2").Value();
-    std::this_thread::sleep_for(milliseconds(400));
+    std::this_thread::sleep_for(milliseconds(2000));
     EXPECT_TRUE(connection->Execute("SELECT 1", {}).IsOk());
 }
 

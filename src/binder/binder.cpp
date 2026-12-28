@@ -1767,7 +1767,8 @@ Result<BoundQuery> BindUpdateStatement(QueryBinder &binder, Database &database,
                                                          table->Columns()[i].name));
     }
     plan = std::make_unique<ProjectPlan>(std::move(plan), std::move(row), binder.NewIndex());
-    PlanPtr update = std::make_unique<UpdatePlan>(*table, std::move(plan), binder.NewIndex());
+    PlanPtr update =
+        std::make_unique<UpdatePlan>(*table, std::move(plan), binder.NewIndex(), written);
     MAPSQL_ASSIGN_OR_RETURN(BoundQuery bound, BindReturning(binder, std::move(update), *table,
                                                             alias, statement.Returning()));
     bound.written = std::move(written);

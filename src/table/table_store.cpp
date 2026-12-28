@@ -82,6 +82,12 @@ TableStore::TableStore(Pager &pager, std::vector<LogicalType> types, Layout layo
         record_formats_.emplace_back(group_types, version);
         group_types_.push_back(std::move(group_types));
         group_encodings_.push_back(std::move(group_encodings));
+        bool whole = columns.size() == types_.size();
+        for (std::uint32_t i = 0; i < columns.size() && whole; ++i)
+        {
+            whole = columns[i] == i;
+        }
+        whole_row_group_.push_back(whole);
     }
     tails_.resize(layout_.groups.size());
 }
@@ -369,13 +375,20 @@ Status TableStore::AppendToGroups(std::span<const Value> row)
 {
     const PageId page = row_groups_.back();
     MAPSQL_ASSIGN_OR_RETURN(RowGroupInfo info, ReadInfo(page));
-    std::vector<Value> values;
+    std::vector<Value> copied;
     for (std::uint32_t g = 0; g < layout_.groups.size(); ++g)
     {
-        values.clear();
-        for (const std::uint32_t column : layout_.groups[g].columns)
+        // A group of every column in order (the row layout's one group) takes the row as it is;
+        // copying its values (texts included) was a good part of an insert.
+        std::span<const Value> values = row;
+        if (!whole_row_group_[g])
         {
-            values.push_back(row[column]);
+            copied.clear();
+            for (const std::uint32_t column : layout_.groups[g].columns)
+            {
+                copied.push_back(row[column]);
+            }
+            values = copied;
         }
         if (layout_.groups[g].format == GroupFormat::kRow)
         {
@@ -397,9 +410,10 @@ Status TableStore::AppendToGroups(std::span<const Value> row)
 Status TableStore::AppendRecord(std::uint32_t group, std::span<const Value> values, PageId &first,
                                 PageId &last)
 {
-    MAPSQL_ASSIGN_OR_RETURN(
-        const std::vector<std::byte> record,
-        record_formats_[group].Encode(values, pager_, MaxRecordSize(group), LargestInlineValue()));
+    std::vector<std::byte> &record = encoded_;
+    MAPSQL_RETURN_IF_ERROR(record_formats_[group].EncodeInto(values, pager_, record,
+                                                             MaxRecordSize(group),
+                                                             LargestInlineValue()));
     if (last.IsValid())
     {
         MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(last, PageType::kRowBlock));
@@ -1133,6 +1147,205 @@ Status TableStore::Get(RowId id, std::span<const std::uint32_t> columns, std::ve
         }
     }
     return Status::Ok();
+}
+
+Result<TableStore::Located> TableStore::Locate(std::uint32_t row_group, const RowGroupInfo &info,
+                                               std::uint32_t group, std::uint32_t target)
+{
+    Located at{info.first[group], target};
+    MAPSQL_ASSIGN_OR_RETURN(const BlockDirectory *directory, DirectoryFor(row_group, info, group));
+    if (directory != nullptr)
+    {
+        const auto after =
+            std::upper_bound(directory->first_rows.begin(), directory->first_rows.end(), target);
+        if (after == directory->first_rows.begin())
+        {
+            return DamagedFile("a block holds fewer rows than its row group");
+        }
+        const auto page = static_cast<std::size_t>(after - directory->first_rows.begin()) - 1;
+        return Located{directory->pages[page], target - directory->first_rows[page]};
+    }
+    for (std::uint32_t pages = 0;; ++pages)
+    {
+        if (!at.page.IsValid() || pages >= pager_.PageCount())
+        {
+            return DamagedFile("a block holds fewer rows than its row group");
+        }
+        std::uint32_t rows = 0;
+        PageId next;
+        if (layout_.groups[group].format == GroupFormat::kRow)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(at.page, PageType::kRowBlock));
+            const SlottedPageView view(page.Data());
+            rows = view.SlotCount();
+            next = view.NextPage();
+        }
+        else
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page,
+                                    pager_.Read(at.page, PageType::kColumnBlock));
+            rows = LoadLe<std::uint32_t>(page.Data().data() + kColumnRowsOffset);
+            next = LoadPageId(page.Data().data() + kColumnNextOffset);
+        }
+        if (at.offset < rows)
+        {
+            return at;
+        }
+        if (rows == 0)
+        {
+            return DamagedFile("a block's page holds no rows");
+        }
+        at.offset -= rows;
+        at.page = next;
+    }
+}
+
+Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
+                                 std::span<const std::uint32_t> changed)
+{
+    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    assert(row.size() == types_.size());
+    MAPSQL_ASSIGN_OR_RETURN(const bool live, IsLive(id));
+    if (!live)
+    {
+        return NoSuchRow(id);
+    }
+    const auto row_group = static_cast<std::uint32_t>(id.Value() / layout_.row_group_size);
+    const auto target = static_cast<std::uint32_t>(id.Value() % layout_.row_group_size);
+    MAPSQL_ASSIGN_OR_RETURN(const RowGroupInfo info, ReadInfo(row_groups_[row_group]));
+    std::vector<bool> touched(layout_.groups.size(), false);
+    for (const std::uint32_t column : changed)
+    {
+        touched[places_[column].group] = true;
+    }
+
+    // First, with nothing changed yet, whether every group can take its new values. A row-format
+    // group's new record is made now (which may write overflow chains, freed again if anything
+    // can't be done in place).
+    struct NewRecord
+    {
+        std::uint32_t group;
+        Located at;
+        std::vector<std::byte> record;
+    };
+    std::vector<NewRecord> records;
+    const auto undo = [&]() -> Status
+    {
+        for (const NewRecord &made : records)
+        {
+            MAPSQL_RETURN_IF_ERROR(record_formats_[made.group].FreeOverflow(made.record, pager_));
+        }
+        return Status::Ok();
+    };
+    std::vector<Value> values;
+    for (std::uint32_t g = 0; g < layout_.groups.size(); ++g)
+    {
+        if (!touched[g])
+        {
+            continue;
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const Located at, Locate(row_group, info, g, target));
+        if (layout_.groups[g].format == GroupFormat::kColumn)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page,
+                                    pager_.Read(at.page, PageType::kColumnBlock));
+            for (const std::uint32_t column : changed)
+            {
+                if (places_[column].group != g)
+                {
+                    continue;
+                }
+                MAPSQL_ASSIGN_OR_RETURN(const bool can,
+                                        ColumnPage::CanOverwrite(page.Data(), group_types_[g],
+                                                                 places_[column].index));
+                if (!can)
+                {
+                    MAPSQL_RETURN_IF_ERROR(undo());
+                    return false;
+                }
+            }
+            continue;
+        }
+        values.clear();
+        for (const std::uint32_t column : layout_.groups[g].columns)
+        {
+            values.push_back(row[column]);
+        }
+        MAPSQL_ASSIGN_OR_RETURN(std::vector<std::byte> record,
+                                record_formats_[g].Encode(values, pager_, MaxRecordSize(g),
+                                                          LargestInlineValue()));
+        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(at.page, PageType::kRowBlock));
+        const SlottedPageView view(page.Data());
+        records.push_back({g, at, std::move(record)});
+        if (at.offset >= view.SlotCount() || !view.IsLive(static_cast<std::uint16_t>(at.offset)))
+        {
+            return DamagedFile("a row's record is missing from its page");
+        }
+        if (!view.CanUpdate(static_cast<std::uint16_t>(at.offset), records.back().record.size()))
+        {
+            MAPSQL_RETURN_IF_ERROR(undo());
+            return false;
+        }
+    }
+
+    // Then the changes, which can't fail but for I/O; one that does leaves the table half-changed
+    // until the transaction rolls back, as a failed Append does.
+    Status status = Status::Ok();
+    const auto apply = [&]() -> Status
+    {
+        for (const NewRecord &made : records)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(made.at.page, PageType::kRowBlock));
+            SlottedPage slotted(page.Data());
+            const auto slot = static_cast<std::uint16_t>(made.at.offset);
+            MAPSQL_ASSIGN_OR_RETURN(const std::span<const std::byte> cell, slotted.Get(slot));
+            const std::vector<std::byte> old(cell.begin(), cell.end());
+            MAPSQL_ASSIGN_OR_RETURN(const bool updated, slotted.Update(slot, made.record));
+            if (!updated)
+            {
+                return Status(ErrorCode::kInternal, "a record that fitted its page didn't");
+            }
+            page.Release();
+            MAPSQL_RETURN_IF_ERROR(record_formats_[made.group].FreeOverflow(old, pager_));
+        }
+        for (std::uint32_t g = 0; g < layout_.groups.size(); ++g)
+        {
+            if (!touched[g] || layout_.groups[g].format != GroupFormat::kColumn)
+            {
+                continue;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(const Located at, Locate(row_group, info, g, target));
+            MAPSQL_ASSIGN_OR_RETURN(WriteGuard page, pager_.Write(at.page, PageType::kColumnBlock));
+            for (const std::uint32_t column : changed)
+            {
+                if (places_[column].group != g)
+                {
+                    continue;
+                }
+                MAPSQL_ASSIGN_OR_RETURN(const StoredValue stored,
+                                        Store(row[column], group_types_[g][places_[column].index]));
+                MAPSQL_RETURN_IF_ERROR(ColumnPage::Overwrite(page.Data(), group_types_[g],
+                                                             places_[column].index, at.offset,
+                                                             stored));
+            }
+            // The last page's decoded copy, which appends extend, would bring the old value back.
+            tails_[g].reset();
+        }
+        return Status::Ok();
+    };
+    status = apply();
+    if (!status.IsOk())
+    {
+        broken_ = Status(status.Code(), "the table can't be changed until the database is "
+                                        "reopened, because a change failed half-way: " +
+                                            status.Message());
+        return status;
+    }
+    for (const std::uint32_t column : changed)
+    {
+        totals_.erase(std::uint64_t{row_group} * types_.size() + column);
+    }
+    return true;
 }
 
 Result<const TableStore::BlockDirectory *>

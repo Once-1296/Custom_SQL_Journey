@@ -87,13 +87,45 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
                                                     std::size_t max_size,
                                                     std::size_t largest_inline) const
 {
+    std::vector<std::byte> record;
+    MAPSQL_RETURN_IF_ERROR(EncodeInto(values, pager, record, max_size, largest_inline));
+    return record;
+}
+
+Status RecordFormat::EncodeInto(std::span<const Value> values, Pager &pager,
+                                std::vector<std::byte> &record, std::size_t max_size,
+                                std::size_t largest_inline) const
+{
     assert(values.size() == types_.size());
     if (version_ == RecordVersion::kCompact)
     {
         max_size = std::min(max_size, kLargestCompactRecord);
     }
     assert(max_size >= MinimumSize());
-    std::vector<bool> spill(types_.size(), false);
+    // Which values move to overflow chains: a word of bits for up to 64 columns, so that most
+    // records need no allocation for it.
+    std::uint64_t spill_word = 0;
+    std::vector<bool> spill_bits(types_.size() > 64 ? types_.size() : 0, false);
+    struct Spill
+    {
+        std::uint64_t &word;
+        std::vector<bool> &bits;
+        bool operator[](std::size_t i) const
+        {
+            return bits.empty() ? (word >> i & 1) != 0 : static_cast<bool>(bits[i]);
+        }
+        void Set(std::size_t i, bool on)
+        {
+            if (bits.empty())
+            {
+                word = on ? word | (std::uint64_t{1} << i) : word & ~(std::uint64_t{1} << i);
+            }
+            else
+            {
+                bits[i] = on;
+            }
+        }
+    } spill{spill_word, spill_bits};
     std::size_t size = fixed_end_;
     for (std::size_t i = 0; i < types_.size(); ++i)
     {
@@ -101,7 +133,7 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
         if (types_[i].IsVariableSize() && !values[i].IsNull())
         {
             const std::size_t length = values[i].GetBytes().size();
-            spill[i] = length > largest_inline && length > kOverflowRefSize;
+            spill.Set(i, length > largest_inline && length > kOverflowRefSize);
             size += spill[i] ? kOverflowRefSize : length;
         }
     }
@@ -119,11 +151,11 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
             }
         }
         assert(largest < types_.size() && "MinimumSize() guarantees a value to move");
-        spill[largest] = true;
+        spill.Set(largest, true);
         size -= values[largest].GetBytes().size() - kOverflowRefSize;
     }
 
-    std::vector<std::byte> record(size);
+    record.assign(size, std::byte{0});
     std::vector<PageId> chains; // freed again if a later one fails
     std::size_t variable_offset = fixed_end_;
     for (std::size_t i = 0; i < types_.size(); ++i)
@@ -164,7 +196,7 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
         variable_offset += length;
     }
     assert(variable_offset == size);
-    return record;
+    return Status::Ok();
 }
 
 Status RecordFormat::CheckSize(std::span<const std::byte> record) const
