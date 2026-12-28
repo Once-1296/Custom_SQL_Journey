@@ -84,5 +84,29 @@ TEST(Crc32cTest, MatchesTheBitwiseVersionAtEveryLengthAndAlignment)
     }
 }
 
+// Data of 2,040 bytes or more is checksummed in blocks of three lanes whose CRCs are joined
+// afterwards; around each block's edge, and over whole pages, it must still be the same CRC.
+TEST(Crc32cTest, LongDataGivesTheSameCrcInBlocksOfLanes)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    std::mt19937_64 rng(seed);
+    const std::vector<std::byte> data = test::RandomBytes(rng, 3 * 8192 + 64);
+    const std::vector<std::size_t> lengths = {2039, 2040, 2041, 2047, 2048, 4079, 4080, 4081,
+                                              4092, 4096, 6120, 8188, 8192, 16380, 3 * 8192};
+    for (const std::size_t length : lengths)
+    {
+        for (const std::size_t offset : std::vector<std::size_t>{0, 1, 3, 8, 13})
+        {
+            const std::span<const std::byte> piece = std::span(data).subspan(offset, length);
+            ASSERT_EQ(Crc32c(piece), Crc32cTables(piece)) << offset << " " << length;
+            // Continuing from an earlier CRC, as a page's checksum continues from its number's.
+            ASSERT_EQ(Crc32c(piece, 0x12345678), Crc32cTables(piece, 0x12345678))
+                << offset << " " << length;
+        }
+    }
+    EXPECT_EQ(Crc32c(std::span(data).first(5000)), BitwiseCrc32c(std::span(data).first(5000)));
+}
+
 } // namespace
 } // namespace mapsql

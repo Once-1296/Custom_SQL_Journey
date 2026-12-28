@@ -31,7 +31,9 @@ constexpr std::string_view kCatalogVersionSetting = "catalog_version";
 // 2: mapsql_users has a superuser column.
 // 3: tables other than the catalog's may have compact records (TableStore); the catalog's own
 //    keep wide ones, so that MapSQL 2.0 can still read them and refuse the file as newer.
-constexpr std::uint32_t kCatalogVersion = 3;
+// 4: B+tree nodes may have a key-length hint (index/btree.cpp), which MapSQL 2.x would read past
+//    but not keep up to date when it changed a node; it refuses the file instead.
+constexpr std::uint32_t kCatalogVersion = 4;
 constexpr std::size_t kUserFields = 6;
 constexpr std::size_t kVersionOneUserFields = 5;
 constexpr std::size_t kIndexesSlot = 7;

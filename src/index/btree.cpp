@@ -14,11 +14,49 @@ namespace
 
 constexpr std::size_t kNodeCountOffset = 16;
 constexpr std::size_t kNodeLinkOffset = 18;
+// The key-length hint: 1 + the length of every key in the node, or 0 when their lengths differ or
+// aren't known (MapSQL 2.x wrote 0 here). With it, entry i starts at a fixed stride, so a node is
+// binary-searched instead of walked entry by entry. Every write to a node keeps it right: a full
+// write sets it, an insert of a key of another length clears it, and an erase leaves it.
+constexpr std::size_t kNodeKeyLengthOffset = 22;
 constexpr int kMaxBTreeDepth = 64;
 
 Status TreeDamaged(const std::string &what)
 {
     return DamagedFile("a B+tree " + what);
+}
+
+// Key order, the same as std::string_view's (bytes compared as unsigned) but eight bytes at a time:
+// encoded keys are short and mostly differ in their first word, which a call to memcmp for each
+// of a node's entries made slow.
+int CompareKeys(std::string_view a, std::string_view b) noexcept
+{
+    const std::size_t n = std::min(a.size(), b.size());
+    const auto *x = reinterpret_cast<const std::byte *>(a.data());
+    const auto *y = reinterpret_cast<const std::byte *>(b.data());
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8)
+    {
+        const std::uint64_t u = LoadBe<std::uint64_t>(x + i);
+        const std::uint64_t v = LoadBe<std::uint64_t>(y + i);
+        if (u != v)
+        {
+            return u < v ? -1 : 1;
+        }
+    }
+    for (; i < n; ++i)
+    {
+        if (x[i] != y[i])
+        {
+            return x[i] < y[i] ? -1 : 1;
+        }
+    }
+    return a.size() < b.size() ? -1 : a.size() > b.size() ? 1 : 0;
+}
+
+bool KeyBelow(std::string_view a, std::string_view b) noexcept
+{
+    return CompareKeys(a, b) < 0;
 }
 
 } // namespace
@@ -86,14 +124,15 @@ Status RawEntries(std::span<const std::byte> data, bool leaf,
     return Status::Ok();
 }
 
-// Calls `visit(key, value)` for a node's entries in order, in place, until it returns false.
+// Calls `visit(key, value)` for a node's entries in order, in place, until it returns false:
+// from entry `first`, which starts at byte `at`.
 template <typename Visit>
-Status ForEachEntry(std::span<const std::byte> data, bool leaf, Visit visit)
+Status ForEachEntry(std::span<const std::byte> data, bool leaf, Visit visit, std::size_t first = 0,
+                    std::size_t at = kBTreeEntriesOffset)
 {
     const std::size_t count = LoadLe<std::uint16_t>(data.data() + kNodeCountOffset);
     const std::size_t value_size = leaf ? 8 : 4;
-    std::size_t at = kBTreeEntriesOffset;
-    for (std::size_t i = 0; i < count; ++i)
+    for (std::size_t i = first; i < count; ++i)
     {
         if (at + 2 > data.size())
         {
@@ -116,6 +155,113 @@ Status ForEachEntry(std::span<const std::byte> data, bool leaf, Visit visit)
         }
     }
     return Status::Ok();
+}
+
+// Where a search stopped in a node: entry `index`, which starts at byte `offset` (the count and
+// the end of the entries when no entry matched), and the start of the entry before it.
+struct Position
+{
+    std::size_t index = 0;
+    std::size_t offset = 0;
+    std::size_t previous = 0;
+};
+
+// The first entry whose key is above `key` (`above`), or not below it: with the key-length hint, a
+// binary search over entries at a fixed stride; without it, a walk.
+Result<Position> Search(std::span<const std::byte> data, bool leaf, std::string_view key,
+                        bool above)
+{
+    const std::size_t count = LoadLe<std::uint16_t>(data.data() + kNodeCountOffset);
+    const std::size_t value_size = leaf ? 8 : 4;
+    const std::size_t hint = LoadLe<std::uint16_t>(data.data() + kNodeKeyLengthOffset);
+    const auto stops = [&](std::string_view entry)
+    { return above ? KeyBelow(key, entry) : !KeyBelow(entry, key); };
+    if (hint != 0)
+    {
+        const std::size_t length = hint - 1;
+        const std::size_t stride = 2 + length + value_size;
+        if (kBTreeEntriesOffset + count * stride > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        std::size_t low = 0;
+        std::size_t high = count;
+        while (low < high)
+        {
+            const std::size_t middle = low + (high - low) / 2;
+            const std::byte *entry = data.data() + kBTreeEntriesOffset + middle * stride;
+            if (LoadLe<std::uint16_t>(entry) != length)
+            {
+                return TreeDamaged("node's key-length hint is wrong");
+            }
+            if (stops(std::string_view(reinterpret_cast<const char *>(entry + 2), length)))
+            {
+                high = middle;
+            }
+            else
+            {
+                low = middle + 1;
+            }
+        }
+        const std::size_t offset = kBTreeEntriesOffset + low * stride;
+        return Position{low, offset, low > 0 ? offset - stride : 0};
+    }
+    Position position{count, kBTreeEntriesOffset, 0};
+    std::size_t at = kBTreeEntriesOffset;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (at + 2 > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        const std::size_t length = LoadLe<std::uint16_t>(data.data() + at);
+        if (at + 2 + length + value_size > data.size())
+        {
+            return TreeDamaged("node runs past its page");
+        }
+        if (stops(std::string_view(reinterpret_cast<const char *>(data.data() + at + 2), length)))
+        {
+            position.index = i;
+            position.offset = at;
+            return position;
+        }
+        position.previous = at;
+        at += 2 + length + value_size;
+    }
+    position.offset = at;
+    return position;
+}
+
+// The key-length hint a node of these keys gets.
+std::uint16_t KeyLengthHint(const std::vector<std::string> &keys) noexcept
+{
+    if (keys.empty())
+    {
+        return 0;
+    }
+    for (const std::string &key : keys)
+    {
+        if (key.size() != keys.front().size())
+        {
+            return 0;
+        }
+    }
+    return static_cast<std::uint16_t>(keys.front().size() + 1);
+}
+
+// Keeps a node's hint right when a key joins its `count` entries in place.
+void NoteInsertedKey(std::byte *data, std::size_t count, std::size_t key_size) noexcept
+{
+    const std::uint16_t hint = LoadLe<std::uint16_t>(data + kNodeKeyLengthOffset);
+    const auto mine = static_cast<std::uint16_t>(key_size + 1);
+    if (count == 0)
+    {
+        StoreLe(data + kNodeKeyLengthOffset, mine);
+    }
+    else if (hint != mine)
+    {
+        StoreLe(data + kNodeKeyLengthOffset, std::uint16_t{0});
+    }
 }
 
 } // namespace
@@ -143,18 +289,16 @@ Result<PageId> BTree::LeafFor(std::string_view key)
         }
         // Child i (from 0, the leftmost) holds keys from separator i - 1 up: the child is that
         // of the last separator not above the key, read in place.
-        PageId child = LoadPageId(data.data() + kNodeLinkOffset);
-        MAPSQL_RETURN_IF_ERROR(ForEachEntry(data, false,
-                                            [&](std::string_view separator, std::uint64_t value)
-                                            {
-                                                if (key < separator)
-                                                {
-                                                    return false;
-                                                }
-                                                child = PageId(static_cast<std::uint32_t>(value));
-                                                return true;
-                                            }));
-        page = child;
+        MAPSQL_ASSIGN_OR_RETURN(const Position position, Search(data, false, key, true));
+        if (position.index == 0)
+        {
+            page = LoadPageId(data.data() + kNodeLinkOffset);
+        }
+        else
+        {
+            const std::size_t length = LoadLe<std::uint16_t>(data.data() + position.previous);
+            page = LoadPageId(data.data() + position.previous + 2 + length);
+        }
     }
 }
 
@@ -193,21 +337,25 @@ Status BTree::VisitRange(std::string_view start, std::optional<std::string_view>
         {
             return TreeDamaged("leaf links to a node that isn't a leaf");
         }
-        MAPSQL_RETURN_IF_ERROR(ForEachEntry(data, true,
-                                            [&](std::string_view key, std::uint64_t value)
-                                            {
-                                                if (key < start)
-                                                {
-                                                    return true;
-                                                }
-                                                if (stop && !(key < *stop))
-                                                {
-                                                    done = true;
-                                                    return false;
-                                                }
-                                                visit(value);
-                                                return true;
-                                            }));
+        // The first leaf from the first key at or after `start`; the ones after it from the top.
+        Position from{0, kBTreeEntriesOffset, 0};
+        if (hops == 0)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(from, Search(data, true, start, false));
+        }
+        MAPSQL_RETURN_IF_ERROR(ForEachEntry(
+            data, true,
+            [&](std::string_view key, std::uint64_t value)
+            {
+                if (stop && !KeyBelow(key, *stop))
+                {
+                    done = true;
+                    return false;
+                }
+                visit(value);
+                return true;
+            },
+            from.index, from.offset));
         leaf = LoadPageId(data.data() + kNodeLinkOffset);
     }
     return Status::Ok();
@@ -220,6 +368,18 @@ Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)
     MAPSQL_ASSIGN_OR_RETURN(const ReadGuard guard, pager_->Read(place.leaf));
     const std::byte *base = guard.Data().data();
     place.rightmost = !LoadPageId(base + kNodeLinkOffset).IsValid();
+    // With the key-length hint, a binary search, and the entries end at a fixed stride.
+    if (const std::size_t hint = LoadLe<std::uint16_t>(base + kNodeKeyLengthOffset); hint != 0)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const Position position, Search(guard.Data(), true, key, false));
+        place.count = LoadLe<std::uint16_t>(base + kNodeCountOffset);
+        place.offset = position.offset;
+        place.end = kNodeHeader + place.count * (kLeafEntryOverhead + hint - 1);
+        place.found = position.index < place.count && key.size() == hint - 1 &&
+                      std::memcmp(base + position.offset + 2, key.data(), key.size()) == 0;
+        place.used = place.end - kNodeHeader;
+        return place;
+    }
     // In place: where the first key at or after `key` starts, and where the entries end.
     place.end = kNodeHeader;
     bool located = false;
@@ -230,7 +390,7 @@ Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)
             const auto start =
                 static_cast<std::size_t>(reinterpret_cast<const std::byte *>(entry.data()) - base) -
                 2;
-            if (!located && !(entry < key))
+            if (!located && !KeyBelow(entry, key))
             {
                 located = true;
                 place.found = entry == key;
@@ -261,6 +421,7 @@ Result<BTree::Node> BTree::ReadNode(PageId page)
     node.leaf = type == PageType::kBTreeLeaf;
     const std::size_t count = LoadLe<std::uint16_t>(data.data() + kNodeCountOffset);
     node.link = LoadPageId(data.data() + kNodeLinkOffset);
+    node.key_length_hint = LoadLe<std::uint16_t>(data.data() + kNodeKeyLengthOffset);
     const std::size_t value_size = node.leaf ? 8 : 4;
     std::size_t at = kNodeHeader;
     node.keys.reserve(count);
@@ -299,6 +460,7 @@ Status BTree::WriteNode(PageId page, const Node &node)
     StoreLe(data.data() + kNodeCountOffset, static_cast<std::uint16_t>(node.keys.size()));
     StorePageId(data.data() + kNodeLinkOffset, node.link);
     std::fill(data.begin() + kNodeLinkOffset + 4, data.end(), std::byte{0});
+    StoreLe(data.data() + kNodeKeyLengthOffset, KeyLengthHint(node.keys));
     std::size_t at = kNodeHeader;
     for (std::size_t i = 0; i < node.keys.size(); ++i)
     {
@@ -366,6 +528,7 @@ Result<bool> BTree::Insert(std::string_view key, std::uint64_t value)
             StoreLe(data + last_.end, static_cast<std::uint16_t>(key.size()));
             std::memcpy(data + last_.end + 2, key.data(), key.size());
             StoreLe(data + last_.end + 2 + key.size(), value);
+            NoteInsertedKey(data, last_.count, key.size());
             StoreLe(data + kNodeCountOffset, static_cast<std::uint16_t>(last_.count + 1));
             last_.key.assign(key);
             last_.end += size;
@@ -388,6 +551,7 @@ Result<bool> BTree::Insert(std::string_view key, std::uint64_t value)
         StoreLe(data + place.offset, static_cast<std::uint16_t>(key.size()));
         std::memcpy(data + place.offset + 2, key.data(), key.size());
         StoreLe(data + place.offset + 2 + key.size(), value);
+        NoteInsertedKey(data, place.count, key.size());
         StoreLe(data + kNodeCountOffset, static_cast<std::uint16_t>(place.count + 1));
         if (place.rightmost && place.offset == place.end)
         {
@@ -772,6 +936,10 @@ Status BTree::CheckNode(PageId page, int depth, int &leaf_depth, const std::stri
     MAPSQL_ASSIGN_OR_RETURN(const Node node, ReadNode(page));
     for (std::size_t i = 0; i < node.keys.size(); ++i)
     {
+        if (node.key_length_hint != 0 && node.keys[i].size() + 1 != node.key_length_hint)
+        {
+            return TreeDamaged("node's key-length hint is wrong");
+        }
         if (i > 0 && !(node.keys[i - 1] < node.keys[i]))
         {
             return TreeDamaged("node's keys are out of order");

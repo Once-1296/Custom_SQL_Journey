@@ -357,12 +357,15 @@ through the file header's root slots (`src/catalog/database.h`):
 | 3 | `mapsql_views` | `name TEXT, columns TEXT, sql TEXT` |
 | 4 | `mapsql_routines` | `name TEXT, kind TEXT, parameters TEXT, returns TEXT, body TEXT` |
 | 5 | `mapsql_users` | `name TEXT, salt BLOB, iterations BIGINT, stored_key BLOB, server_key BLOB, superuser BOOLEAN` |
-| 6 | `mapsql_settings` | `name TEXT, value TEXT`; holds `password_iterations`, `catalog_version` (2), and the server's `server_key` and `login_secret` in hexadecimal |
+| 6 | `mapsql_settings` | `name TEXT, value TEXT`; holds `password_iterations`, `catalog_version` (4), and the server's `server_key` and `login_secret` in hexadecimal |
 | 7 | `mapsql_indexes` | `name TEXT, table_id BIGINT, kind TEXT, unique BOOLEAN, columns TEXT, descending TEXT, constraint TEXT, root BIGINT` |
 
 Slots 2 to 7 came after the first file format; opening an older file adds the tables it lacks (and
-indexes for its keys). `catalog_version` counts changes to a system table's columns: a file without
-it has `mapsql_users` without `superuser`, and its users move to the new table when it opens.
+indexes for its keys). `catalog_version` counts changes to a system table's columns and to the format: a file without
+it has `mapsql_users` without `superuser`, and its users move to the new table when it opens;
+version 3 allows compact records (2.1) and version 4 B+tree key-length hints (3.0). Opening a file
+raises its version to the current one, so an older MapSQL refuses it from then on instead of
+misreading it.
 `layout` holds the normalized layout JSON, so a database file describes itself completely. Names
 starting with `mapsql_` are reserved.
 
@@ -385,8 +388,16 @@ big-endian), so entries are distinct and a key's rows are in ID order.
 |---|---|---|
 | 16 | 2 | Entry count |
 | 18 | 4 | A leaf's right sibling (0xFFFFFFFF for the last), an inner node's leftmost child |
-| 22 | 2 | Reserved, 0 |
+| 22 | 2 | Key-length hint: 1 + the length every key in the node has, or 0 (lengths differ, or MapSQL 2.x wrote the node) |
 | 24 | | Entries, one after another: key length (2 bytes), key, then the row ID (8, a leaf) or a child page (4, an inner node) |
+
+With the key-length hint, entry *i* starts at a fixed stride (24 + *i* × (2 + length + 8 or 4)),
+so a lookup binary-searches the node; without it, the entries are walked one by one. Every
+change keeps the hint right: writing a whole node sets it, inserting a key of another length
+clears it, and erasing a key leaves it. An index on one integer column has keys of one length (a
+tag, 8 bytes, then the row ID), so all its nodes have the hint. MapSQL 2.x left these bytes at 0
+and wouldn't keep the hint when changing a node, which is why opening a file marks its catalog as
+version 4, which 2.x refuses.
 
 The root page never moves. A key can be at most an eighth of the page, less what an entry needs
 besides the key: 499 bytes in 4 KiB pages, of which an index's key columns may use 491 (the rest is

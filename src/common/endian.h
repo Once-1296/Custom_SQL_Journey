@@ -34,6 +34,19 @@ T LoadLe(const std::byte *in) noexcept
     return value;
 }
 
+// Big-endian, which compares like the bytes it is made of: what order-preserving keys need.
+template <typename T>
+    requires std::is_unsigned_v<T>
+T LoadBe(const std::byte *in) noexcept
+{
+    T value = 0;
+    for (std::size_t i = 0; i < sizeof(T); ++i)
+    {
+        value = static_cast<T>(static_cast<T>(value << 8) | std::to_integer<T>(in[i]));
+    }
+    return value;
+}
+
 inline void StoreLeI64(std::byte *out, std::int64_t value) noexcept
 {
     StoreLe(out, std::bit_cast<std::uint64_t>(value));

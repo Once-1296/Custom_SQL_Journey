@@ -826,20 +826,29 @@ public:
     {
     }
 
+    bool Reusable() const noexcept override { return child_->Reusable(); }
+
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
         MAPSQL_ASSIGN_OR_RETURN(DataChunk all, Drain(*child_));
         std::vector<const Vector *> keys;
-        std::vector<ExpressionEvaluator> evaluators;
-        for (const SortKey &key : plan_.Keys())
+        if (!prepared_)
         {
-            MAPSQL_ASSIGN_OR_RETURN(
-                ExpressionEvaluator evaluator,
-                ExpressionEvaluator::Create(*key.expr, child_->Layout(), context_));
-            evaluators.push_back(std::move(evaluator));
+            for (const SortKey &key : plan_.Keys())
+            {
+                MAPSQL_ASSIGN_OR_RETURN(
+                    ExpressionEvaluator evaluator,
+                    ExpressionEvaluator::Create(*key.expr, child_->Layout(), context_));
+                evaluators_.push_back(std::move(evaluator));
+            }
+            prepared_ = true;
         }
-        for (ExpressionEvaluator &evaluator : evaluators)
+        for (ExpressionEvaluator &evaluator : evaluators_)
+        {
+            evaluator.Reset();
+        }
+        for (ExpressionEvaluator &evaluator : evaluators_)
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *values, evaluator.Evaluate(all));
             keys.push_back(values);
@@ -880,6 +889,8 @@ private:
     const SortPlan &plan_;
     OperatorPtr child_;
     ExecutionContext &context_;
+    std::vector<ExpressionEvaluator> evaluators_;
+    bool prepared_ = false;
     RowEmitter emitter_;
 };
 
@@ -893,26 +904,54 @@ public:
     {
     }
 
+    // Another run starts from no groups, with the evaluators built for the first.
+    bool Reusable() const noexcept override { return child_->Reusable(); }
+
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
-        MAPSQL_ASSIGN_OR_RETURN(std::vector<ExpressionEvaluator> groups,
-                                MakeEvaluators(plan_.Groups().Get(), child_->Layout(), context_));
-        groups_.Initialize(plan_.Groups().Types());
-        for (const ExprPtr &expr : plan_.Aggregates().Get())
+        if (!prepared_)
         {
-            const auto &aggregate = *cast<BoundAggregate>(expr.get());
-            State state;
-            state.aggregate = &aggregate;
-            if (!aggregate.Children().empty())
+            MAPSQL_ASSIGN_OR_RETURN(group_exprs_, MakeEvaluators(plan_.Groups().Get(),
+                                                                 child_->Layout(), context_));
+            for (const ExprPtr &expr : plan_.Aggregates().Get())
             {
-                MAPSQL_ASSIGN_OR_RETURN(
-                    state.argument,
-                    ExpressionEvaluator::Create(aggregate.Child(0), child_->Layout(), context_));
-                state.extreme = Vector(aggregate.Child(0).Type());
+                const auto &aggregate = *cast<BoundAggregate>(expr.get());
+                State state;
+                state.aggregate = &aggregate;
+                if (!aggregate.Children().empty())
+                {
+                    MAPSQL_ASSIGN_OR_RETURN(state.argument,
+                                            ExpressionEvaluator::Create(aggregate.Child(0),
+                                                                        child_->Layout(), context_));
+                }
+                states_.push_back(std::move(state));
             }
-            states_.push_back(std::move(state));
+            prepared_ = true;
         }
+        for (ExpressionEvaluator &group : group_exprs_)
+        {
+            group.Reset();
+        }
+        for (State &state : states_)
+        {
+            if (state.argument)
+            {
+                state.argument->Reset();
+                state.extreme = Vector(state.aggregate->Child(0).Type());
+            }
+            state.counts.clear();
+            state.sums.clear();
+            state.float_sums.clear();
+            state.compensation.clear();
+            state.distinct.clear();
+        }
+        groups_ = DataChunk();
+        groups_.Initialize(plan_.Groups().Types());
+        group_of_.clear();
+        group_count_ = 0;
+        totals_filters_.clear();
+        totals_arguments_.clear();
         MAPSQL_RETURN_IF_ERROR(PrepareTotals());
 
         DataChunk input;
@@ -923,7 +962,7 @@ public:
             {
                 break;
             }
-            MAPSQL_RETURN_IF_ERROR(Consume(input, groups));
+            MAPSQL_RETURN_IF_ERROR(Consume(input, group_exprs_));
         }
         if (group_count_ == 0 && plan_.Groups().size() == 0)
         {
@@ -1218,6 +1257,22 @@ private:
             }
             arguments.push_back(values);
         }
+        if (keys.empty())
+        {
+            // No GROUP BY: every row is the one group's, with no key to build and look up.
+            if (group_count_ == 0)
+            {
+                AddGroup();
+                group_of_.emplace(std::string(), 0);
+            }
+            for (std::size_t a = 0; a < states_.size(); ++a)
+            {
+                MAPSQL_RETURN_IF_ERROR(UpdateBatch(states_[a], arguments[a], input.size, {}));
+            }
+            return Status::Ok();
+        }
+        // Each row's group first, then each aggregate over the whole batch.
+        row_groups_.resize(input.size);
         std::string key;
         for (std::size_t row = 0; row < input.size; ++row)
         {
@@ -1236,10 +1291,76 @@ private:
                 }
                 ++groups_.size;
             }
-            const std::size_t group = found->second;
-            for (std::size_t a = 0; a < states_.size(); ++a)
+            row_groups_[row] = static_cast<std::uint32_t>(found->second);
+        }
+        for (std::size_t a = 0; a < states_.size(); ++a)
+        {
+            MAPSQL_RETURN_IF_ERROR(UpdateBatch(states_[a], arguments[a], input.size, row_groups_));
+        }
+        return Status::Ok();
+    }
+
+    // Update() for rows 0 to `rows` - 1 of a batch, row i going to group `groups[i]` (or to group
+    // 0 when `groups` is empty), in row order: what calling it row by row does, with the choice
+    // of what to do made once per batch instead of once per row.
+    Status UpdateBatch(State &state, const Vector *values, std::size_t rows,
+                       std::span<const std::uint32_t> groups)
+    {
+        const auto group_of = [&](std::size_t row) -> std::size_t
+        { return groups.empty() ? 0 : groups[row]; };
+        const AggregateKind kind = state.aggregate->Aggregate();
+        if (kind == AggregateKind::kCountStar)
+        {
+            if (groups.empty())
             {
-                MAPSQL_RETURN_IF_ERROR(Update(states_[a], arguments[a], row, group));
+                state.counts[0] += static_cast<std::int64_t>(rows);
+                return Status::Ok();
+            }
+            for (std::size_t row = 0; row < rows; ++row)
+            {
+                ++state.counts[groups[row]];
+            }
+            return Status::Ok();
+        }
+        const bool sum = kind == AggregateKind::kSum || kind == AggregateKind::kAvg;
+        if (state.aggregate->IsDistinct() || !(sum || kind == AggregateKind::kCount))
+        {
+            for (std::size_t row = 0; row < rows; ++row)
+            {
+                MAPSQL_RETURN_IF_ERROR(Update(state, values, row, group_of(row)));
+            }
+            return Status::Ok();
+        }
+        if (kind == AggregateKind::kCount)
+        {
+            for (std::size_t row = 0; row < rows; ++row)
+            {
+                state.counts[group_of(row)] += values->IsNull(row) ? 0 : 1;
+            }
+            return Status::Ok();
+        }
+        const bool floats = values->Physical() == PhysicalType::kFloat;
+        const bool integers_as_floats =
+            !floats && kind == AggregateKind::kAvg && values->Type().Id() != TypeId::kDecimal;
+        for (std::size_t row = 0; row < rows; ++row)
+        {
+            if (values->IsNull(row))
+            {
+                continue;
+            }
+            const std::size_t group = group_of(row);
+            ++state.counts[group];
+            if (floats)
+            {
+                AddFloat(state, group, values->GetFloat(row));
+            }
+            else if (integers_as_floats)
+            {
+                AddFloat(state, group, static_cast<double>(values->GetInteger(row)));
+            }
+            else if (!CheckedAdd(state.sums[group], values->GetInteger(row), state.sums[group]))
+            {
+                return OutOfRangeError(state.aggregate->ToString(), state.aggregate->Type());
             }
         }
         return Status::Ok();
@@ -1409,6 +1530,9 @@ private:
     OperatorPtr child_;
     ExecutionContext &context_;
     DataChunk groups_; // one row per group: its group values
+    std::vector<ExpressionEvaluator> group_exprs_;
+    bool prepared_ = false;
+    std::vector<std::uint32_t> row_groups_; // Consume's: each row's group
     std::vector<State> states_;
     std::unordered_map<std::string, std::size_t> group_of_;
     std::size_t group_count_ = 0;

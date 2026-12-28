@@ -359,6 +359,102 @@ TEST_P(BTreeModelTest, KeysInOrderMatchAMap)
     EXPECT_EQ(Contents(tree), model);
 }
 
+// A node whose keys all have one length says so in its header, and is then binary-searched (as an
+// index of integers is). Keys of 9 bytes, like an encoded BIGINT; in the second half a key of
+// another length arrives now and then, which must clear its node's hint (Check verifies every
+// hint against the keys).
+TEST_P(BTreeModelTest, FixedLengthKeysMatchAMap)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    std::mt19937_64 random(seed);
+    const std::uint32_t page_size = GetParam();
+    std::unique_ptr<Pager> pager = SmallPager(page_size);
+    BTree tree = BTree::Create(*pager).Value();
+    std::map<std::string, std::uint64_t> model;
+    const auto key_of = [](std::uint64_t n, std::size_t length)
+    {
+        std::string key(length, '\0');
+        for (std::size_t i = length; i-- > 0; n >>= 8)
+        {
+            key[i] = static_cast<char>(n & 0xff);
+        }
+        return key;
+    };
+    const std::uint64_t operations = 20'000 * test::TestScale();
+    for (std::uint64_t step = 0; step < operations; ++step)
+    {
+        const bool mixed = step > operations / 2 && random() % 50 == 0;
+        const std::string key = key_of(random() % 5000, mixed ? 5 + random() % 8 : 9);
+        const std::uint64_t choice = random() % 100;
+        if (choice < 60)
+        {
+            const std::uint64_t value = random();
+            ASSERT_EQ(tree.Insert(key, value).Value(), model.emplace(key, value).second) << step;
+        }
+        else if (choice < 85)
+        {
+            ASSERT_EQ(tree.Erase(key).Value(), model.erase(key) == 1) << step;
+        }
+        else
+        {
+            const auto found = model.find(key);
+            ASSERT_EQ(tree.Find(key).Value(),
+                      found == model.end() ? std::nullopt : std::optional(found->second))
+                << step;
+            const std::string end = key_of(random() % 5000, 9);
+            std::vector<std::uint64_t> expected;
+            for (auto it = model.lower_bound(key); it != model.end() && it->first < end; ++it)
+            {
+                expected.push_back(it->second);
+            }
+            std::vector<std::uint64_t> visited;
+            ASSERT_TRUE(
+                tree.VisitRange(key, end, [&](std::uint64_t v) { visited.push_back(v); }).IsOk());
+            ASSERT_EQ(visited, expected) << step;
+        }
+        if (step % 997 == 0)
+        {
+            ASSERT_EQ(tree.Check().Value(), model.size()) << step;
+            ASSERT_EQ(Contents(tree), model) << step;
+        }
+    }
+    ASSERT_EQ(tree.Check().Value(), model.size());
+    EXPECT_EQ(Contents(tree), model);
+}
+
+// MapSQL 2.x wrote 0 where the key-length hint goes: such a node is walked, as before.
+TEST(BTreeTest, NodesWithoutTheHintAreStillSearched)
+{
+    std::unique_ptr<Pager> pager = SmallPager(512);
+    BTree tree = BTree::Create(*pager).Value();
+    for (int n = 0; n < 2000; ++n)
+    {
+        ASSERT_TRUE(tree.Insert(Key(n * 7 % 2000), static_cast<std::uint64_t>(n)).Value());
+    }
+    ASSERT_GE(tree.Height().Value(), 3);
+    // Clear every node's hint, as a 2.x file has it.
+    for (std::uint32_t page = 1; page < pager->PageCount(); ++page)
+    {
+        WriteGuard guard = pager->Write(PageId(page)).Value();
+        const PageType type = GetPageType(guard.Data());
+        if (type == PageType::kBTreeLeaf || type == PageType::kBTreeInternal)
+        {
+            guard.Data()[22] = std::byte{0};
+            guard.Data()[23] = std::byte{0};
+        }
+    }
+    for (int n = 0; n < 2000; ++n)
+    {
+        ASSERT_EQ(tree.Find(Key(n * 7 % 2000)).Value(), static_cast<std::uint64_t>(n)) << n;
+    }
+    std::vector<std::uint64_t> visited;
+    ASSERT_TRUE(tree.VisitRange(Key(100), Key(110), [&](std::uint64_t v) { visited.push_back(v); })
+                    .IsOk());
+    EXPECT_EQ(visited.size(), 10u);
+    EXPECT_EQ(tree.Check().Value(), 2000u);
+}
+
 INSTANTIATE_TEST_SUITE_P(PageSizes, BTreeModelTest, testing::Values(512u, 1024u, 4096u),
                          [](const testing::TestParamInfo<std::uint32_t> &size)
                          { return std::to_string(size.param); });

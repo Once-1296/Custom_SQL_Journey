@@ -136,6 +136,7 @@ private:
         PageId link; // leaf: right sibling; internal: leftmost child
         std::vector<std::string> keys;
         std::vector<std::uint64_t> values; // leaf: values; internal: child page numbers
+        std::uint16_t key_length_hint = 0; // as read (btree.cpp); WriteNode sets its own
     };
 
     BTree(Pager &pager, PageId root) noexcept : pager_(&pager), root_(root) {}

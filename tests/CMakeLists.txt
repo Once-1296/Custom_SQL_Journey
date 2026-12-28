@@ -104,6 +104,7 @@ add_executable(mapsql_unit_tests
     unit/storage/buffer_pool_test.cpp
     unit/storage/file_test.cpp
     unit/storage/overflow_test.cpp
+    unit/storage/page_table_test.cpp
     unit/storage/pager_test.cpp
     unit/storage/record_test.cpp
     unit/storage/slotted_page_test.cpp

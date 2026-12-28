@@ -26,6 +26,25 @@ std::unique_ptr<File> LogInMemory(std::unique_ptr<File> wal)
     return wal != nullptr ? std::move(wal) : std::make_unique<MemoryFile>();
 }
 
+// Empties a map of pages kept for one transaction or statement. `clear()` keeps the bucket array
+// and zeroes every bucket, even in an empty map, so once a big transaction had grown one to a
+// million buckets every later statement, reads included, zeroed them all again: a lookup after a
+// million-row load ran at a fifth of its speed until the database was reopened. A map grown past
+// a few pages' worth of buckets is replaced instead, which frees the array.
+template <typename Map>
+void ForgetPages(Map &map)
+{
+    constexpr std::size_t kKeptBuckets = 64;
+    if (map.bucket_count() > kKeptBuckets)
+    {
+        Map().swap(map);
+    }
+    else if (!map.empty())
+    {
+        map.clear();
+    }
+}
+
 } // namespace
 
 Pager::Pager(std::shared_ptr<PageStore> store, std::size_t cache_pages)
@@ -166,9 +185,9 @@ Status Pager::EnsureWriting()
 void Pager::EndTransaction()
 {
     compacting_.reset();
-    logged_.clear();
+    ForgetPages(logged_);
     undo_.clear();
-    last_undo_.clear();
+    ForgetPages(last_undo_);
     savepoints_.clear();
     writing_ = false;
     if (snapshot_)
@@ -379,7 +398,7 @@ void Pager::Release(std::size_t number)
     if (savepoints_.empty())
     {
         undo_.clear();
-        last_undo_.clear();
+        ForgetPages(last_undo_);
     }
 }
 

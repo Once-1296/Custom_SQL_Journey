@@ -4,23 +4,17 @@
 #include "common/strong_id.h"
 #include "storage/page.h"
 #include "storage/page_file.h"
+#include "storage/page_table.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <type_traits>
-#include <unordered_map>
 #include <vector>
 
 namespace mapsql
 {
-
-struct FrameIdTag
-{
-};
-// A slot in the buffer pool's memory that holds one page.
-using FrameId = StrongId<FrameIdTag>;
 
 struct BufferPoolStats
 {
@@ -118,7 +112,7 @@ public:
     std::size_t FrameCount() const noexcept { return frames_.size(); }
     // Frames holding a page that has a guard. 0 whenever no operation is in progress.
     std::size_t PinnedFrameCount() const noexcept;
-    bool IsCached(PageId id) const { return page_table_.contains(id); }
+    bool IsCached(PageId id) const { return page_table_.Contains(id); }
 
 private:
     template <Access>
@@ -145,7 +139,7 @@ private:
     std::vector<Frame> frames_;
     std::vector<std::unique_ptr<std::byte[]>> memory_; // per frame, once used
     std::vector<FrameId> empty_frames_;
-    std::unordered_map<PageId, FrameId> page_table_;
+    PageTable page_table_;
     std::size_t hand_ = 0;
     BufferPoolStats stats_;
 };

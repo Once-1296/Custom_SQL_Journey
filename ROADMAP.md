@@ -430,3 +430,10 @@ each only once the benchmarks show the gain.
   counts, run comparisons); CI's instruction-count job; DuckDB and PostgreSQL (one core and all
   cores) and SQLite with an INTEGER key in `mapsql_bench` (`bench` preset); the 2.2 baseline
   measured in every suite. [Profiling](docs/internals/profiling.md) explains the numbers.
+- **v3 Part 2: done** (branch `v3/part_2`). Maps of pages replaced instead of cleared after big
+  transactions (lookups after a load: 5× faster); CRC32C in three interleaved lanes; an
+  open-addressing page table; B+tree nodes with a key-length hint, binary-searched, and keys
+  compared a word at a time (catalog version 4); aggregates and sorts reused by kept plans, with
+  aggregates added a batch at a time. At a million rows on one core: key lookups +28% (row) and
+  +43% (column, now ahead of SQLite), counts through an index +78%, updates +29%, scans +23%;
+  instructions per lookup −31%.

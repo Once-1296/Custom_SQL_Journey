@@ -64,5 +64,19 @@ Packages, platforms, batches in every binding, and group commit (2.2.0), pending
 |---|---|---|
 | The site's root opens `/latest/`; v1's site, rebuilt with the version picker, is `/1.0/`, and its old pages redirect there | Keep v1 at the root (Part 11) | From the root nothing led to 2.x; now every version is one picker away, and old links still land |
 
+## Made in v3
+
+The plan's decisions were accepted on 2026-12-28 and are in the roadmap's v3 section. These were
+made while building it, pending review:
+
+| Part | Decision | Instead of | Why |
+|---|---|---|---|
+| 2 | A map of pages kept per transaction or statement is replaced, not cleared, once it has more than 64 buckets | `clear()` | `clear()` zeroes every bucket even of an empty map; after a million-row load every later statement paid for a million buckets, and lookups ran at a fifth of their speed |
+| 2 | CRC32C in blocks of three 680-byte lanes, joined with shift tables made at first use | One stream; PCLMUL folding | The crc32 instruction waits three cycles for its predecessor; three lanes keep it busy, and the tables need no instructions beyond SSE 4.2's |
+| 2 | The buffer pool's page table is an open-addressing array, twice the frame count, with backward-shift deletion | `std::unordered_map` | A node per page meant a pointer chase per lookup and a malloc per miss; the array never grows because the pool never holds more pages than frames |
+| 2 | A B+tree node records in its reserved header bytes that all its keys have one length; such nodes are binary-searched | Walking every node; a new node format | Integer keys all have one length, and 2.x nodes (hint 0) are still walked, so no file needs rewriting |
+| 2 | Opening a file marks its catalog as version 4, so MapSQL 2.x refuses it afterwards | Hints only in trees made by 3.0 | 2.x would change a node without keeping its hint; 2.1 did the same for compact records |
+| 2 | Aggregates and sorts start over for another run of a kept plan, keeping their evaluators; aggregates add a whole batch per aggregate | Building them per run; row by row | A count through an index spent a sixth of its time building operators, and the per-row call stopped the compiler inlining the update |
+
 The [roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md) has the
 project-wide decisions and what each part delivered.

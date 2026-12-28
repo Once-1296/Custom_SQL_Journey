@@ -87,9 +87,10 @@ TEST_F(VacuumTest, AVersionTwoFileReadsAndChangesWithItsWideRecords)
 {
     std::unique_ptr<Database> database = Open();
     Session session(*database);
-    // Opening the file marks its catalog as version 3, which MapSQL 2.0 refuses to open ("the
-    // database file is from a newer MapSQL") rather than misread a compact record.
-    EXPECT_EQ(database->GetSetting("catalog_version"), "3");
+    // Opening the file marks its catalog as the current version (4), which MapSQL 2.x refuses to
+    // open ("the database file is from a newer MapSQL") rather than misread a compact record or
+    // leave a B+tree node's key-length hint wrong.
+    EXPECT_EQ(database->GetSetting("catalog_version"), "4");
     EXPECT_EQ(RecordsOf(*database, "customers"), RecordVersion::kWide);
     EXPECT_EQ(Contents(session), kShop);
     EXPECT_EQ(Query(session, "INSERT INTO customers VALUES (500, 'New', NULL, 'Tokyo', 'hi')"), "");

@@ -43,7 +43,8 @@ template class PageGuard<Access::kRead>;
 template class PageGuard<Access::kWrite>;
 
 BufferPool::BufferPool(PageIo &file, std::size_t frame_count)
-    : file_(file), page_size_(file.PageSize()), frames_(frame_count), memory_(frame_count)
+    : file_(file), page_size_(file.PageSize()), frames_(frame_count), memory_(frame_count),
+      page_table_(frame_count)
 {
     assert(frame_count > 0);
     empty_frames_.reserve(frame_count);
@@ -78,10 +79,9 @@ Result<PageGuard<kAccess>> BufferPool::Fetch(PageId id, bool read_file)
 {
     assert(id.IsValid() && id.Value() != 0 && "page 0 doesn't go through the buffer pool");
     constexpr bool kWrite = kAccess == Access::kWrite;
-    FrameId frame_id;
-    if (const auto it = page_table_.find(id); it != page_table_.end())
+    FrameId frame_id = page_table_.Find(id);
+    if (frame_id.IsValid())
     {
-        frame_id = it->second;
         [[maybe_unused]] const Frame &frame = frames_[frame_id.Value()];
         assert(!frame.writer && (!kWrite || frame.pins == 0) &&
                "a page can have one WriteGuard or several ReadGuards, not both");
@@ -111,7 +111,7 @@ Result<PageGuard<kAccess>> BufferPool::Fetch(PageId id, bool read_file)
             std::ranges::fill(FrameData(frame_id), std::byte{0});
         }
         frames_[frame_id.Value()].page = id;
-        page_table_.emplace(id, frame_id);
+        page_table_.Insert(id, frame_id);
     }
     Frame &frame = frames_[frame_id.Value()];
     ++frame.pins;
@@ -155,7 +155,7 @@ Result<FrameId> BufferPool::TakeFrame()
         {
             MAPSQL_RETURN_IF_ERROR(WriteBack(id));
         }
-        page_table_.erase(frame.page);
+        page_table_.Erase(frame.page);
         frame = Frame{};
         ++stats_.evictions;
         return id;
@@ -188,13 +188,13 @@ Status BufferPool::FlushAll()
 
 Status BufferPool::Flush(PageId id)
 {
-    const auto it = page_table_.find(id);
-    if (it == page_table_.end() || !frames_[it->second.Value()].dirty)
+    const FrameId frame = page_table_.Find(id);
+    if (!frame.IsValid() || !frames_[frame.Value()].dirty)
     {
         return Status::Ok();
     }
-    assert(!frames_[it->second.Value()].writer && "a page is written back while being changed");
-    return WriteBack(it->second);
+    assert(!frames_[frame.Value()].writer && "a page is written back while being changed");
+    return WriteBack(frame);
 }
 
 std::vector<PageId> BufferPool::DirtyPages() const
@@ -213,29 +213,31 @@ std::vector<PageId> BufferPool::DirtyPages() const
 
 bool BufferPool::IsDirty(PageId id) const
 {
-    const auto it = page_table_.find(id);
-    return it != page_table_.end() && frames_[it->second.Value()].dirty;
+    const FrameId frame = page_table_.Find(id);
+    return frame.IsValid() && frames_[frame.Value()].dirty;
 }
 
 void BufferPool::Discard(PageId id)
 {
-    const auto it = page_table_.find(id);
-    if (it == page_table_.end())
+    const FrameId frame = page_table_.Find(id);
+    if (!frame.IsValid())
     {
         return;
     }
-    const FrameId frame = it->second;
     assert(frames_[frame.Value()].pins == 0 && "a page is discarded while in use");
-    page_table_.erase(it);
+    page_table_.Erase(id);
     frames_[frame.Value()] = Frame{};
     empty_frames_.push_back(frame);
 }
 
 void BufferPool::DiscardAll()
 {
-    while (!page_table_.empty())
+    for (const Frame &frame : frames_)
     {
-        Discard(page_table_.begin()->first);
+        if (frame.page.IsValid())
+        {
+            Discard(frame.page);
+        }
     }
 }
 
