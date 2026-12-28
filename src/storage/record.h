@@ -60,6 +60,9 @@ public:
     // The same into `out`, whose memory is kept from one record to the next (what appends use).
     Status EncodeInto(std::span<const Value> values, Pager &pager, std::vector<std::byte> &out,
                       std::size_t max_size, std::size_t largest_inline = SIZE_MAX) const;
+    // The size Encode() would give, without writing anything (no overflow chain either).
+    std::size_t EncodedSize(std::span<const Value> values, std::size_t max_size,
+                            std::size_t largest_inline = SIZE_MAX) const;
 
     // Decodes the columns listed in `columns`, in that order, into `out` (replacing its contents).
     Status Decode(std::span<const std::byte> record, Pager &pager,
@@ -89,6 +92,36 @@ private:
         bool overflow;
     };
     Entry LoadEntry(const std::byte *entry) const noexcept;
+
+    // Which values move to overflow chains: a word of bits for up to 64 columns, so that most
+    // records need no allocation for it.
+    class Spills
+    {
+    public:
+        explicit Spills(std::size_t columns) : bits_(columns > 64 ? columns : 0, false) {}
+        bool operator[](std::size_t i) const
+        {
+            return bits_.empty() ? (word_ >> i & 1) != 0 : static_cast<bool>(bits_[i]);
+        }
+        void Set(std::size_t i, bool on)
+        {
+            if (bits_.empty())
+            {
+                word_ = on ? word_ | (std::uint64_t{1} << i) : word_ & ~(std::uint64_t{1} << i);
+            }
+            else
+            {
+                bits_[i] = on;
+            }
+        }
+
+    private:
+        std::uint64_t word_ = 0;
+        std::vector<bool> bits_;
+    };
+    // The record's size, and which values spill, for Encode's limits.
+    std::size_t Plan(std::span<const Value> values, std::size_t max_size,
+                     std::size_t largest_inline, Spills &spill) const;
 
     RecordVersion version_;
     std::vector<std::uint32_t> offsets_; // of each column's fixed-area entry

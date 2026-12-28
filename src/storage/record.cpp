@@ -92,9 +92,15 @@ Result<std::vector<std::byte>> RecordFormat::Encode(std::span<const Value> value
     return record;
 }
 
-Status RecordFormat::EncodeInto(std::span<const Value> values, Pager &pager,
-                                std::vector<std::byte> &record, std::size_t max_size,
-                                std::size_t largest_inline) const
+std::size_t RecordFormat::EncodedSize(std::span<const Value> values, std::size_t max_size,
+                                      std::size_t largest_inline) const
+{
+    Spills spill(types_.size());
+    return Plan(values, max_size, largest_inline, spill);
+}
+
+std::size_t RecordFormat::Plan(std::span<const Value> values, std::size_t max_size,
+                               std::size_t largest_inline, Spills &spill) const
 {
     assert(values.size() == types_.size());
     if (version_ == RecordVersion::kCompact)
@@ -102,30 +108,6 @@ Status RecordFormat::EncodeInto(std::span<const Value> values, Pager &pager,
         max_size = std::min(max_size, kLargestCompactRecord);
     }
     assert(max_size >= MinimumSize());
-    // Which values move to overflow chains: a word of bits for up to 64 columns, so that most
-    // records need no allocation for it.
-    std::uint64_t spill_word = 0;
-    std::vector<bool> spill_bits(types_.size() > 64 ? types_.size() : 0, false);
-    struct Spill
-    {
-        std::uint64_t &word;
-        std::vector<bool> &bits;
-        bool operator[](std::size_t i) const
-        {
-            return bits.empty() ? (word >> i & 1) != 0 : static_cast<bool>(bits[i]);
-        }
-        void Set(std::size_t i, bool on)
-        {
-            if (bits.empty())
-            {
-                word = on ? word | (std::uint64_t{1} << i) : word & ~(std::uint64_t{1} << i);
-            }
-            else
-            {
-                bits[i] = on;
-            }
-        }
-    } spill{spill_word, spill_bits};
     std::size_t size = fixed_end_;
     for (std::size_t i = 0; i < types_.size(); ++i)
     {
@@ -154,7 +136,15 @@ Status RecordFormat::EncodeInto(std::span<const Value> values, Pager &pager,
         spill.Set(largest, true);
         size -= values[largest].GetBytes().size() - kOverflowRefSize;
     }
+    return size;
+}
 
+Status RecordFormat::EncodeInto(std::span<const Value> values, Pager &pager,
+                                std::vector<std::byte> &record, std::size_t max_size,
+                                std::size_t largest_inline) const
+{
+    Spills spill(types_.size());
+    const std::size_t size = Plan(values, max_size, largest_inline, spill);
     record.assign(size, std::byte{0});
     std::vector<PageId> chains; // freed again if a later one fails
     std::size_t variable_offset = fixed_end_;

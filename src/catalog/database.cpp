@@ -841,7 +841,9 @@ std::size_t Database::ScanThreads() const noexcept
     {
         return options_.threads;
     }
-    return std::max(1u, std::thread::hardware_concurrency());
+    // Asked once: glibc reads /sys for it on every call, which a lookup ran into per statement.
+    static const std::size_t cores = std::max(1u, std::thread::hardware_concurrency());
+    return cores;
 }
 
 Database::~Database()

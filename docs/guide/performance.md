@@ -32,10 +32,11 @@ rows at the default size) splits the scan among threads, one per core by default
 in the URI, `DatabaseOptions::threads`). Each thread aggregates chunks of 8 row groups, and the
 chunks are merged in their order, so groups come out in the same order and counts, integer and
 DECIMAL sums, min and max are exactly a one-thread scan's; REAL and DOUBLE sums and averages can
-differ in the last digits. Scans of row-format groups use at most 4 threads (their many pages
-each go through the connection's cache, which the threads share); column-format scans use them
-all. It doesn't happen inside a transaction that has written, through an index or a zone map, or
-with subqueries, functions or DISTINCT in the query's filters, groups or aggregates.
+differ in the last digits. Only scans of columns stored a column or two to a group (the column
+layout) are split: a row group of a row-format or PAX group is many pages, each through the
+connection's cache that the threads share, and those scans didn't gain. It doesn't happen inside
+a transaction that has written, through an index or a zone map, or with subqueries, functions or
+DISTINCT in the query's filters, groups or aggregates.
 
 **Give space back with `VACUUM`.** Deleted rows leave free pages that new rows reuse, but the file
 doesn't shrink by itself. `VACUUM` writes the tables again at the front of the file and cuts off

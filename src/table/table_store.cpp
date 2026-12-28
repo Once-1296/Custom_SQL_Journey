@@ -1198,10 +1198,14 @@ Status TableStore::GetInto(std::span<const RowId> ids, std::span<const std::uint
                 group.page.reset();
             }
             MAPSQL_ASSIGN_OR_RETURN(info, ReadInfo(row_groups_[row_group]));
-            MAPSQL_ASSIGN_OR_RETURN(deleted, ReadDeleted(info));
+            deleted.clear(); // a row group with no deletes has no bitmap to read
+            if (info.deleted > 0)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(deleted, ReadDeleted(info));
+            }
             current = row_group;
         }
-        if (target >= info.rows || deleted[target])
+        if (target >= info.rows || (!deleted.empty() && deleted[target]))
         {
             return NoSuchRow(ids[i]);
         }
@@ -1396,21 +1400,29 @@ Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
         {
             values.push_back(row[column]);
         }
+        // Whether it fits is known from its size, before anything (an overflow chain) is written:
+        // a grown record in a full page, as appends leave pages, costs no encoding.
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page,
+                                    pager_.Read(at.page, PageType::kRowBlock));
+            const SlottedPageView view(page.Data());
+            if (at.offset >= view.SlotCount() ||
+                !view.IsLive(static_cast<std::uint16_t>(at.offset)))
+            {
+                return DamagedFile("a row's record is missing from its page");
+            }
+            const std::size_t size =
+                record_formats_[g].EncodedSize(values, MaxRecordSize(g), LargestInlineValue());
+            if (!view.CanUpdate(static_cast<std::uint16_t>(at.offset), size))
+            {
+                MAPSQL_RETURN_IF_ERROR(undo());
+                return false;
+            }
+        }
         MAPSQL_ASSIGN_OR_RETURN(
             std::vector<std::byte> record,
             record_formats_[g].Encode(values, pager_, MaxRecordSize(g), LargestInlineValue()));
-        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(at.page, PageType::kRowBlock));
-        const SlottedPageView view(page.Data());
         records.push_back({g, at, std::move(record)});
-        if (at.offset >= view.SlotCount() || !view.IsLive(static_cast<std::uint16_t>(at.offset)))
-        {
-            return DamagedFile("a row's record is missing from its page");
-        }
-        if (!view.CanUpdate(static_cast<std::uint16_t>(at.offset), records.back().record.size()))
-        {
-            MAPSQL_RETURN_IF_ERROR(undo());
-            return false;
-        }
     }
 
     // Then the changes, which can't fail but for I/O; one that does leaves the table half-changed

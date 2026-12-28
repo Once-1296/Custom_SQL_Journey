@@ -187,13 +187,22 @@ public:
     }
 
     std::uint32_t RowGroupCount() const { return plan_.GetTable().Store().RowGroupCount(); }
-    // Whether it reads records of row-format groups: a row group of those is many pages, each
-    // fetched through the shared pool's mutex, so such a scan gains from a few threads only.
-    bool ReadsRecords() const
+    // How many threads a split scan of this table gains from (measured): every one when each
+    // column read has a column-format group of its own or nearly (the column layout: a page or two
+    // per row group); none otherwise. A row group of a row-format or wide group is many pages,
+    // each fetched through the shared pool's mutex: a table of 125-byte rows gained 1.6x on 4
+    // threads, one of 1 KB rows lost 37%, and PAX lost on 4 threads too.
+    std::size_t ThreadsWorthIt(std::size_t threads) const
     {
         const TableStore &store = plan_.GetTable().Store();
-        return std::any_of(stored_columns_.begin(), stored_columns_.end(),
-                           [&](std::uint32_t column) { return store.InRowFormat(column); });
+        for (const std::uint32_t column : stored_columns_)
+        {
+            if (store.InRowFormat(column) || store.GroupWidth(column) > 2)
+            {
+                return 1;
+            }
+        }
+        return threads;
     }
 
     // Made on the connection's thread, for one worker.
@@ -1158,19 +1167,20 @@ private:
     // this thread, which runs it as before. The workers read through the connection's pager,
     // its pool shared for the while (BufferPool::SetShared).
     static constexpr std::size_t kChunkGroups = 8;
-    static constexpr std::size_t kRecordScanThreads = 4;
 
     ScanOperator *SplittableScan()
     {
+        // The cheapest tests first: most aggregates, counts through an index among them, stop at
+        // the first or second.
         Database *database = context_.GetDatabase();
-        if (database == nullptr || database->ScanThreads() < 2 || database->GetPager().Writing() ||
-            !isa<ScanPlan>(plan_.Children()[0].get()) ||
+        if (database == nullptr || !isa<ScanPlan>(plan_.Children()[0].get()) ||
             !totals_arguments_.empty()) // whole row groups come from their totals instead
         {
             return nullptr;
         }
         auto &scan = static_cast<ScanOperator &>(*child_);
-        if (!scan.Splittable() || scan.RowGroupCount() < 2 * kChunkGroups ||
+        if (scan.RowGroupCount() < 2 * kChunkGroups || !scan.Splittable() ||
+            scan.ThreadsWorthIt(database->ScanThreads()) < 2 || database->GetPager().Writing() ||
             !std::all_of(plan_.Groups().Get().begin(), plan_.Groups().Get().end(),
                          [](const ExprPtr &group) { return RunsOnAnyThread(*group); }))
         {
@@ -1194,9 +1204,8 @@ private:
     {
         const std::size_t count = scan.RowGroupCount();
         const std::size_t chunks = (count + kChunkGroups - 1) / kChunkGroups;
-        // A scan of records stops gaining past a few threads (measured: 1.6x at 4, less at 8).
-        const std::size_t threads = std::min({context_.GetDatabase()->ScanThreads(), chunks,
-                                              scan.ReadsRecords() ? kRecordScanThreads : chunks});
+        const std::size_t threads =
+            std::min(scan.ThreadsWorthIt(context_.GetDatabase()->ScanThreads()), chunks);
         // Everything the workers use is made here, on the connection's thread.
         std::vector<std::unique_ptr<ScanOperator::Worker>> workers;
         for (std::size_t t = 0; t < threads; ++t)

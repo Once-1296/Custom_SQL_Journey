@@ -458,5 +458,5 @@ each only once the benchmarks show the gain.
   counts, integer and DECIMAL sums, min and max; tested under ThreadSanitizer, now a CI job. A
   GROUP BY of one column has a table of its own; strings compare once; zone-map bounds encode
   once per scan. At a million rows: GROUP BY on the column layout 21/s -> 41/s on one thread and
-  123/s on 16 (5.8×), a filtered aggregate 30/s -> 165/s; on the row layout 1.6-1.8× with at most
-  4 threads. Dictionary codes wait for Part 7's default dictionaries.
+  123/s on 16 (5.8×), a filtered aggregate 30/s -> 165/s. Row-format and PAX scans stay on one
+  thread (measured: wide rows lost on several). Dictionary codes wait for Part 7's defaults.

@@ -113,6 +113,12 @@ public:
     {
         return layout_.groups[places_[column].group].format == GroupFormat::kRow;
     }
+    // How many columns share `column`'s group: 1 for the column layout, every column for row
+    // and PAX, whose pages each hold all of a group's columns.
+    std::size_t GroupWidth(std::uint32_t column) const noexcept
+    {
+        return layout_.groups[places_[column].group].columns.size();
+    }
     // Changes a live row's values in place, the row keeping its ID: `row` is the whole new row and
     // `changed` the columns whose values differ from the stored ones. False, changing nothing,
     // when it can't be done in place: a row-format group's new record doesn't fit its page, or a
