@@ -116,6 +116,7 @@
       <li><b>Part 6</b> · parallel scans of column tables, a one-key GROUP BY table, faster string compares</li>
       <li><b>Part 7</b> · index entries store their row ID once; a smaller library, and one without the network</li>
       <li><b>Part 8</b> · what a statement's run needs is kept, not allocated again; log frames written together; updates that keep their keys skip the full check</li>
+      <li><b>Part 9</b> · TPC-H and Super User against every rival (below); decimals batch on one plan, OR branches share their join key, leaner Python and Node bindings</li>
     </ul>
     <p class="mv-sub">A dot marks a noisy cell: its two rounds, or 2.2's, differ by more than 30%. "Insert, one commit for all" is the noisiest. The same code gives either about 80k or about 220k rows/s, depending on whether a checkpoint lands in the timed window.</p>
     <div class="mv-chart dash-skeleton" data-draw="speed-heat" data-source="speedup" role="img" aria-label="Heatmap of each part's speed-up over MapSQL 2.2 for every workload of the chosen suite and layout"></div>
@@ -163,6 +164,39 @@
         <table class="mv-table" data-source="vs_sqlite" data-row-key="suite,workload,engine">
           <thead><tr><th data-field="label">Workload</th><th data-field="engine">Engine</th><th class="mv-num" data-field="rate">Rate</th><th class="mv-num" data-field="sqlite_rate">SQLite's rate</th><th class="mv-num" data-field="ratio">Against SQLite</th></tr></thead>
           <tbody data-draw="rivals-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="mv-card" id="real-data" data-embeddable>
+    <h2>On real data: TPC-H and Super User</h2>
+    <p class="mv-sub">Part 9: TPC-H at scale factor 10 (lineitem has 60 million rows) and Super User's Stack Exchange dump (April 2024, 4.5 GB), each engine's best time against SQLite's: blue is faster than SQLite, red slower, ✕ didn't finish (5 minutes for TPC-H, out of range: MapSQL's 18-digit DECIMAL overflowed). Every answer that finished matches SQLite's. MapSQL is Part 9, its faster layout; SQLite runs on one core.</p>
+    <h3 id="real-tpch-title">TPC-H, scale factor 10</h3>
+    <div class="mv-chart dash-skeleton" id="real-tpch" data-draw="real-heat" data-dataset="tpch" data-source="real_vs_sqlite" role="img" aria-label="Heatmap of each engine's speed against SQLite for each TPC-H query"></div>
+    <h3 id="real-superuser-title">Super User</h3>
+    <div class="mv-chart dash-skeleton" id="real-superuser" data-draw="real-heat" data-dataset="superuser" data-source="real_vs_sqlite" role="img" aria-label="Heatmap of each engine's speed against SQLite for each Super User query"></div>
+    <details id="real-table">
+      <summary>Table of these results</summary>
+      <div class="mv-table-wrap">
+        <table class="mv-table" data-source="real_vs_sqlite" data-row-key="dataset,query,column">
+          <thead><tr><th data-field="dataset_label">Dataset</th><th data-field="query">Query</th><th data-field="column_label">Engine</th><th class="mv-num" data-field="seconds">Seconds</th><th class="mv-num" data-field="sqlite_seconds">SQLite's</th><th class="mv-num" data-field="speed">Against SQLite</th></tr></thead>
+          <tbody data-draw="real-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="mv-card" id="bindings" data-embeddable>
+    <h2>Each binding against its language's SQLite</h2>
+    <p class="mv-sub">The same Super User files through each language: Python's sqlite3, better-sqlite3 for Node, mattn/go-sqlite3, rusqlite and SQLite's C API from C++, against MapSQL's binding. Lookups run 2,000 times; blue is MapSQL faster.</p>
+    <div class="mv-chart dash-skeleton" id="bindings-heat" data-draw="bindings-heat" data-source="bindings_vs_sqlite" role="img" aria-label="Heatmap of MapSQL's speed against SQLite for each query in each language"></div>
+    <details id="bindings-table">
+      <summary>Table of these results</summary>
+      <div class="mv-table-wrap">
+        <table class="mv-table" data-source="bindings_vs_sqlite" data-row-key="language,query">
+          <thead><tr><th data-field="language">Language</th><th data-field="query">Query</th><th class="mv-num" data-field="mapsql_seconds">MapSQL (s)</th><th class="mv-num" data-field="sqlite_seconds">SQLite (s)</th><th class="mv-num" data-field="speed">MapSQL against SQLite</th></tr></thead>
+          <tbody data-draw="bindings-rows"></tbody>
         </table>
       </div>
     </details>
@@ -268,6 +302,56 @@
     },
   });
 
+  // The real-data columns: MapSQL's faster layout at each core count, then the rivals.
+  const REAL_COLUMNS = [
+    {key: 'mapsql-1', label: 'MapSQL, 1 core', test: (r) => r.engine.startsWith('mapsql') && +r.cores === 1},
+    {key: 'mapsql-16', label: 'MapSQL, 16', test: (r) => r.engine.startsWith('mapsql') && +r.cores === 16},
+    {key: 'duckdb-1', label: 'DuckDB, 1', test: (r) => r.engine === 'duckdb' && +r.cores === 1},
+    {key: 'duckdb-16', label: 'DuckDB, 16', test: (r) => r.engine === 'duckdb' && +r.cores === 16},
+    {key: 'postgres-1', label: 'PostgreSQL, 1', test: (r) => r.engine === 'postgres' && +r.cores === 1},
+    {key: 'postgres-16', label: 'PostgreSQL, 16', test: (r) => r.engine === 'postgres' && +r.cores === 16},
+  ];
+  dash.calc('real_vs_sqlite', {
+    inputs: ['realdata'],
+    title: 'Real-data queries against SQLite',
+    description: "For each query, MapSQL's faster layout and each rival at 1 and 16 cores: SQLite's seconds divided by the engine's (above 1 is faster than SQLite), or why the engine didn't finish. A MapSQL layout that finished beats one that didn't.",
+    fn: (realdata) => {
+      const rows = [];
+      for (const column of REAL_COLUMNS) {
+        const groups = d3.group(realdata.filter(column.test), (r) => key(r.dataset, r.query));
+        for (const runs of groups.values()) {
+          const done = runs.filter((r) => r.seconds != null).sort((a, b) => a.seconds - b.seconds);
+          const r = done[0] ?? runs[0];
+          rows.push({dataset: r.dataset, dataset_label: r.dataset_label, query: r.query, order: +r.order,
+            column: column.key, column_label: column.label, engine: r.engine,
+            seconds: r.seconds == null ? null : +r.seconds,
+            sqlite_seconds: r.sqlite_seconds == null ? null : +r.sqlite_seconds,
+            speed: r.seconds != null && r.sqlite_seconds != null ? +r.sqlite_seconds / +r.seconds : null,
+            failed: r.seconds == null ? (r.failed ?? 'error') : null});
+        }
+      }
+      // An engine that didn't finish on 1 core wasn't tried on 16.
+      const have = new Set(rows.map((r) => key(r.dataset, r.query, r.column)));
+      for (const r of rows.filter((x) => x.failed && x.column.endsWith('-1'))) {
+        const column = REAL_COLUMNS.find((c) => c.key === r.column.replace(/-1$/, '-16'));
+        if (column && !have.has(key(r.dataset, r.query, column.key))) {
+          rows.push({...r, column: column.key, column_label: column.label, seconds: null, speed: null,
+            failed: "not tried (didn't finish on 1 core)"});
+        }
+      }
+      return rows;
+    },
+  });
+
+  dash.calc('bindings_vs_sqlite', {
+    inputs: ['bindings'],
+    title: 'Each binding against SQLite',
+    description: "SQLite's seconds divided by MapSQL's, in the same language on the same query (above 1 is MapSQL faster).",
+    fn: (bindings) => bindings.map((r) => ({language: r.language, query: r.query, order: +r.order,
+      mapsql_seconds: +r.mapsql_seconds, sqlite_seconds: +r.sqlite_seconds,
+      speed: +r.sqlite_seconds / +r.mapsql_seconds})),
+  });
+
   dash.calc('footprint_change', {
     inputs: ['footprint'],
     title: 'Footprint change',
@@ -345,7 +429,7 @@
   dash.onData(applyTheme);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     applyTheme();
-    ['speed-heat', 'instr-heat', 'rivals-chart'].forEach((n) => dash.draw(n));
+    ['speed-heat', 'instr-heat', 'rivals-chart', 'real-heat', 'bindings-heat'].forEach((n) => dash.draw(n));
   });
 
   const params = () => ({suite: dash.params().suite || 'main', layout: dash.params().layout || 'best'});
@@ -647,6 +731,69 @@
           ['Against SQLite', fmtX(r.ratio)]]))
         .on('pointerleave', () => tip.hide());
     });
+  });
+
+  const fmtSec = (v) => (v == null ? '—' : v >= 10 ? d3.format('.1f')(v) : d3.format('.3~r')(v));
+
+  dash.draw('real-heat', (el) => {
+    const d = dash.data('real_vs_sqlite');
+    if (failed(el, d.status, 'real-data results')) return;
+    const own = d.data.filter((r) => r.dataset === el.dataset.dataset);
+    const queries = [...d3.group(own, (r) => r.query).values()].map((g) => g[0]).sort((a, b) => a.order - b.order);
+    const cells = new Map(own.map((r) => [key(r.query, r.column), r.failed
+      ? {better: 1 / 1000, text: '✕', tip: [[`${r.query} · ${r.column_label}`], ['Didn\'t finish', r.failed]]}
+      : r.speed == null
+        ? {better: 1, text: `${fmtSec(r.seconds)}s`, tip: [[`${r.query} · ${r.column_label}`], ['Seconds', fmtSec(r.seconds)], ['SQLite', 'didn\'t finish']]}
+        : {better: r.speed, text: fmtX(r.speed), tip: [[`${r.query} · ${r.column_label}`], ['Seconds', fmtSec(r.seconds)], ['SQLite', fmtSec(r.sqlite_seconds)], ['Against SQLite', fmtX(r.speed)]]}]));
+    heatmap(el, {rows: queries.map((q) => ({key: q.query, label: q.query})), columns: REAL_COLUMNS, cells,
+      full: 100, steps: [0.01, 0.1, 0.3, 1, 3, 10, 100], note: fmtX});
+  });
+
+  dash.draw('real-rows', (tbody) => {
+    const d = dash.data('real_vs_sqlite');
+    if (d.status !== 'ok') { tbody.replaceChildren(); return; }
+    const sorted = [...d.data].sort((a, b) => a.dataset.localeCompare(b.dataset) || a.order - b.order
+      || REAL_COLUMNS.findIndex((c) => c.key === a.column) - REAL_COLUMNS.findIndex((c) => c.key === b.column));
+    tbody.replaceChildren(...sorted.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = [r.dataset, r.query, r.column].map(encodeURIComponent).join(',');
+      for (const [v, num] of [[r.dataset_label], [r.query], [r.column_label],
+        [r.failed ? `✕ ${r.failed}` : fmtSec(r.seconds), 1], [fmtSec(r.sqlite_seconds), 1], [fmtX(r.speed), 1]]) {
+        const td = document.createElement('td');
+        if (num) td.className = 'mv-num';
+        td.textContent = v;
+        tr.append(td);
+      }
+      return tr;
+    }));
+  });
+
+  const LANGUAGES = [['python', 'Python'], ['javascript', 'Node'], ['go', 'Go'], ['rust', 'Rust'], ['cpp', 'C++']];
+  dash.draw('bindings-heat', (el) => {
+    const d = dash.data('bindings_vs_sqlite');
+    if (failed(el, d.status, 'bindings results')) return;
+    const queries = [...d3.group(d.data, (r) => r.query).values()].map((g) => g[0]).sort((a, b) => a.order - b.order);
+    const cells = new Map(d.data.map((r) => [key(r.query, r.language), {better: r.speed, text: fmtX(r.speed),
+      tip: [[`${r.query} · ${r.language}`], ['MapSQL', `${fmtSec(r.mapsql_seconds)} s`], ['SQLite', `${fmtSec(r.sqlite_seconds)} s`], ['Against SQLite', fmtX(r.speed)]]}]));
+    heatmap(el, {rows: queries.map((q) => ({key: q.query, label: q.query})),
+      columns: LANGUAGES.map(([k, label]) => ({key: k, label})), cells,
+      full: 5, steps: [0.5, 0.8, 1, 1.25, 2, 5], note: fmtX});
+  });
+
+  dash.draw('bindings-rows', (tbody) => {
+    const d = dash.data('bindings_vs_sqlite');
+    if (d.status !== 'ok') { tbody.replaceChildren(); return; }
+    tbody.replaceChildren(...[...d.data].sort((a, b) => a.language.localeCompare(b.language) || a.order - b.order).map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = [r.language, r.query].map(encodeURIComponent).join(',');
+      for (const [v, num] of [[r.language], [r.query], [fmtSec(r.mapsql_seconds), 1], [fmtSec(r.sqlite_seconds), 1], [fmtX(r.speed), 1]]) {
+        const td = document.createElement('td');
+        if (num) td.className = 'mv-num';
+        td.textContent = v;
+        tr.append(td);
+      }
+      return tr;
+    }));
   });
 
   dash.draw('rivals-rows', (tbody) => {

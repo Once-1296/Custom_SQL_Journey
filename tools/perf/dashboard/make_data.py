@@ -17,6 +17,12 @@ rivals.json        SQLite, DuckDB and PostgreSQL from the 2.2 baseline run (buil
                    engine is compared with the SQLite of its own session.
 footprint.json     the shared library's size (text + data, from `size`) and a 1M-row database's
                    file size, Part 6 against Part 7.
+realdata.json      Part 9's real-data benchmark (tools/perf/realdata/run.py, its results copied
+                   to build/benchdata/realdata/): TPC-H at scale factor 10 and Super User's
+                   dump, each query's best time in each engine at 1 and 16 cores, or why it
+                   didn't finish, with SQLite's time beside it.
+bindings.json      Part 9's bindings benchmark (tools/perf/realdata/bindings/run.py): each
+                   binding's time against its language's usual SQLite library.
 """
 import json
 import pathlib
@@ -152,6 +158,40 @@ footprint = [
      "label": "1M-row table and its 3 indexes, row ID stored once", "bytes": 183070720},
 ]
 
+REAL = REPO / "build/benchdata/realdata"
+DATASETS = {"tpch": "TPC-H, scale factor 10", "superuser": "Super User (Stack Exchange)"}
+realdata = []
+for dataset in DATASETS:
+    results = json.loads((REAL / f"results-{dataset}.json").read_text())
+    order = {}
+    for r in results:
+        order.setdefault(r["query"], len(order))
+    sqlite = {r["query"]: r["best_seconds"] for r in results
+              if r["engine"] == "sqlite" and r["best_seconds"] is not None}
+    for r in results:
+        error = r["error"] or ""
+        realdata.append({
+            "dataset": dataset, "dataset_label": DATASETS[dataset], "query": r["query"],
+            "order": order[r["query"]], "engine": r["engine"], "cores": r["threads"],
+            "seconds": r["best_seconds"], "sqlite_seconds": sqlite.get(r["query"]),
+            "executions": r["executions"],
+            "failed": None if not error else "timed out" if "timed out" in error
+            else "out of range" if "out of range" in error else "error",
+            "answer": r["answer"]})
+
+bindings = []
+results = json.loads((REAL / "results-bindings.json").read_text())
+stores = {(r["language"], r["query"], r["store"]): r["seconds"] for r in results}
+order = {}
+for r in results:
+    order.setdefault(r["query"], len(order))
+for (language, query, store), seconds in stores.items():
+    if store != "mapsql":
+        continue
+    sqlite = stores.get((language, query, "sqlite"))
+    bindings.append({"language": language, "query": query, "order": order[query],
+                     "mapsql_seconds": seconds, "sqlite_seconds": sqlite})
+
 OUT.mkdir(parents=True, exist_ok=True)
 for name, rows, inputs in [
         ("speed_parts", speed, ["build/benchdata/parts/{main,wide,timeseries}-p{1..8}-{1,2}.json"]),
@@ -160,6 +200,8 @@ for name, rows, inputs in [
         ("rivals", rivals, ["build/benchdata/baseline/{main,wide,timeseries}.json",
                             "build/benchdata/parts/*-p6-*.json, *-sqlite-*.json"]),
         ("footprint", footprint, ["size build/release/src/libmapsql.so (text + data)",
-                                  "du -b of mapsql_profile --workload index --rows 1000000"])]:
+                                  "du -b of mapsql_profile --workload index --rows 1000000"]),
+        ("realdata", realdata, ["build/benchdata/realdata/results-{tpch,superuser}.json"]),
+        ("bindings", bindings, ["build/benchdata/realdata/results-bindings.json"])]:
     (OUT / f"{name}.json").write_text(json.dumps({"rows": rows, "meta": meta(inputs)}, indent=1))
     print(name, len(rows))
