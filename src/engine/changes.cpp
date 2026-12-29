@@ -648,9 +648,24 @@ Status ChangeApplier::Apply(PlanKind kind, Table &table, std::span<const RowId> 
                             std::span<const std::vector<Value>> rows,
                             std::span<const std::uint32_t> written)
 {
-    // Without constraints of its own or tables that refer to it, a table only needs its rows
-    // checked; nothing else has to be read.
-    if (table.Constraints().empty() && database_.ReferencingTables(table).empty())
+    // An UPDATE that assigns no column of a PRIMARY KEY or UNIQUE constraint keeps each row's
+    // key, which no other row holds; with no other constraints, that is all there is to know.
+    const auto keeps_every_key = [&]
+    {
+        return kind == PlanKind::kUpdate && !written.empty() &&
+               std::all_of(table.Constraints().begin(), table.Constraints().end(),
+                           [&](const ConstraintSchema &constraint)
+                           {
+                               return (constraint.kind == ConstraintKind::kPrimaryKey ||
+                                       constraint.kind == ConstraintKind::kUnique) &&
+                                      std::ranges::find_first_of(constraint.columns, written) ==
+                                          constraint.columns.end();
+                           });
+    };
+    // Without constraints of its own (or keys the statement keeps) or tables that refer to it, a
+    // table only needs its rows checked; nothing else has to be read.
+    if ((table.Constraints().empty() || keeps_every_key()) &&
+        database_.ReferencingTables(table).empty())
     {
         for (const std::vector<Value> &row : rows)
         {

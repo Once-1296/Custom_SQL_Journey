@@ -145,8 +145,8 @@ private:
 // constant the optimizer folds, evaluated for a single row.
 Result<Value> EvaluateConstant(const BoundExpr &expr, ExecutionContext &context);
 
-// The rows of `rows` where the BOOLEAN `condition` is TRUE (not FALSE or NULL), which is what
-// WHERE, HAVING and ON keep.
-Selection SelectTrue(const Vector &condition, const Selection &rows);
+// Keeps the rows of `rows` where the BOOLEAN `condition` is TRUE (not FALSE or NULL), which is
+// what WHERE, HAVING and ON keep.
+void KeepTrue(const Vector &condition, Selection &rows);
 
 } // namespace mapsql

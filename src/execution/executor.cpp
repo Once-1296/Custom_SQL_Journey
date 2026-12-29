@@ -56,12 +56,17 @@ void GatherRange(const DataChunk &input, std::size_t begin, std::size_t end, Dat
     out.size = end - begin;
 }
 
-std::vector<std::uint32_t> RowList(const Selection &rows)
+// Copies the rows `rows` selects of `input` into `out`, replacing its contents.
+void GatherSelected(const DataChunk &input, const Selection &rows, DataChunk &out)
 {
-    std::vector<std::uint32_t> list;
-    list.reserve(rows.Count());
-    rows.ForEach([&](std::size_t row) { list.push_back(static_cast<std::uint32_t>(row)); });
-    return list;
+    if (rows.IsAll())
+    {
+        GatherRange(input, 0, rows.Count(), out);
+    }
+    else
+    {
+        Gather(input, rows.List(), out);
+    }
 }
 
 // The key that puts equal rows together for DISTINCT and the set operations: NULLs equal.
@@ -192,6 +197,7 @@ public:
     struct Worker
     {
         std::vector<ExpressionEvaluator> filters;
+        Selection selection = Selection::All(0); // what the filters keep, its memory kept
         DataChunk batch;
         std::vector<Vector *> targets;
         std::vector<RowId> row_ids;
@@ -275,7 +281,7 @@ public:
             }
         }
         out.size = count;
-        return KeepMatching(out, worker.filters);
+        return KeepMatching(out, worker.filters, worker.selection);
     }
 
     bool Reusable() const noexcept override { return true; }
@@ -416,27 +422,28 @@ private:
     };
 
     // Applies the filters to `out`, keeping the rows that meet them all; false if none does.
-    Result<bool> KeepMatching(DataChunk &out) { return KeepMatching(out, filters_); }
-    static Result<bool> KeepMatching(DataChunk &out, std::vector<ExpressionEvaluator> &filters)
+    Result<bool> KeepMatching(DataChunk &out) { return KeepMatching(out, filters_, selection_); }
+    static Result<bool> KeepMatching(DataChunk &out, std::vector<ExpressionEvaluator> &filters,
+                                     Selection &rows)
     {
         if (filters.empty())
         {
             return true;
         }
-        Selection rows = Selection::All(out.size);
+        rows.SelectAll(out.size);
         for (ExpressionEvaluator &filter : filters)
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, filter.Evaluate(out, rows));
-            rows = SelectTrue(*condition, rows);
+            KeepTrue(*condition, rows);
         }
         if (rows.Count() == 0)
         {
             return false;
         }
-        if (rows.Count() < out.size)
+        if (!rows.IsAll())
         {
             DataChunk all = std::move(out);
-            Gather(all, RowList(rows), out);
+            Gather(all, rows.List(), out);
         }
         return true;
     }
@@ -578,6 +585,7 @@ private:
     ExecutionContext &context_;
     std::vector<std::uint32_t> stored_columns_;
     std::vector<ExpressionEvaluator> filters_;
+    Selection selection_ = Selection::All(0); // what the filters keep, its memory kept
     std::uint32_t group_ = 0;
     std::vector<Vector *> targets_; // the batch's vectors of the stored columns
     std::vector<RowId> row_ids_;
@@ -740,12 +748,13 @@ public:
                 return false;
             }
             MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, condition_->Evaluate(input_));
-            const Selection rows = SelectTrue(*condition, Selection::All(input_.size));
-            if (rows.Count() == 0)
+            rows_.SelectAll(input_.size);
+            KeepTrue(*condition, rows_);
+            if (rows_.Count() == 0)
             {
                 continue;
             }
-            Gather(input_, RowList(rows), out);
+            GatherSelected(input_, rows_, out);
             return true;
         }
     }
@@ -756,6 +765,7 @@ private:
     ExecutionContext &context_;
     std::unique_ptr<ExpressionEvaluator> condition_;
     DataChunk input_;
+    Selection rows_ = Selection::All(0); // the rows the condition keeps, its memory kept
 };
 
 class ProjectOperator final : public PhysicalOperator
@@ -1401,7 +1411,6 @@ private:
             if (group_count_ == 0)
             {
                 AddGroup();
-                group_of_.emplace(std::string(), 0);
             }
             row_groups_[0] = 0;
         }
@@ -1655,7 +1664,6 @@ private:
         if (group_count_ == 0)
         {
             AddGroup();
-            group_of_.emplace(std::string(), 0);
         }
         for (std::size_t a = 0; a < states_.size(); ++a)
         {
@@ -1754,7 +1762,6 @@ private:
             if (group_count_ == 0)
             {
                 AddGroup();
-                group_of_.emplace(std::string(), 0);
             }
             for (std::size_t a = 0; a < states_.size(); ++a)
             {
@@ -2218,7 +2225,7 @@ private:
     std::size_t one_key_count_ = 0;
     std::optional<std::uint32_t> null_group_; // the group of NULL, with one GROUP BY column
     std::vector<State> states_;
-    std::unordered_map<std::string, std::size_t> group_of_;
+    std::unordered_map<std::string, std::size_t> group_of_; // with two or more GROUP BY columns
     std::size_t group_count_ = 0;
     RowEmitter emitter_;
     std::vector<TotalsFilter> totals_filters_;
@@ -2483,13 +2490,13 @@ private:
             pairs_.columns.push_back(std::move(slice));
         }
         pairs_.size = rows.size();
-        Selection matches = Selection::All(rows.size());
+        matches_.SelectAll(rows.size());
         if (condition_ != nullptr)
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, condition_->Evaluate(pairs_));
-            matches = SelectTrue(*condition, matches);
+            KeepTrue(*condition, matches_);
         }
-        matches.ForEach(
+        matches_.ForEach(
             [&](std::size_t i)
             {
                 for (std::size_t c = 0; c < pairs_.columns.size(); ++c)
@@ -2516,7 +2523,8 @@ private:
     std::vector<ExpressionEvaluator> left_keys_;
     std::vector<ExpressionEvaluator> right_keys_;
     std::unordered_map<std::string, std::vector<std::uint32_t>> table_;
-    std::vector<std::uint32_t> all_rows_; // the candidates without keys: every right row
+    std::vector<std::uint32_t> all_rows_;   // the candidates without keys: every right row
+    Selection matches_ = Selection::All(0); // the pairs the condition keeps, its memory kept
     DataChunk left_batch_;
     std::vector<const Vector *> left_key_values_;
     std::size_t left_row_ = 0;

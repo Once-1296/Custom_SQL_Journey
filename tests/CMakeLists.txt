@@ -110,6 +110,7 @@ add_executable(mapsql_unit_tests
     unit/storage/pager_test.cpp
     unit/storage/record_test.cpp
     unit/storage/slotted_page_test.cpp
+    unit/storage/wal_test.cpp
     unit/table/column_page_test.cpp
     unit/table/table_store_test.cpp
     unit/types/datetime_test.cpp

@@ -260,6 +260,7 @@ private:
     std::vector<std::uint32_t> fetch_columns_;
     std::vector<FetchGroup> fetch_groups_;
     RowGroupInfo fetch_info_;
+    RowGroupInfo live_info_; // IsLive's
     // Replace's, for the same reason: what it reads and the records it makes.
     struct NewRecord
     {

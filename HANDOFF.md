@@ -22,9 +22,8 @@ is at the very end of this file.**
 1. ~~Finish Part 7~~ (v3.4): committed `5bb8c3f7` on `v3/part_7`.
 2. ~~Fill the dashboard~~ (v3.6): filled with parts 1–7, the page's check passed. Add Part 8
    (and later 9, 10) as v3.6 says.
-3. ~~Part 8~~ (v3.7): committed `c28e9850` on `v3/part_8`. **Then its small-wins follow-up**
-   (v3.7, "Follow-up"): the user asked on 2026-12-29 that 1–2% speedups be taken too, so finish
-   the stashed WAL batching (`stash@{0}`) and the other listed sites, as a second Part 8 commit.
+3. ~~Part 8~~ (v3.7): committed `c28e9850` on `v3/part_8`, and its small-wins follow-up as a
+   second commit on `v3/part_8` (v3.7, "Follow-up": done 2026-12-29).
 4. **Part 9** (v3.8): started (the Super User dump half downloaded), on a branch `v3/part_9`
    from `v3/part_8` (not made yet).
 5. **Benchmark gate for parts 7–9** (v3.3), then push `v3/part_7`, `v3/part_8` and `v3/part_9`
@@ -235,9 +234,23 @@ Done 2026-12-29, on `v3/part_8` (from `v3/part_7`); not pushed, goes with 7 and 
   run) is 4–5 of a lookup's remaining allocations; ChangeApplier's per-statement maps are most of
   an update's; filters build a selection vector per batch.
 
-**Follow-up: the small wins** (the user's rule, 2026-12-29: 1–2% counts). Not done yet; make
-them a second commit on `v3/part_8`, each proven by `instructions.py` under both compilers (and
-`ci14/run.sh check`), none allowed to raise another workload:
+**Follow-up: the small wins** (the user's rule, 2026-12-29: 1–2% counts). **Done** (second
+commit on `v3/part_8`, 2026-12-29). What was taken, with GCC 14 instructions against `c28e9850`
+(`build/benchdata/p8b-gcc14.json`; `tests/bench/instructions.json` now holds these counts):
+WAL frames written together, earlier frames before the commit frame on their own (so the
+pager test's retry semantics hold; `WalTest`, three `PagerTest`s); checkpoint runs of pages in
+one write without recomputing checksums; filters narrow a kept `Selection` in place (index
+lookups −3.3%, ranges −1.9%, windows −1.3%/−2.3%); no empty-key group for aggregates without
+GROUP BY; `IsLive` keeps its row-group info; UPDATEs that assign no key column on tables whose
+only constraints are PRIMARY KEY/UNIQUE skip the full constraint check (updates −10.9%/−9.6%).
+Tried and dropped: recycling `StatementResult` (allocations 5 → 0 but −0.03%, and updates,
+loads and prepares +1.5–2%). Wall clock (`build/benchdata/gate8b/`, p7 / first p8 / final p8
+interleaved, two rounds): final against first, medians 1.039 main, 1.013 wide, 1.011 time
+series; bulk load kernel time −35% (`build/benchdata/walab/`). "insert, one commit for all"
+(row) looked −8% in `build/benchdata/ab8b/` (8 rounds at 100k) but a 200-transaction timing
+alone was level: the suite's checkpoints, not the commit path. Tests: dev 1,028, asan and
+asan-clang 1,016 (before the last tests), tsan 1,016, omit 937, release 1,028; mutation
+checked. The original list, for reference:
 
 1. **WAL frames written together** (`git stash show -p stash@{0}`; `git stash pop` to resume):
    `Wal::Append` keeps up to `kMaxWaitingFrames` (64) frames in `waiting_` and writes them in one
@@ -1306,36 +1319,4 @@ repository and ask the user.
 
 ---
 
-## Prompt for the next session
 
-Paste this to resume (written 2026-12-29 by the session that finished parts 7 and 8):
-
-```
-Resume MapSQL v3. Read HANDOFF.md section "v3. Where the work stands" first, then sections 1,
-5 and 11, and follow the resume order in v3.1.
-
-State: parts 1–6 are pushed; Part 7 (5bb8c3f7, v3/part_7) and Part 8 (c28e9850, v3/part_8,
-checked out) are committed locally, not pushed. The dashboard is filled with parts 1–7.
-
-First, start the sleep blocker again (v3.1 step 0) and run `git worktree prune` (the old
-worktrees in /tmp are gone after the reboot).
-
-Then finish Part 8's small-wins follow-up (v3.7 "Follow-up"): I want 1–2% speedups taken too,
-as long as they don't hurt elsewhere. Start with `git stash pop` (WAL frames written together):
-PagerTest.ACommitThatFailsBeforeItsLastFrameCanBeTriedAgain fails with it, so fix that
-properly (read the test; keep the error semantics), then the other listed sites. Prove each with
-instruction counts under both compilers (tools/perf/instructions.py, tools/perf/ci14/run.sh),
-run tools/verify.sh, tsan and omit, and commit it on v3/part_8. Add Part 8 to the dashboard
-(v3.6).
-
-Then Part 9 (v3.8): resume the Super User download (curl -C -, it stopped at 704 MB of 1.29 GB),
-get an extractor (py7zr in a venv on the test bench, or ask me to install 7zip), TPC-H SF10 via
-DuckDB's tpch extension, the real-query suite against SQLite, DuckDB and PostgreSQL at 1 and 16
-cores with answers checked, and each binding against its language's usual store. Then parts
-8–9's gate and the push of v3/part_7, v3/part_8 and v3/part_9 for CI, then Part 10.
-
-Keep to my rules in the handoff: push for CI only after Part 9 (parts 7–9 together) and after
-Part 10, each only once the benchmarks show an improvement; ask before releases, tags, site
-deploys or main; big data only in /mnt/test_bench/mapsql-v3/, deleted after Part 9; keep 2–3 v3
-branches; never edit documentation/.
-```

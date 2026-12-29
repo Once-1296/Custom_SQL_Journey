@@ -1468,9 +1468,9 @@ Result<Value> EvaluateConstant(const BoundExpr &expr, ExecutionContext &context)
     return result->GetValue(0);
 }
 
-Selection SelectTrue(const Vector &condition, const Selection &rows)
+void KeepTrue(const Vector &condition, Selection &rows)
 {
-    return Where(rows, [&](std::size_t row) { return IsTrue(condition, row); });
+    rows.KeepIf([&](std::size_t row) { return IsTrue(condition, row); });
 }
 
 } // namespace mapsql

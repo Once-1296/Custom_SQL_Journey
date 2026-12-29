@@ -93,6 +93,20 @@ Status PageFile::WritePage(PageId id, std::span<std::byte> page)
     return file_->WriteAt(std::uint64_t{id.Value()} * page_size_, page);
 }
 
+Status PageFile::WriteCheckedPages(PageId first, std::span<const std::byte> pages)
+{
+    assert(first.IsValid() && !pages.empty() && pages.size() % page_size_ == 0);
+#ifndef NDEBUG
+    for (std::size_t offset = 0; offset < pages.size(); offset += page_size_)
+    {
+        const PageId id(first.Value() + static_cast<std::uint32_t>(offset / page_size_));
+        const std::span<const std::byte> page = pages.subspan(offset, page_size_);
+        assert(LoadLe<std::uint32_t>(page.data()) == ComputePageChecksum(id, page));
+    }
+#endif
+    return file_->WriteAt(std::uint64_t{first.Value()} * page_size_, pages);
+}
+
 Status PageFile::Sync()
 {
     return file_->Sync();

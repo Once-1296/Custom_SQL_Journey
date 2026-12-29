@@ -641,7 +641,8 @@ Result<bool> TableStore::IsLive(RowId id)
     {
         return false;
     }
-    MAPSQL_ASSIGN_OR_RETURN(const RowGroupInfo info, ReadInfo(row_groups_[index]));
+    RowGroupInfo &info = live_info_;
+    MAPSQL_RETURN_IF_ERROR(ReadInfoInto(row_groups_[index], info));
     const std::uint64_t offset = id.Value() % layout_.row_group_size;
     if (offset >= info.rows)
     {

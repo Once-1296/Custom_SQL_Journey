@@ -136,6 +136,12 @@ the last of them carries the commit mark. The log is synced, and only then does 
 the new versions become visible to transactions that start afterwards. A read-only transaction
 writes nothing.
 
+Frames wait in memory and go to the file several at a time, in one write: up to 64, or all of a
+transaction's frames before its commit mark. The commit frame is written last, on its own. If a
+write of the earlier frames fails, the commit mark is certainly not on disk, and COMMIT can be
+tried again; a failed write of the commit frame may have reached the disk, so it stops the
+database until it is opened again (and recovery decides).
+
 **Recovery.** Opening a database reads its log from the start. Valid frames up to the last commit
 mark are the committed ones; anything after them is a transaction that never committed. Those
 frames are copied into the database file (the newest frame of each page wins), the file is synced,
@@ -143,7 +149,8 @@ and the log is emptied. A log whose header is damaged, or whose page size or dat
 database's, is ignored; so is any log beside an empty database file, which starts a new database.
 
 **Checkpoints.** When a commit leaves 1,000 frames or more in the log, the committing connection
-copies the newest committed version of each logged page into the database file and syncs it. A
+copies the newest committed version of each logged page into the database file (each run of
+consecutive pages in one write) and syncs it. A
 reader whose snapshot is older than the latest commit (an open transaction, say) needs the pages
 as they were: the copy stops at the oldest snapshot in use, and the rest waits for the next
 checkpoint. Once everything is copied and no reader needs the log, the log is emptied; its next

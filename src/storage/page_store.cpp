@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <map>
 #include <system_error>
+#include <utility>
 
 namespace mapsql
 {
@@ -346,6 +347,12 @@ Result<std::uint64_t> PageStore::WriteFrame(PageId id, std::span<std::byte> page
     MAPSQL_RETURN_IF_ERROR(failure_);
     assert(writing_ && page.size() == page_size_);
     StoreLe(page.data(), ComputePageChecksum(id, page));
+    if (commit != 0)
+    {
+        // The frames before the commit mark go first, on their own: if one of them fails, the
+        // commit mark is certainly not on disk, and the transaction can go on.
+        MAPSQL_RETURN_IF_ERROR(wal_->WriteWaiting());
+    }
     Result<std::uint64_t> index = wal_->Append(id, page, commit);
     if (!index.IsOk())
     {
@@ -496,19 +503,43 @@ Status PageStore::CheckpointLocked()
         }
         std::sort(pages.begin(), pages.end());
         pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
-        std::vector<std::byte> page(page_size_);
+        // Runs of consecutive pages go to the file in one write each, as the log has them: their
+        // checksums were checked as they were read.
+        constexpr std::size_t kRunPages = 64;
+        std::vector<std::byte> run(std::min(pages.size(), kRunPages) * page_size_);
+        PageId run_first;
+        std::size_t run_pages = 0;
+        const auto write_run = [&]
+        {
+            const std::size_t count = std::exchange(run_pages, 0);
+            return file_->WriteCheckedPages(run_first, std::span(run).first(count * page_size_));
+        };
         std::optional<std::uint32_t> page_count; // the header's, if it changed
         for (const PageId id : pages)
         {
+            if (run_pages == kRunPages ||
+                (run_pages > 0 && id.Value() != run_first.Value() + run_pages))
+            {
+                MAPSQL_RETURN_IF_ERROR(write_run());
+            }
+            if (run_pages == 0)
+            {
+                run_first = id;
+            }
+            const std::span<std::byte> page =
+                std::span(run).subspan(run_pages++ * page_size_, page_size_);
             const std::uint64_t frame = FrameAt(id, target);
             assert(frame != 0);
             MAPSQL_RETURN_IF_ERROR(wal_->Read(FrameIndex(frame), id, page));
-            MAPSQL_RETURN_IF_ERROR(file_->WritePage(id, page));
             if (id.Value() == 0)
             {
                 MAPSQL_ASSIGN_OR_RETURN(const FileHeader header, DecodeFileHeader(page));
                 page_count = header.page_count;
             }
+        }
+        if (run_pages > 0)
+        {
+            MAPSQL_RETURN_IF_ERROR(write_run());
         }
         MAPSQL_RETURN_IF_ERROR(file_->Sync());
         if (page_count)

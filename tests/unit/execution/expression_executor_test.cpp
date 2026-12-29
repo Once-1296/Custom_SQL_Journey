@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -549,19 +550,56 @@ TEST(EvaluateConstantTest, EvaluatesAnExpressionForOneRow)
         "division by zero");
 }
 
-TEST(SelectTrueTest, KeepsTheRowsWhereTheConditionIsTrue)
+Vector Conditions(std::initializer_list<std::optional<bool>> values)
 {
     Vector condition(LogicalType::Boolean());
-    for (const Value &value :
-         {Value::Boolean(true), Value::Boolean(false), Value::Null(LogicalType::Boolean()),
-          Value::Boolean(true), Value::Boolean(true)})
+    for (const std::optional<bool> value : values)
     {
-        condition.Append(value);
+        condition.Append(value ? Value::Boolean(*value) : Value::Null(LogicalType::Boolean()));
     }
-    const Selection kept = SelectTrue(condition, Selection::Of({1, 2, 3, 4}));
-    ASSERT_EQ(kept.Count(), 2u);
-    EXPECT_EQ(kept[0], 3u);
-    EXPECT_EQ(kept[1], 4u);
+    return condition;
+}
+
+TEST(KeepTrueTest, KeepsTheRowsWhereTheConditionIsTrue)
+{
+    const Vector condition = Conditions({true, false, std::nullopt, true, true});
+    Selection rows = Selection::Of({1, 2, 3, 4});
+    KeepTrue(condition, rows);
+    ASSERT_EQ(rows.Count(), 2u);
+    EXPECT_EQ(rows[0], 3u);
+    EXPECT_EQ(rows[1], 4u);
+}
+
+TEST(KeepTrueTest, AllRowsStayAllWhenEveryOneIsTrue)
+{
+    Selection rows = Selection::All(3);
+    KeepTrue(Conditions({true, true, true}), rows);
+    EXPECT_TRUE(rows.IsAll());
+    EXPECT_EQ(rows.Count(), 3u);
+}
+
+TEST(KeepTrueTest, AllRowsBecomeAListWhenOneIsNotTrue)
+{
+    Selection rows = Selection::All(5);
+    KeepTrue(Conditions({true, true, std::nullopt, false, true}), rows);
+    EXPECT_FALSE(rows.IsAll());
+    ASSERT_EQ(rows.Count(), 3u);
+    EXPECT_EQ(rows[0], 0u);
+    EXPECT_EQ(rows[1], 1u);
+    EXPECT_EQ(rows[2], 4u);
+}
+
+TEST(KeepTrueTest, ASelectionUsedAgainStartsFromAllItsRows)
+{
+    Selection rows = Selection::All(3);
+    KeepTrue(Conditions({false, true, false}), rows);
+    ASSERT_EQ(rows.Count(), 1u);
+    rows.SelectAll(4);
+    KeepTrue(Conditions({true, false, true, true}), rows);
+    ASSERT_EQ(rows.Count(), 3u);
+    EXPECT_EQ(rows[0], 0u);
+    EXPECT_EQ(rows[1], 2u);
+    EXPECT_EQ(rows[2], 3u);
 }
 
 } // namespace

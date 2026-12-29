@@ -478,4 +478,9 @@ each only once the benchmarks show the gain.
   over 74 timed workloads; one-transaction loads +48% to +64% (the hybrid layout's too, which Part
   6 had slowed), lookups by key +8% to +20% and through an index +3% to +41%, updates by key
   +19% to +41% (timed apart: the suite's update rounds are noise). A Linux-specific I/O path was measured and not
-  built: a commit is already one `fdatasync` and three writes (decisions).
+  built: a commit is already one `fdatasync` and three writes (decisions). A second round took the
+  small wins: the log's frames go to the file together and a checkpoint's runs of pages in one
+  write each (a bulk load's kernel time −35%), filters narrow a kept selection in place, an
+  aggregate without GROUP BY no longer files its one group under an empty key, and an UPDATE
+  that assigns no key column skips the full constraint check. Instructions with GCC 14 against
+  the first round: updates −10% to −11%, index lookups −3%, ranges −2%, windows −1% to −2%.

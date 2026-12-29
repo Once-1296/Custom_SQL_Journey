@@ -394,6 +394,93 @@ TEST(PagerTest, ACommitThatFailsBeforeItsLastFrameCanBeTriedAgain)
     EXPECT_EQ(Marker(**reopened, PageId(2)), 2);
 }
 
+TEST(PagerTest, ATransactionsFramesGoToTheLogInAFewWrites)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    const std::uint64_t before = disk.wal_faults->OperationCount(FileOperation::kWrite);
+    for (std::uint8_t i = 1; i <= 10; ++i)
+    {
+        AllocateMarked(*pager, i);
+    }
+    ASSERT_TRUE(pager->Commit().IsOk());
+    // The log's header, the ten pages together, then the file header with the commit mark alone.
+    EXPECT_EQ(disk.wal_faults->OperationCount(FileOperation::kWrite) - before, 3u);
+}
+
+TEST(PagerTest, PagesThatLeaveTheCacheBeforeTheirCommitAreReadBackFromTheLog)
+{
+    // 100 frames: more than wait to be written together, so some are read from the file and
+    // some from memory.
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal(), {.cache_pages = 4}).Value();
+    std::vector<PageId> pages;
+    for (int i = 1; i <= 100; ++i)
+    {
+        pages.push_back(AllocateMarked(*pager, static_cast<std::uint8_t>(i)));
+    }
+    for (int i = 1; i <= 100; ++i)
+    {
+        EXPECT_EQ(Marker(*pager, pages[static_cast<std::size_t>(i - 1)]), i);
+    }
+    ASSERT_TRUE(pager->Commit().IsOk());
+    disk.Crash(pager);
+    pager = Pager::Open(disk.Db(), disk.Wal()).Value();
+    for (int i = 1; i <= 100; ++i)
+    {
+        EXPECT_EQ(Marker(*pager, pages[static_cast<std::size_t>(i - 1)]), i);
+    }
+}
+
+TEST(PagerTest, PagesThatLeftTheCacheAndWereRolledBackAreForgotten)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal(), {.cache_pages = 4}).Value();
+    const PageId kept = AllocateMarked(*pager, 1);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    for (int i = 0; i < 10; ++i)
+    {
+        AllocateMarked(*pager, 2);
+    }
+    pager->Rollback();
+    const PageId next = AllocateMarked(*pager, 3);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    disk.Crash(pager);
+    pager = Pager::Open(disk.Db(), disk.Wal()).Value();
+    EXPECT_EQ(pager->PageCount(), 3u);
+    EXPECT_EQ(Marker(*pager, kept), 1);
+    EXPECT_EQ(Marker(*pager, next), 3);
+}
+
+TEST(PagerTest, ACheckpointWritesEachRunOfConsecutivePagesAtOnce)
+{
+    Disk disk;
+    std::unique_ptr<Pager> pager = Pager::Create(disk.Db(), disk.Wal()).Value();
+    for (std::uint8_t i = 1; i <= 10; ++i)
+    {
+        AllocateMarked(*pager, i);
+    }
+    ASSERT_TRUE(pager->Commit().IsOk());
+    const auto writes = [&] { return disk.db_faults->OperationCount(FileOperation::kWrite); };
+    std::uint64_t before = writes();
+    ASSERT_TRUE(pager->Store()->Checkpoint().IsOk());
+    EXPECT_EQ(writes() - before, 1u); // pages 0 to 10
+    for (const std::uint32_t id : {2u, 5u, 6u})
+    {
+        ASSERT_TRUE(pager->Write(PageId(id)).IsOk());
+    }
+    ASSERT_TRUE(pager->Commit().IsOk());
+    before = writes();
+    ASSERT_TRUE(pager->Store()->Checkpoint().IsOk());
+    EXPECT_EQ(writes() - before, 2u); // page 2, then pages 5 and 6
+    pager.reset();
+    pager = Pager::Open(std::make_unique<MemoryFile>(disk.db)).Value();
+    for (std::uint8_t i = 1; i <= 10; ++i)
+    {
+        EXPECT_EQ(Marker(*pager, PageId(i)), i);
+    }
+}
+
 TEST(PagerTest, ClosingCopiesTheLogIntoTheDatabaseFile)
 {
     Disk disk;

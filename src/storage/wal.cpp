@@ -78,6 +78,7 @@ std::uint64_t Wal::FrameOffset(std::uint64_t index) const noexcept
 Result<Wal::Recovered> Wal::Recover()
 {
     end_ = committed_end_ = 0;
+    waiting_count_ = 0;
     header_written_ = false;
     Recovered recovered;
     MAPSQL_ASSIGN_OR_RETURN(const std::uint64_t size, file_->Size());
@@ -154,14 +155,35 @@ Result<std::uint64_t> Wal::Append(PageId id, std::span<const std::byte> page, st
             return synced;
         }
     }
-    StorePageId(buffer_.data() + kFramePageOffset, id);
-    StoreLe(buffer_.data() + kFrameCommitOffset, commit);
-    StoreLe(buffer_.data() + kFrameSaltOffset, salt_);
-    StoreLe(buffer_.data() + 20, std::uint32_t{0});
-    std::memcpy(buffer_.data() + kWalFrameHeaderSize, page.data(), page.size());
-    const std::uint32_t checksum = FrameChecksum(buffer_, chain_);
-    StoreLe(buffer_.data() + kFrameChecksumOffset, checksum);
-    MAPSQL_RETURN_IF_ERROR(file_->WriteAt(FrameOffset(end_), buffer_));
+    assert(waiting_count_ == 0 || waiting_first_ + waiting_count_ == end_);
+    if (waiting_count_ == 0)
+    {
+        waiting_first_ = end_;
+    }
+    if (const std::size_t size = (waiting_count_ + 1) * FrameSize(); waiting_.size() < size)
+    {
+        waiting_.resize(size); // never shrinks, so frames aren't zeroed again for each batch
+    }
+    const std::span<std::byte> frame =
+        std::span(waiting_).subspan(waiting_count_ * FrameSize(), FrameSize());
+    StorePageId(frame.data() + kFramePageOffset, id);
+    StoreLe(frame.data() + kFrameCommitOffset, commit);
+    StoreLe(frame.data() + kFrameSaltOffset, salt_);
+    StoreLe(frame.data() + 20, std::uint32_t{0});
+    std::memcpy(frame.data() + kWalFrameHeaderSize, page.data(), page.size());
+    const std::uint32_t checksum = FrameChecksum(frame, chain_);
+    StoreLe(frame.data() + kFrameChecksumOffset, checksum);
+    ++waiting_count_;
+    if (commit != 0 || waiting_count_ == kMaxWaitingFrames)
+    {
+        // With a commit frame, the frames before it are normally written already (see
+        // WriteWaiting), so a failure here is the commit frame's own.
+        if (Status written = WriteWaiting(); !written.IsOk())
+        {
+            --waiting_count_; // this frame may be appended again; the ones before it still wait
+            return written;
+        }
+    }
     chain_ = checksum;
     const std::uint64_t index = end_++;
     if (commit != 0)
@@ -172,10 +194,32 @@ Result<std::uint64_t> Wal::Append(PageId id, std::span<const std::byte> page, st
     return index;
 }
 
+Status Wal::WriteWaiting()
+{
+    if (waiting_count_ == 0)
+    {
+        return Status::Ok();
+    }
+    MAPSQL_RETURN_IF_ERROR(file_->WriteAt(FrameOffset(waiting_first_),
+                                          std::span(waiting_).first(waiting_count_ * FrameSize())));
+    waiting_count_ = 0;
+    return Status::Ok();
+}
+
 Status Wal::Read(std::uint64_t index, PageId id, std::span<std::byte> out)
 {
     assert(index < end_ && out.size() == page_size_);
-    MAPSQL_RETURN_IF_ERROR(file_->ReadAt(FrameOffset(index) + kWalFrameHeaderSize, out));
+    if (waiting_count_ > 0 && index >= waiting_first_ && index < waiting_first_ + waiting_count_)
+    {
+        // Not written yet: from memory.
+        std::memcpy(out.data(),
+                    waiting_.data() + (index - waiting_first_) * FrameSize() + kWalFrameHeaderSize,
+                    page_size_);
+    }
+    else
+    {
+        MAPSQL_RETURN_IF_ERROR(file_->ReadAt(FrameOffset(index) + kWalFrameHeaderSize, out));
+    }
     if (LoadLe<std::uint32_t>(out.data()) != ComputePageChecksum(id, out))
     {
         return DamagedFile("the write-ahead log's copy of page " + std::to_string(id.Value()) +
@@ -186,6 +230,7 @@ Status Wal::Read(std::uint64_t index, PageId id, std::span<std::byte> out)
 
 Status Wal::Sync()
 {
+    MAPSQL_RETURN_IF_ERROR(WriteWaiting());
     return file_->Sync();
 }
 
@@ -193,12 +238,14 @@ void Wal::Rewind() noexcept
 {
     end_ = committed_end_;
     chain_ = committed_chain_;
+    waiting_count_ = 0; // a commit frame writes every frame before it: these were all after it
 }
 
 void Wal::Restart() noexcept
 {
     header_written_ = false;
     end_ = committed_end_ = 0;
+    waiting_count_ = 0;
 }
 
 } // namespace mapsql

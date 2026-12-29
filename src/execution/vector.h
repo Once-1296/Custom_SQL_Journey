@@ -142,6 +142,58 @@ public:
     bool IsAll() const noexcept { return all_; }
     std::size_t Count() const noexcept { return all_ ? count_ : rows_.size(); }
     std::size_t operator[](std::size_t i) const noexcept { return all_ ? i : rows_[i]; }
+    // The selected rows in order, when IsAll() is false.
+    std::span<const std::uint32_t> List() const noexcept { return rows_; }
+
+    // Selects all `count` rows again, keeping the memory a list of rows had.
+    void SelectAll(std::size_t count) noexcept
+    {
+        all_ = true;
+        count_ = count;
+        rows_.clear();
+    }
+    // Keeps the selected rows for which keep(row) is true, in order. A selection of all rows
+    // stays one while every row is kept. Reuses the memory of earlier lists.
+    template <typename Keep>
+    void KeepIf(Keep &&keep)
+    {
+        if (all_)
+        {
+            std::size_t row = 0;
+            while (row < count_ && keep(row))
+            {
+                ++row;
+            }
+            if (row == count_)
+            {
+                return;
+            }
+            rows_.clear();
+            rows_.reserve(count_);
+            for (std::size_t kept = 0; kept < row; ++kept)
+            {
+                rows_.push_back(static_cast<std::uint32_t>(kept));
+            }
+            for (++row; row < count_; ++row)
+            {
+                if (keep(row))
+                {
+                    rows_.push_back(static_cast<std::uint32_t>(row));
+                }
+            }
+            all_ = false;
+            return;
+        }
+        std::size_t kept = 0;
+        for (const std::uint32_t row : rows_)
+        {
+            if (keep(std::size_t{row}))
+            {
+                rows_[kept++] = row;
+            }
+        }
+        rows_.resize(kept);
+    }
 
     template <typename Visit>
     void ForEach(Visit &&visit) const

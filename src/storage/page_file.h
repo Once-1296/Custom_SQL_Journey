@@ -40,6 +40,9 @@ public:
     Status ReadPage(PageId id, std::span<std::byte> out) override;
     // Sets the checksum of `page` (PageSize() bytes), then writes it as page `id`.
     Status WritePage(PageId id, std::span<std::byte> page) override;
+    // Writes `pages` (a whole number of pages, their checksums already set, as the log's
+    // frames have them) in one write, as the pages from `first` on.
+    Status WriteCheckedPages(PageId first, std::span<const std::byte> pages);
     Status Sync();
 
 private:

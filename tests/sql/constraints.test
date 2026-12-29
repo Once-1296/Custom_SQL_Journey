@@ -49,6 +49,35 @@ INSERT INTO customers VALUES (5, 'e@x', -1)
 statement error a row of customers breaks the CHECK constraint customers_credit_check: credit >= 0
 UPDATE customers SET credit = credit - 100
 
+# A table whose only constraints are keys: an UPDATE that assigns no key column only checks each
+# row's own values; one that assigns a key is checked as above.
+statement ok
+CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT UNIQUE, uses INTEGER NOT NULL)
+
+statement ok
+INSERT INTO tags VALUES (1, 'sql', 5), (2, 'c++', 3)
+
+statement ok
+UPDATE tags SET uses = uses + 1
+
+statement error the column tags.uses can't be NULL
+UPDATE tags SET uses = NULL WHERE id = 2
+
+statement error rows of tags would share (id) = (1), which the PRIMARY KEY tags_pkey forbids
+UPDATE tags SET id = 1 WHERE id = 2
+
+statement error rows of tags would share (name) = ('sql'), which the UNIQUE tags_name_key forbids
+UPDATE tags SET name = 'sql' WHERE id = 2
+
+statement ok
+UPDATE tags SET id = 3 - id
+
+query ITI
+SELECT id, name, uses FROM tags ORDER BY id
+----
+1	c++	4
+2	sql	6
+
 # Table constraints can span columns and have names.
 statement ok
 CREATE TABLE seats (row_no INTEGER, seat INTEGER, holder TEXT, CONSTRAINT one_holder UNIQUE (row_no, seat), CHECK (seat BETWEEN 1 AND 30))
