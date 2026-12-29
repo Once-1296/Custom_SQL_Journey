@@ -247,6 +247,9 @@ each only once the benchmarks show the gain.
 8. **Platform layer** (`v3/part_8`): MapSQL's own allocator; a measured Linux I/O backend.
 9. **Rivals and a real schema** (`v3/part_9`): DuckDB and PostgreSQL in every suite, a Stack
    Exchange dump and TPC-H, every binding against its language's usual choice.
+9.5. **The planner** (`v3/part_9_5`; added by the user on 2026-12-29 after Part 9's TPC-H run):
+   correlated subqueries as semi and anti joins, join ordering, 128-bit DECIMAL aggregates,
+   parallel hash joins.
 10. **Hardening** (`v3/part_10`): the long differential, crash and fuzzing campaigns; security
     review; compatibility tests.
 
@@ -484,3 +487,17 @@ each only once the benchmarks show the gain.
   aggregate without GROUP BY no longer files its one group under an empty key, and an UPDATE
   that assigns no key column skips the full constraint check. Instructions with GCC 14 against
   the first round: updates −10% to −11%, index lookups −3%, ranges −2%, windows −1% to −2%.
+- **v3 Part 9: done** (branch `v3/part_9`). Real data against every rival
+  (`tools/perf/realdata/`): TPC-H at scale factor 10 and Super User's Stack Exchange dump in
+  MapSQL, SQLite, DuckDB and PostgreSQL at 1 and 16 cores, every answer checked against SQLite's,
+  and each binding against its language's usual SQLite library. What the data found and Part 9
+  fixed: a DECIMAL bound as text now has one type per scale, so a batch of decimals runs on one
+  plan (TPC-H's lineitem loads 2× faster); a condition every branch of an OR has becomes a
+  condition of its own (Q19: 1,100× faster at scale 0.01); the Python and Node bindings' own
+  costs (lookups 26% and 50% faster). MapSQL now beats each language's SQLite on lookups and
+  aggregates in Python, Go, Rust and C++ (Node's lookups are 7% behind), matches SQLite on Super
+  User's lookups and is 3–22× faster on its aggregates (column layout). TPC-H showed where the
+  planner falls short: 11 of 22 queries don't finish (correlated subqueries, 6–8-table joins,
+  18-digit DECIMAL sums), and those that do run 5–200× behind DuckDB: the work of Part 9.5.
+  Against Part 6 (the last push): a median of 1.14 over 74 timed workloads; instructions level
+  with Part 8.
