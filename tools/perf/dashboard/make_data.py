@@ -8,9 +8,10 @@ speed_parts.json   each part's own mapsql_bench, run back to back on one machine
                    (`rate`), and the worse is kept (`rate_low`) to show how much they differ.
                    Part 7's files are its final build's, run interleaved with Part 6 again
                    (build/benchdata/gate7); the first run's, of an older build, are in
-                   build/benchdata/parts/stale-p7.
+                   build/benchdata/parts/stale-p7. Part 8's are its final build's (with the
+                   small wins), run interleaved with Part 7 again (build/benchdata/gate8b).
 instructions.json  CI's Cachegrind job (gcc-14): instructions per operation for each part; for a
-                   part not pushed yet (7), CI's setup run in Docker (tools/perf/ci14/run.sh).
+                   part not pushed yet (7, 8), CI's setup run in Docker (tools/perf/ci14/run.sh).
 rivals.json        SQLite, DuckDB and PostgreSQL from the 2.2 baseline run (build/benchdata/
                    baseline), and MapSQL Part 6 with SQLite from the per-part session, so each
                    engine is compared with the SQLite of its own session.
@@ -28,7 +29,7 @@ CODE = pathlib.Path(__file__).read_text()
 
 SUITES = {"main": 1_000_000, "wide": 100_000, "timeseries": 1_000_000}
 STAGES = {"p1": "2.2", "p2": "Part 2", "p3": "Part 3", "p4": "Part 4", "p5": "Part 5",
-          "p6": "Part 6", "p7": "Part 7"}
+          "p6": "Part 6", "p7": "Part 7", "p8": "Part 8"}
 LABELS = {
     "aggregate by group": "Aggregate by group",
     "bulk load (one transaction)": "Bulk load, one transaction",
@@ -153,9 +154,9 @@ footprint = [
 
 OUT.mkdir(parents=True, exist_ok=True)
 for name, rows, inputs in [
-        ("speed_parts", speed, ["build/benchdata/parts/{main,wide,timeseries}-p{1..7}-{1,2}.json"]),
+        ("speed_parts", speed, ["build/benchdata/parts/{main,wide,timeseries}-p{1..8}-{1,2}.json"]),
         ("instructions", instructions, ["CI job 'Instruction counts (Cachegrind)' of each part",
-                                        "Part 7: tools/perf/ci14/run.sh check (CI's setup in Docker)"]),
+                                        "Parts 7 and 8: tools/perf/ci14/run.sh check (CI's setup in Docker)"]),
         ("rivals", rivals, ["build/benchdata/baseline/{main,wide,timeseries}.json",
                             "build/benchdata/parts/*-p6-*.json, *-sqlite-*.json"]),
         ("footprint", footprint, ["size build/release/src/libmapsql.so (text + data)",
