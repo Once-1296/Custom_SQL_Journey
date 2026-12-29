@@ -148,15 +148,22 @@ mapsql_configure_target(mapsql_bench)
 add_executable(mapsql_profile bench/profile.cpp)
 target_link_libraries(mapsql_profile PRIVATE mapsql::core mapsql_test_sqlite)
 mapsql_configure_target(mapsql_profile)
+# The real-data benchmark's driver (tools/perf/realdata): one engine loads a dataset or runs a
+# query.
+add_executable(mapsql_realbench bench/real_bench.cpp)
+target_link_libraries(mapsql_realbench PRIVATE mapsql::core mapsql_test_sqlite)
+mapsql_configure_target(mapsql_realbench)
 # The heavier rivals, for local runs only: DuckDB from the system's package (libduckdb and
 # duckdb.h) and PostgreSQL through libpq, whose server tools (initdb, pg_ctl) must be on PATH.
 if(MAPSQL_BENCH_RIVALS)
     find_library(MAPSQL_DUCKDB_LIBRARY duckdb REQUIRED)
     find_path(MAPSQL_DUCKDB_INCLUDE duckdb.h REQUIRED)
     find_package(PostgreSQL REQUIRED)
-    target_include_directories(mapsql_bench SYSTEM PRIVATE ${MAPSQL_DUCKDB_INCLUDE})
-    target_link_libraries(mapsql_bench PRIVATE ${MAPSQL_DUCKDB_LIBRARY} PostgreSQL::PostgreSQL)
-    target_compile_definitions(mapsql_bench PRIVATE MAPSQL_BENCH_DUCKDB MAPSQL_BENCH_POSTGRES)
+    foreach(target IN ITEMS mapsql_bench mapsql_realbench)
+        target_include_directories(${target} SYSTEM PRIVATE ${MAPSQL_DUCKDB_INCLUDE})
+        target_link_libraries(${target} PRIVATE ${MAPSQL_DUCKDB_LIBRARY} PostgreSQL::PostgreSQL)
+        target_compile_definitions(${target} PRIVATE MAPSQL_BENCH_DUCKDB MAPSQL_BENCH_POSTGRES)
+    endforeach()
 endif()
 # And through the server: what group commit and Batch messages buy (Part 13). Its SQLite
 # reference writes from several threads, each with a connection of its own, so it gets a build
