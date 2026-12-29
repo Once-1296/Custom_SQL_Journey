@@ -124,6 +124,11 @@ typedef struct
     mapsql_stmt *stmt; /* NULL once finalized */
     Db *db;
     napi_ref owner;
+    /* The array columns() last made, and its names and types (each ending in a NUL) as a key:
+     * a statement run again usually has the same columns, so they aren't made again. */
+    napi_ref columns;
+    char *columns_key;
+    size_t columns_key_size;
 } Stmt;
 
 static void FinalizeDb(napi_env env, void *data, void *hint)
@@ -141,6 +146,11 @@ static void FinalizeStmt(napi_env env, void *data, void *hint)
     Stmt *stmt = data;
     mapsql_finalize(stmt->stmt); /* safe even after the connection closed */
     napi_delete_reference(env, stmt->owner);
+    if (stmt->columns != NULL)
+    {
+        napi_delete_reference(env, stmt->columns);
+    }
+    free(stmt->columns_key);
     free(stmt);
 }
 
@@ -309,6 +319,9 @@ static napi_value Prepare(napi_env env, napi_callback_info info)
     }
     stmt->stmt = handle;
     stmt->db = db;
+    stmt->columns = NULL;
+    stmt->columns_key = NULL;
+    stmt->columns_key_size = 0;
     if (napi_create_reference(env, args[0], 1, &stmt->owner) != napi_ok)
     {
         mapsql_finalize(handle);
@@ -636,6 +649,36 @@ static napi_value Columns(napi_env env, napi_callback_info info)
         return NULL;
     }
     const int count = mapsql_column_count(stmt->stmt);
+    size_t size = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        size += strlen(mapsql_column_name(stmt->stmt, i)) +
+                strlen(mapsql_column_decltype(stmt->stmt, i)) + 2;
+    }
+    char *key = malloc(size + 1);
+    if (key == NULL)
+    {
+        return Throw(env, MAPSQL_RESOURCE_EXHAUSTED, "out of memory", -1);
+    }
+    size_t at = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        const char *texts[2] = {mapsql_column_name(stmt->stmt, i),
+                                mapsql_column_decltype(stmt->stmt, i)};
+        for (int t = 0; t < 2; ++t)
+        {
+            const size_t length = strlen(texts[t]) + 1;
+            memcpy(key + at, texts[t], length);
+            at += length;
+        }
+    }
+    if (stmt->columns != NULL && size == stmt->columns_key_size &&
+        memcmp(key, stmt->columns_key, size) == 0)
+    {
+        free(key);
+        CHECK(napi_get_reference_value(env, stmt->columns, &result));
+        return result;
+    }
     CHECK(napi_create_array_with_length(env, (size_t)count, &result));
     for (int i = 0; i < count; ++i)
     {
@@ -648,6 +691,15 @@ static napi_value Columns(napi_env env, napi_callback_info info)
         CHECK(napi_set_element(env, pair, 1, type));
         CHECK(napi_set_element(env, result, (uint32_t)i, pair));
     }
+    if (stmt->columns != NULL)
+    {
+        napi_delete_reference(env, stmt->columns);
+        stmt->columns = NULL;
+    }
+    free(stmt->columns_key);
+    stmt->columns_key = key;
+    stmt->columns_key_size = size;
+    CHECK(napi_create_reference(env, result, 1, &stmt->columns));
     return result;
 }
 

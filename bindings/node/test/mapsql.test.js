@@ -35,6 +35,27 @@ test('rows are objects keyed by column name, or arrays', () => {
     [{ id: 1 }, { id: 2 }]);
 });
 
+test('a statement run again has the columns its table has now', () => {
+  const db = shop();
+  const select = db.prepare('SELECT * FROM items WHERE id = ?');
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(select.all(1), [{ id: 1, name: 'lamp', price: '19.90' }]);
+  }
+  db.exec('ALTER TABLE items ADD COLUMN stock BIGINT');
+  assert.deepEqual(select.all(2), [{ id: 2, name: 'desk', price: '120.00', stock: null }]);
+  assert.deepEqual(select.get(1), { id: 1, name: 'lamp', price: '19.90', stock: null });
+  assert.deepEqual(select.columns.map((c) => c.name), ['id', 'name', 'price', 'stock']);
+});
+
+test('the columns of a statement run again are new objects for each caller', () => {
+  const select = shop().prepare('SELECT id FROM items WHERE id = ?');
+  select.all(1);
+  const first = select.columns;
+  first[0].name = 'changed';
+  select.all(2);
+  assert.deepEqual(select.columns, [{ name: 'id', type: 'BIGINT' }]);
+});
+
 test('values cross unchanged', () => {
   const cases = [
     ['BOOLEAN', true, true],

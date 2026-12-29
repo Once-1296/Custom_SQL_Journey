@@ -120,22 +120,26 @@ class Statement {
     if (values.length !== this._names.length) {
       throw misuse(`the statement has ${this._names.length} parameters, but ${values.length} values were given`);
     }
-    values.forEach((value, i) => bindOne(handle, i + 1, value));
+    for (let i = 0; i < values.length; i++) bindOne(handle, i + 1, values[i]);
   }
 
   _row(values) {
     if (values === null || this._arrays) return values;
+    const keys = this._keys;
     const row = {};
-    this._columns.forEach(([name], i) => {
-      row[name] = values[i];
-    });
+    for (let i = 0; i < keys.length; i++) row[keys[i]] = values[i];
     return row;
   }
 
   _start(values) {
     this._bind(values);
     const first = native.step(this._handle, this._bigint);
-    this._columns = native.columns(this._handle);
+    // The addon gives the same array again while the columns stay the same.
+    const columns = native.columns(this._handle);
+    if (columns !== this._columns) {
+      this._columns = columns;
+      this._keys = columns.map(([name]) => name);
+    }
     return first;
   }
 
@@ -176,7 +180,10 @@ class Statement {
   /** Every row. */
   all(...values) {
     const rows = [];
-    for (const row of this.iterate(...values)) rows.push(row);
+    // A loop rather than iterate(): a generator costs more than the rows of a lookup.
+    for (let next = this._start(values); next !== null; next = native.step(this._handle, this._bigint)) {
+      rows.push(this._row(next));
+    }
     return rows;
   }
 

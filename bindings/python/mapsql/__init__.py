@@ -276,6 +276,7 @@ class Cursor:
         self._statement = None
         self._sql = None
         self._pending = None  # the first row, read by execute()
+        self._columns = None  # the statement's columns as description last described them
         self._closed = False
 
     def _check(self):
@@ -298,14 +299,22 @@ class Cursor:
         self._bind(parameters)
         self._pending = self._statement.step()
         columns = self._statement.columns()
-        self.description = [_describe(name, type_code) for name, type_code in columns] or None
+        if columns != self._columns:  # a statement run again has the same ones, described once
+            self._columns = columns
+            self.description = [_describe(name, type_code)
+                                for name, type_code in columns] or None
         self.rowcount = self._statement.changes
         return self
 
     def _bind(self, parameters):
         statement = self._statement
         names = statement.parameter_names
-        if isinstance(parameters, _Mapping):
+        if type(parameters) is tuple or type(parameters) is list:  # most calls: no ABC checks
+            if len(parameters) == len(names):
+                for number, value in enumerate(parameters, start=1):
+                    statement.bind(number, value)
+                return
+        elif isinstance(parameters, _Mapping):
             for number, name in enumerate(names, start=1):
                 if name is None:
                     raise _error(ProgrammingError,
@@ -341,6 +350,7 @@ class Cursor:
             self._statement.reset()
         self._pending = None
         self.description = None
+        self._columns = None
         total = 0
         rows = 0
         for parameters in seq_of_parameters:
@@ -375,8 +385,15 @@ class Cursor:
         return rows
 
     def fetchall(self):
+        self._check()
         rows = []
-        while (row := self.fetchone()) is not None:
+        if self._pending is not None:
+            rows.append(self._pending)
+            self._pending = None
+        if self._statement is None or self.description is None:
+            return rows
+        step = self._statement.step
+        while (row := step()) is not None:
             rows.append(row)
         return rows
 
@@ -396,6 +413,7 @@ class Cursor:
             self._statement = None
             self._sql = None
             self._pending = None
+            self._columns = None
 
     def close(self):
         self._close_statement()

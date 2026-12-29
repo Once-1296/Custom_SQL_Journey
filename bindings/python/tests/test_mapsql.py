@@ -182,6 +182,36 @@ class CursorTest(unittest.TestCase):
             cursor.execute("SELECT name FROM items WHERE id = ?", (item_id,))
             self.assertEqual(cursor.fetchone(), (expected,))
 
+    def test_a_statement_run_again_describes_its_columns_as_they_are_now(self):
+        db = shop()
+        cursor = db.cursor()
+        cursor.execute("SELECT * FROM items WHERE id = ?", (1,))
+        self.assertEqual([column[0] for column in cursor.description], ["id", "name", "price"])
+        db.execute("ALTER TABLE items ADD COLUMN stock BIGINT")
+        cursor.execute("SELECT * FROM items WHERE id = ?", (1,))
+        self.assertEqual([column[0] for column in cursor.description],
+                         ["id", "name", "price", "stock"])
+        self.assertEqual(cursor.fetchall(), [(1, "lamp", Decimal("19.90"), None)])
+
+    def test_a_query_after_executemany_is_described_again(self):
+        db = shop()
+        cursor = db.cursor()
+        select = "SELECT name FROM items WHERE id = ?"
+        cursor.execute(select, (1,))
+        cursor.executemany(select, [(1,), (2,)])
+        self.assertIsNone(cursor.description)
+        cursor.execute(select, (2,))
+        self.assertEqual(cursor.description, [("name", "TEXT", None, None, None, None, None)])
+        self.assertEqual(cursor.fetchall(), [("desk",)])
+
+    def test_fetchall_after_fetchone_and_after_a_change(self):
+        db = shop()
+        cursor = db.execute("SELECT id FROM items ORDER BY id")
+        self.assertEqual(cursor.fetchone(), (1,))
+        self.assertEqual(cursor.fetchall(), [(2,)])
+        self.assertEqual(cursor.fetchall(), [])
+        self.assertEqual(db.execute("UPDATE items SET price = 1").fetchall(), [])
+
     def test_named_parameters(self):
         db = shop()
         cursor = db.execute("SELECT name FROM items WHERE id = :id OR name = :name ORDER BY id",
