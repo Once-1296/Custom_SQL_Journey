@@ -145,3 +145,35 @@ SELECT * FROM a JOIN b ON a.id
 
 statement error aggregates such as `count` aren't allowed in ON
 SELECT * FROM a JOIN b ON count(*) > 0
+
+# An OR whose branches share the join key joins by it, and gives what the OR gives row by row,
+# NULLs included.
+statement ok
+CREATE TABLE fa (id INTEGER, n INTEGER)
+
+statement ok
+INSERT INTO fa VALUES (1, 1), (2, 2), (3, NULL), (NULL, 1)
+
+statement ok
+CREATE TABLE fb (id INTEGER, y TEXT)
+
+statement ok
+INSERT INTO fb VALUES (1, 'q'), (2, 'r'), (3, 'q'), (NULL, 'q')
+
+query IT
+SELECT fa.id, fb.y FROM fa, fb WHERE (fa.id = fb.id AND fa.n = 1) OR (fb.id = fa.id AND fb.y = 'q') ORDER BY 1, 2
+----
+1	q
+3	q
+
+query I
+SELECT fa.id FROM fa, fb WHERE (fa.id = fb.id AND fa.n IS NULL) OR (fa.id = fb.id AND fb.y = 'r') ORDER BY 1
+----
+2
+3
+
+query I rowsort
+SELECT id FROM fa WHERE (n = 1 AND id > 0) OR n = 1
+----
+1
+NULL

@@ -5,6 +5,7 @@
 #include "execution/expression_executor.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <set>
 
 namespace mapsql
@@ -119,6 +120,118 @@ void FoldPlan(LogicalPlan &plan, const OptimizeOptions &options)
 
 // ----- Predicate pushdown ---------------------------------------------------------------------
 
+void SplitDisjunction(ExprPtr expr, std::vector<ExprPtr> &out)
+{
+    if (auto *binary = dyn_cast<BoundBinary>(expr.get());
+        binary != nullptr && binary->Op() == BinaryOp::kOr)
+    {
+        std::vector<ExprPtr> &children = binary->MutableChildren();
+        SplitDisjunction(std::move(children[0]), out);
+        SplitDisjunction(std::move(children[1]), out);
+        return;
+    }
+    out.push_back(std::move(expr));
+}
+
+// Whether two conditions are the same, also when one is `a = b` and the other `b = a`.
+bool SameCondition(const BoundExpr &a, const BoundExpr &b)
+{
+    if (a.Equals(b))
+    {
+        return true;
+    }
+    const auto *x = dyn_cast<BoundBinary>(&a);
+    const auto *y = dyn_cast<BoundBinary>(&b);
+    if (x == nullptr || y == nullptr || x->Op() != y->Op())
+    {
+        return false;
+    }
+    switch (x->Op())
+    {
+    case BinaryOp::kEqual:
+    case BinaryOp::kNotEqual:
+    case BinaryOp::kIsDistinctFrom:
+    case BinaryOp::kIsNotDistinctFrom:
+        return x->Child(0).Equals(y->Child(1)) && x->Child(1).Equals(y->Child(0));
+    default:
+        return false;
+    }
+}
+
+// Takes out of each OR the conditions every branch of it has, as conditions of their own:
+// (a AND b) OR (a AND c) is a AND (b OR c), in SQL's three-valued logic too. A join key that each
+// branch repeats (TPC-H's Q19) then joins by hash instead of pairing every row with every row.
+void FactorDisjunctions(std::vector<ExprPtr> &conditions)
+{
+    std::vector<ExprPtr> factored;
+    for (ExprPtr &condition : conditions)
+    {
+        const auto *top = dyn_cast<BoundBinary>(condition.get());
+        if (top == nullptr || top->Op() != BinaryOp::kOr)
+        {
+            continue;
+        }
+        std::vector<ExprPtr> branches;
+        SplitDisjunction(std::move(condition), branches);
+        std::vector<std::vector<ExprPtr>> parts(branches.size());
+        for (std::size_t b = 0; b < branches.size(); ++b)
+        {
+            SplitConjunction(std::move(branches[b]), parts[b]);
+        }
+        std::vector<ExprPtr> common;
+        for (std::size_t k = 0; k < parts[0].size();)
+        {
+            std::vector<std::size_t> at(parts.size(), 0); // where each branch has it
+            bool everywhere = true;
+            for (std::size_t b = 1; b < parts.size() && everywhere; ++b)
+            {
+                const auto found =
+                    std::find_if(parts[b].begin(), parts[b].end(), [&](const ExprPtr &part)
+                                 { return SameCondition(*part, *parts[0][k]); });
+                everywhere = found != parts[b].end();
+                at[b] = static_cast<std::size_t>(found - parts[b].begin());
+            }
+            if (!everywhere)
+            {
+                ++k;
+                continue;
+            }
+            for (std::size_t b = 1; b < parts.size(); ++b)
+            {
+                parts[b].erase(parts[b].begin() + static_cast<std::ptrdiff_t>(at[b]));
+            }
+            common.push_back(std::move(parts[0][k]));
+            parts[0].erase(parts[0].begin() + static_cast<std::ptrdiff_t>(k));
+        }
+        // A branch left with nothing is TRUE, and so is the OR: only the common part remains.
+        const bool any_empty = std::any_of(parts.begin(), parts.end(),
+                                           [](const std::vector<ExprPtr> &p) { return p.empty(); });
+        ExprPtr rest;
+        if (!any_empty)
+        {
+            for (std::vector<ExprPtr> &branch : parts)
+            {
+                ExprPtr joined = JoinConjunction(std::move(branch));
+                rest =
+                    rest == nullptr
+                        ? std::move(joined)
+                        : std::make_unique<BoundBinary>(BinaryOp::kOr, std::move(rest),
+                                                        std::move(joined), LogicalType::Boolean());
+            }
+        }
+        condition = std::move(rest);
+        for (ExprPtr &part : common)
+        {
+            factored.push_back(std::move(part));
+        }
+    }
+    std::erase_if(conditions, [](const ExprPtr &condition) { return condition == nullptr; });
+    for (ExprPtr &part : factored)
+    {
+        conditions.push_back(std::move(part));
+    }
+}
+
 PlanPtr WithFilter(PlanPtr plan, std::vector<ExprPtr> conditions)
 {
     std::vector<ExprPtr> kept;
@@ -213,6 +326,7 @@ PlanPtr PushIntoJoin(PlanPtr plan, std::vector<ExprPtr> conditions)
     if (ExprPtr &existing = join.MutableCondition(); existing != nullptr)
     {
         SplitConjunction(std::move(existing), parts);
+        FactorDisjunctions(parts);
     }
     for (ExprPtr &part : parts)
     {
@@ -264,6 +378,7 @@ PlanPtr PushDown(PlanPtr plan, std::vector<ExprPtr> conditions)
     {
         auto &filter = *cast<FilterPlan>(plan.get());
         SplitConjunction(std::move(filter.MutableCondition()), conditions);
+        FactorDisjunctions(conditions);
         return PushDown(std::move(plan->MutableChildren()[0]), std::move(conditions));
     }
     case PlanKind::kScan:

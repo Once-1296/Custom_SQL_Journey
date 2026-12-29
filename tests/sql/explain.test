@@ -43,6 +43,34 @@ Project x, y
     Scan a [id, x, n] WHERE (a.n > 5)
     Scan b [id, y] WHERE (b.y = 'q')
 
+# A condition every branch of an OR has becomes a condition of its own (here the join key, so
+# the join matches by key); a branch left with nothing makes the OR TRUE.
+query T
+EXPLAIN SELECT x, y FROM a, b WHERE (a.id = b.id AND a.n = 1) OR (b.id = a.id AND b.y = 'q')
+----
+Project x, y
+  InnerJoin ON (((a.n = 1) OR (b.y = 'q')) AND (a.id = b.id))
+    Scan a [id, x, n]
+    Scan b [id, y]
+
+query T
+EXPLAIN SELECT x FROM a WHERE (n = 1 AND x = 'p') OR n = 1
+----
+Project x
+  Scan a [x, n] WHERE (n = 1)
+
+query T
+EXPLAIN SELECT x FROM a WHERE (n = 1 AND x = 'p') OR (n = 2 AND x = 'p')
+----
+Project x
+  Scan a [x, n] WHERE ((n = 1) OR (n = 2)) AND (x = 'p')
+
+query T
+EXPLAIN SELECT x FROM a WHERE n = 1 OR x = 'p'
+----
+Project x
+  Scan a [x, n] WHERE ((n = 1) OR (x = 'p'))
+
 # The ON condition of an inner join is split the same way.
 query T
 EXPLAIN SELECT x FROM a JOIN b ON a.id = b.id AND b.y = 'q'
