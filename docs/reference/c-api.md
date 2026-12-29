@@ -114,7 +114,7 @@ number n, or NULL for a positional one.
 | `mapsql_bind_double(stmt, n, v)` | a DOUBLE |
 | `mapsql_bind_text(stmt, n, text, length)` | a TEXT (`length` in bytes, or -1 up to the NUL); copied |
 | `mapsql_bind_blob(stmt, n, bytes, length)` | a BLOB; copied |
-| `mapsql_bind_typed(stmt, n, type, text, length)` | a value of `type` (a `MAPSQL_TYPE_*`) written as text, read as `CAST(text AS type)` reads it; a DECIMAL keeps the scale written (`"12.30"` is DECIMAL(4, 2)) |
+| `mapsql_bind_typed(stmt, n, type, text, length)` | a value of `type` (a `MAPSQL_TYPE_*`) written as text, read as `CAST(text AS type)` reads it; a DECIMAL keeps the scale written, with the most digits (`"12.30"` is DECIMAL(18, 2)), as an integer binds as BIGINT whatever its size |
 | `mapsql_clear_bindings(stmt)` | NULL for every parameter |
 
 A bound value behaves as a constant of its type written in the statement, so the usual

@@ -320,8 +320,10 @@ static void TestTypedBindings(mapsql_db *db)
     CHECK_CODE(mapsql_bind_typed(stmt, 6, MAPSQL_TYPE_TIME, "07:05:00", -1), MAPSQL_OK);
     CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
     CHECK_TEXT(mapsql_column_text(stmt, 0), "12.30");
-    CHECK_TEXT(mapsql_column_decltype(stmt, 0), "DECIMAL(4, 2)");
+    /* The scale written, and the most digits: every 2-place decimal has one type. */
+    CHECK_TEXT(mapsql_column_decltype(stmt, 0), "DECIMAL(18, 2)");
     CHECK_TEXT(mapsql_column_text(stmt, 1), "-0.05");
+    CHECK_TEXT(mapsql_column_decltype(stmt, 1), "DECIMAL(18, 2)");
     CHECK_TEXT(mapsql_column_decltype(stmt, 2), "DECIMAL(18, 0)");
     CHECK(mapsql_column_type(stmt, 3) == MAPSQL_TYPE_DATE);
     CHECK_TEXT(mapsql_column_text(stmt, 3), "2026-12-24");
@@ -426,8 +428,7 @@ static void TestOpenMistakes(void)
     mapsql_close(db);
     {
         mapsql_server *server = NULL;
-        CHECK_CODE(mapsql_server_start(":memory:", "127.0.0.1", 0, &server),
-                   MAPSQL_NOT_SUPPORTED);
+        CHECK_CODE(mapsql_server_start(":memory:", "127.0.0.1", 0, &server), MAPSQL_NOT_SUPPORTED);
         CHECK_TEXT(mapsql_server_errmsg(server),
                    "this MapSQL was built without the network (MAPSQL_OMIT_NETWORK)");
         CHECK(mapsql_server_port(server) == 0);

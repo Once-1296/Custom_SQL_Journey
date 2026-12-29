@@ -123,7 +123,10 @@ mapsql::Result<Value> ValueFromText(int type, std::string_view text)
                 mapsql::IntegerToDecimal(value, mapsql::LogicalType::Decimal(18, 0)));
             return Value::Decimal(unscaled, mapsql::LogicalType::Decimal(18, 0));
         }
-        return number;
+        // DECIMAL(18, scale written), whatever its digits, as an integer is a BIGINT whatever
+        // its size: rows of a batch then have one type, and run together on one plan.
+        return Value::Decimal(number->GetInteger(),
+                              mapsql::LogicalType::Decimal(18, number->Type().Scale()));
     }
     using mapsql::LogicalType;
     const auto cast = [&](LogicalType target)
