@@ -476,7 +476,14 @@ published"); for 3.0.0:
    - the user (it needs their accounts) adds a trusted publisher on npmjs.com for
      `@once-1296/mapsql` (GitHub Actions, repository `Once-1296/Custom_SQL_Journey`, workflow
      `release.yml`, environment `npm`) and on crates.io for `mapsql` and `mapsql-sys` (the same,
-     environment `crates-io`);
+     environment `crates-io`). **npm's was added on 2026-12-29** (permissions: npm publish, npm
+     stage publish), status "Pending validation": npm wants one publish through it before
+     2026-12-31 12:29 UTC, which v3.0.0 won't make. Before tagging, ask the user to look at it
+     on the package's settings page: if it lapsed, they delete it and add it again with the same
+     fields; the release's first publish validates it. **crates.io's were added on 2026-12-29** for
+     `mapsql` and `mapsql-sys` (crates.io warned that `release.yml` isn't on the default branch,
+     `main`, which only has the stub `ci.yml`: harmless, since a tag runs the workflow from the
+     tagged commit and the token names the repository, workflow and environment);
    - the agent creates the environments (`gh api -X PUT
      repos/Once-1296/Custom_SQL_Journey/environments/npm`, and `.../crates-io`) and sets the
      variables (`gh variable set NPM_TRUSTED_PUBLISHING --body true`, the same for
