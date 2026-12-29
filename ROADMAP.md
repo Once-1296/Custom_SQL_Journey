@@ -250,8 +250,18 @@ each only once the benchmarks show the gain.
 9.5. **The planner** (`v3/part_9_5`; added by the user on 2026-12-29 after Part 9's TPC-H run):
    correlated subqueries as semi and anti joins, join ordering, 128-bit DECIMAL aggregates,
    parallel hash joins.
+9.6. **Social workloads** (`v3/part_9_6`; added by the user on 2026-12-29): a social-media
+   suite (feeds over a follow graph, threads, likes, trending, notifications, many writers) and
+   what MapSQL needs to beat every rival on it: top-N, index-order scans, index nested-loop
+   joins with LIMIT, the commit path (Linux-specific where it pays).
 10. **Hardening** (`v3/part_10`): the long differential, crash and fuzzing campaigns; security
-    review; compatibility tests.
+    review; compatibility tests; a statement timeout and interrupt.
+
+The goals these serve (the user, 2026-12-29): faster than every rival on social-media workloads
+(v3.0) and AI-era data (v3.1: vectors, similarity and hybrid search, agent memory); within 2×
+of the best of SQLite and PostgreSQL at the same core count elsewhere, every query finishing;
+DuckDB-style warehouse analytics may be conceded; security and ease of use tracked in every
+part; Linux-specific paths where they pay, Windows and macOS kept working.
 
 ## Testing
 
