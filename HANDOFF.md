@@ -1,14 +1,15 @@
-# Handoff: MapSQL v3 (parts 1–6 pushed, parts 7–8 committed locally, Part 9 started, 10 to go)
+# Handoff: MapSQL v3 (parts 1–9 pushed; Part 9.5, Part 10, docs and the v3.0 release to go)
 
 This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL 2.2.0 is
 released** (the whole v2 roadmap; sections 1–12 below describe v2 and are still the reference for
-how the code fits together). **v3, speed and footprint, is under way**: the user's goals and the
-accepted 10-part plan are in `ROADMAP.md` ("v3: speed and footprint"), and **section v3 below is
-where the work stands and how to resume it**. Read section v3 first, then sections 1, 5 and 11.
+how the code fits together). **v3, speed and footprint, is nearly done**: the user's goals and the
+plan are in `ROADMAP.md` ("v3: speed and footprint"), and **section v3 below is where the work
+stands and how to finish it**. Read section v3 first, then sections 1, 5 and 11.
 
-Written 2026-12-24; v3 status as of 2026-12-29 02:15 (end of the session that finished parts 7
-and 8 and started Part 9; the user had to shut the PC down). **The prompt for the next session
-is at the very end of this file.**
+Written 2026-12-24; v3 status as of 2026-12-29 17:30 (end of the session that finished Part 8's
+follow-up and Part 9 and pushed parts 7–9 for CI). **The next session is the last one of v3**: it
+does Part 9.5, Part 10, the docs, the packages and the v3.0 release (the user's instruction,
+2026-12-29). **The prompt for it is at the very end of this file.**
 
 ---
 
@@ -16,47 +17,51 @@ is at the very end of this file.**
 
 ### v3.1 Resume in this order
 
-0. **Restart the sleep blocker** (the user ended it to shut down; they want it while working):
-   `systemd-inhibit --what=sleep:idle:handle-lid-switch --who="Claude Code" --why="MapSQL v3
-   parts 1-10" --mode=block sleep infinity` in the background, then check `systemd-inhibit --list`.
-1. ~~Finish Part 7~~ (v3.4): committed `5bb8c3f7` on `v3/part_7`.
-2. ~~Fill the dashboard~~ (v3.6): filled with parts 1–7, the page's check passed. Add Part 8
-   (and later 9, 10) as v3.6 says.
-3. ~~Part 8~~ (v3.7): committed `c28e9850` on `v3/part_8`, and its small-wins follow-up as a
-   second commit on `v3/part_8` (v3.7, "Follow-up": done 2026-12-29).
-4. **Part 9** (v3.8): in progress on `v3/part_9` (from `v3/part_8`): the suites and four
-   commits are in; the full-scale runs (TPC-H SF10, then Super User, then the bindings) remain.
-5. **Benchmark gate for parts 7–9** (v3.3), then push `v3/part_7`, `v3/part_8` and `v3/part_9`
-   for CI; prune older v3 branches (v3.2).
-6. **Part 10** (v3.9), gate, push for CI.
-7. **Clean up** (v3.11) and report to the user.
+0. **Restart the sleep blocker** if it isn't running (`systemd-inhibit --list` shows "MapSQL v3
+   parts 1-10"): `systemd-inhibit --what=sleep:idle:handle-lid-switch --who="Claude Code"
+   --why="MapSQL v3 parts 1-10" --mode=block sleep infinity` in the background.
+1. ~~Parts 1–9~~: done and pushed (v3.4). **First check CI** for the push of parts 7–9 (made
+   2026-12-29 11:44 UTC: runs 52513463375 `v3/part_7`, 52513462964 `v3/part_8`, 52513464379
+   `v3/part_9`; `gh run list --limit 6`, `gh run view ID --log-failed`). Fix what fails on the
+   branch where it fails (pushing CI fixes to pushed branches is allowed), then carry the fix
+   forward (`v3/part_8` and `v3/part_9` build on `v3/part_7`: rebase or cherry-pick, and push
+   again). The parts 7–9 gate (v3.3) passed before the push: median 1.14 over 74 against Part 6.
+2. **Part 9.5, the planner** (v3.8b): correlated subqueries as semi/anti joins, join ordering,
+   128-bit DECIMAL aggregates, parallel hash joins. Branch `v3/part_9_5` from `v3/part_9`.
+   Gate it (the synthetic suites and TPC-H/Super User through `tools/perf/realdata/`).
+3. **Part 10, hardening** (v3.9), branch `v3/part_10` from `v3/part_9_5`. Gate, then push 9.5
+   and 10 for CI (the user's checkpoint after Part 10; ask whether 9.5 goes alone first).
+4. **Docs** (v3.9b): bring the documentation up to date with v3.
+5. **The v3.0.0 release** (v3.9c): packages re-released with **automatic publishing** turned on
+   (npm and crates.io through trusted publishing, as PyPI already is), the site, the release.
+6. **Clean up** (v3.11): delete `/mnt/test_bench/mapsql-v3/` (kept for Part 9.5 by the user's
+   choice, 2026-12-29), stop the sleep blocker, report to the user.
 
-The user's instructions for v3 (2026-12-28): do the ten parts in order; push for CI after parts
+The user's instructions for v3 (2026-12-28): do the parts in order; push for CI after parts
 3, 6, 9 and 10; **just before each push, show the benchmarks actually improve**; DuckDB and
 PostgreSQL as rivals at one core and at all cores; parallel scans required (done in Part 6); keep
 `systemd-inhibit` running until all the work is done (v3.11). On 2026-12-29 they added: **take
 small speedups (1–2%) too**, as long as they don't hurt elsewhere (prove them with Cachegrind:
-wall-clock noise is 2–5%).
+wall-clock noise is 2–5%); **Part 9.5** for the planner, between 9 and 10; and that the **next
+session completes v3.0**: Part 9.5, Part 10, docs, packages re-released with automatic
+publishing, the release.
 
 ### v3.2 Branches and pushing
 
-- On GitHub now: `main`, `gh-pages`, `releases/v_1_0_2`, `releases/v_2_2_0`, `v3/part_6`.
-  Locally also `v3/part_7` (`5bb8c3f7`, Part 7, from `v3/part_6`) and `v3/part_8`
-  (`c28e9850`, Part 8, from `v3/part_7`; HEAD, checked out). `git stash list` has `stash@{0}`,
-  the WAL batching follow-up (v3.7). Nothing of 7 or 8 is pushed (that waits for Part 9).
+- On GitHub now: `main`, `gh-pages`, `releases/v_1_0_2`, `releases/v_2_2_0`, `v3/part_7`
+  (`5bb8c3f7`), `v3/part_8` (`d365ee58`: Part 8 `c28e9850`, the handoff `5c1fbaa5`, the
+  follow-up), `v3/part_9` (Part 9's commits, then this handoff at its tip). `v3/part_6` was deleted on
+  2026-12-29 (all its commits are in `v3/part_7`), leaving three v3 branches. Each part branches
+  from the previous one.
 - On 2026-12-28 the user had every other branch deleted, keeping **main, gh-pages and the latest
-  per version (2–3 for v3)**. 22 branches whose commits were all in a kept branch or tag were
-  deleted; v1's `phase1`…`phase5` had unique commits and are now annotated tags
-  `archive/phase1`, `archive/phase2`, `archive/phase3`, `archive/phase3_5`, `archive/phase4`,
-  `archive/phase4_5`, `archive/phase5`. Tags: `v1.0.2`, `v2.0.0`, `v2.1.0`, `v2.2.0`,
-  `bindings/go/v2.2.0`.
-- Each v3 part branches from the previous: `v3/part_8` from `v3/part_7` once Part 7 is committed.
-- **Push permission**: v3 branches for CI after Part 9 (parts 7–9 together) and after Part 10.
-  Ask before releases, tags, site deploys, package uploads or anything on `main`. Never open PRs.
-- After pushing 7–9, delete older v3 branches whose commits a newer one contains, keeping 2–3.
-  Before deleting any branch: `git rev-list --count B ^kept1 ^kept2 ... ^tags` must be 0 (or
-  `git cherry` must show the commits landed under other hashes). Run multi-ref git commands in
-  **bash**, not zsh: zsh doesn't word-split `$list`.
+  per version (2–3 for v3)**. v1's `phase1`…`phase5` are annotated tags `archive/phase*`. Tags:
+  `v1.0.2`, `v2.0.0`, `v2.1.0`, `v2.2.0`, `bindings/go/v2.2.0`.
+- **Push permission**: v3 branches for CI after Part 10 (and Part 9.5, see v3.1 step 3); the
+  v3.0.0 release in the final session is the user's request (v3.9c), but **show the user the
+  release plan and get a yes before tagging, publishing or touching `main`**, as for 2.2.0.
+  Never open PRs.
+- When pushing 9.5 and 10, delete v3 branches whose commits a newer one contains, keeping 2–3
+  (`git rev-list --count OLD ^NEW` must be 0). Run multi-ref git commands in **bash**, not zsh.
 
 ### v3.3 How a gate works (proving a part improves things)
 
@@ -88,9 +93,9 @@ Two measurements, because each misses what the other sees:
   the system package, PostgreSQL via libpq in a throwaway cluster); engines `duckdb`, `duckdb-1`,
   `postgres`, `postgres-1`, `sqlite`, `sqlite-rowid`.
 
-### v3.4 Parts done, and Part 7's state
+### v3.4 Parts done
 
-| Part | Commit (on `v3/part_6`'s history) | What |
+| Part | Commit | What |
 |---|---|---|
 | 1 | `fcd6d816` | Profiling harness: `mapsql_profile`, `tools/perf/`, Cachegrind in CI, DuckDB and PostgreSQL in the bench |
 | 2 | `1f4254f1` | Maps replaced not cleared, 3-lane CRC32C, open-addressing page table, B+tree key-length hint (catalog v4) |
@@ -100,6 +105,8 @@ Two measurements, because each misses what the other sees:
 | 6 | `9f3e027e`, `3ecccc70`, `4a29c980` | Parallel scans (`threads`), one-key GROUP BY table, string compare fast paths; the gate's fixes; `Status` owns a plain pointer (GCC 14 inlining, fixed CI) |
 | 7 | `5bb8c3f7` (`v3/part_7`) | Index entries keep the row ID once (B+tree keyed values, 27 → 19 bytes), `--gc-sections` library, `MAPSQL_OMIT_NETWORK`; gate median 1.003 |
 | 8 | `c28e9850` (`v3/part_8`) | Allocations out of the hot paths (kept buffers, counted-only DML, `RowEmitter::SwapIn`, `FunctionRef`); gate median 1.05, loads +48–64%, GCC 14 instructions −24% to −51% on lookups and updates |
+| 8 (follow-up) | `d365ee58` (`v3/part_8`) | The small wins: WAL frames written together, checkpoint runs, kept selections, IsLive's buffer, UPDATEs that keep their keys skip the full check; GCC 14 updates −10%/−11%, lookups −3% |
+| 9 | `965e3a9d`…`6dedfff0` (`v3/part_9`) | Real data against every rival (`tools/perf/realdata/`); text DECIMALs one type per scale (batches 2× faster); OR factoring (TPC-H Q19 1,100×); Python/Node binding costs (lookups −26%/−50%); dashboard sections; gate against Part 6: median 1.14 over 74 |
 
 Every decision made is in `docs/decisions.md` ("Made in v3", pending the user's review) and each
 part's status line is at the end of `ROADMAP.md`. Headline so far (1M rows, against 2.2):
@@ -151,11 +158,34 @@ on the hybrid write path. Look at it with Part 8's allocation counts.
 
 - **`/mnt/test_bench`** (an internal-NVMe ext4 partition, 124 GB, ~118 GB free; the user calls
   it an external drive) is approved for v3's big data. Work only in `/mnt/test_bench/mapsql-v3/`;
-  the other files there are the user's old lab experiments (leave them). **Delete
-  `/mnt/test_bench/mapsql-v3/` when Part 9 is done** (the user asked).
+  the other files there are the user's old lab experiments (leave them). The user asked for
+  `/mnt/test_bench/mapsql-v3/` to be deleted when the work is done; on 2026-12-29 they chose to
+  **keep it for Part 9.5 and delete it after**. What it holds is listed in v3.8.
 - `/` had 75 GB free after this session cleared 4.4 GB of stale profiling data in `build/`.
 
-### v3.6 The dashboard (filled with parts 1–7)
+### v3.6 The dashboard (filled with parts 1–8 and Part 9's real data)
+
+- **Updated on 2026-12-29 (Part 9)**: six files (speed_parts `/_blob/9ad9ca913f250d9c12c3c729c346da9f`,
+  instructions `/_blob/090e4b2ec14ddc0fa9a3006e8b06a160`, rivals `/_blob/1b4fcc5129fe4ed7be92a55087bf1783`,
+  footprint `/_blob/f4cd21b3f6bbf5d4982ee653aca90c95`, realdata `/_blob/2ac5c8b633fcd2109f25670727003608`,
+  bindings `/_blob/3e5343b1acd11b9f47097a61caafed81`); datasets `speed_parts`, `instructions`,
+  `rivals`, `footprint` are at version 3, `realdata` and `bindings` at 1, `files/index.html` at 3.
+  The headline is Part 8 against 2.2 (69 of 74 workloads ≥5% faster, median 1.59×, best 13.3×,
+  instructions −35%). New sections: "On real data" (heatmaps of TPC-H and Super User, each engine
+  against SQLite, ✕ for what didn't finish) and "Each binding against its language's SQLite".
+  The page's own check (`data/users/me/check`) only runs when the user has the page open in a
+  browser; it hadn't by the end of the session: read it first next time and fix what it reports.
+- **To add Part 9's synthetic-suite rows and later parts**: Part 9's speed runs are in
+  `build/benchdata/gate9/` (`*-p9-*.json`, interleaved with Part 6; check against the parts' p6
+  as done for p7/p8) and its GCC 14 counts in `/tmp/mapsql-ci14/` (`run.sh check v3/part_9`:
+  level with Part 8 to 0.2%). Copy them into `build/benchdata/parts/` and `ci-instructions.txt`,
+  add `p9` (then `p9_5`, `p10`) to `STAGES` in `make_data.py` and `SPEED_STAGES`/`INSTR_STAGES`
+  in `index.html`, move the headline, and rerun the real-data suites into
+  `build/benchdata/realdata/` after Part 9.5. The upload steps are below (one call per file,
+  then one ArtifactData batch with each document's `if_version`).
+
+Earlier, for the record:
+
 
 - **Filled on 2026-12-29**: four files uploaded (speed_parts `/_blob/b538e7713ce7ad50f37e37ae18931576`,
   instructions `/_blob/2a9e7e1f020d550f0eb0cdbd0cc3ba5c`, rivals `/_blob/e6699bd9743453ae9d51957f853f756c`,
@@ -282,40 +312,62 @@ checked. The original list, for reference:
 7. `alloc_sites.py` lists anything else; `tools/perf/instructions.py --allocations` gives the
    totals (Part 8's numbers are in the commit and ROADMAP).
 
-### v3.8 Part 9: rivals and a real schema (in progress on `v3/part_9`)
+### v3.8 Part 9: rivals and a real schema (done, pushed on `v3/part_9`)
 
-**State (2026-12-29 12:00)**: branch `v3/part_9` (from `v3/part_8`) has four commits: the
-dashboard's Part 8 (`1a8a2e00`), text DECIMALs bound as DECIMAL(18, scale) (`965e3a9d`: a
-batch of mixed-digit decimals was planned row by row; TPC-H's lineitem loads 2× faster), the
-Python and Node bindings' per-call costs (`f4697a89`), and the real-data benchmark
-(`32d577e8`: `tools/perf/realdata/`, `tests/bench/real_bench.cpp` = `mapsql_realbench`, built
-by the `bench` preset).
+**Commits** (on `v3/part_9`, from `v3/part_8`): `1a8a2e00` dashboard Part 8; `965e3a9d` text
+DECIMALs bound as DECIMAL(18, scale) (a batch of mixed-digit decimals was planned row by row:
+lineitem's load 98k → 196k rows/s); `f4697a89` Python and Node bindings' per-call costs;
+`32d577e8` the real-data benchmark; `6dedfff0` OR factoring (`FactorDisjunctions`,
+`planner/optimizer.cpp`); `87bb34bc` dashboard real data; `5ae59fd3` roadmap; then this handoff.
 
-On the test bench (`/mnt/test_bench/mapsql-v3/`): `superuser.com.7z` (complete, 1,294,499,667
-bytes; the extracted XML was deleted after conversion), `superuser/*.tsv` (4.5 GB, from
-`tools/perf/realdata/superuser.py`), `tpch/*.tsv` (SF10, 11 GB, from `tpch.py`, made in 21 s),
-`venv/` (py7zr), `postgres/` (the benchmark's cluster, port 54331, socket
-`/tmp/mapsql-realbench-pg-1000`; `run.py` starts it and stops it), `small/` (SF 0.01 TPC-H and
-a 20,000-row Super User sample: the suites' smoke tests, all engines agreeing),
-`slice/` (2M lineitem rows, for timing MapSQL's load). TPC-H SF10 is loaded into SQLite (205 s),
-DuckDB (254 s), PostgreSQL (181 s), and MapSQL row and column (loading at the time of writing).
-Disk: TPC-H's databases and Super User's don't fit together: run TPC-H's queries, delete
-`tpch-*` and `postgres/`'s tpch database, then load Super User.
+**The benchmark** (`tools/perf/realdata/`, README in the scripts' docstrings): `superuser.py` and
+`tpch.py` make TSVs in PostgreSQL's COPY format; `mapsql_realbench` (`tests/bench/real_bench.cpp`,
+`bench` preset) loads a dataset or runs one query in one engine; `run.py load|query
+superuser|tpch WORK [--engines ...] [--threads 1,16] [--only Q1,Q2] [--repeat N] [--timeout S]`
+samples parameters, runs each query in its own process with a timeout and checks every answer
+against SQLite's (numbers to 1e-6); `bindings/run.py WORK` runs each binding against its
+language's SQLite. Results of this session: `build/benchdata/realdata/` (and
+`/mnt/test_bench/mapsql-v3/results/`). For TPC-H SF10 use `--repeat 2 --timeout 300`.
 
-How to run: `python3 tools/perf/realdata/run.py load|query superuser|tpch WORK [--engines ...]
-[--threads 1,16] [--only Q1,Q2] [--repeat N] [--timeout S]` (results in
-`WORK/results-<dataset>.json`, loads in `WORK/load-<dataset>.json`); the bindings:
-`python3 tools/perf/realdata/bindings/run.py WORK` (needs the Super User databases and
-`WORK/params/`, which `run.py query superuser` writes). For TPC-H SF10 use `--repeat 1
---timeout 900`.
+**Results** (every answer that finished matches SQLite's):
 
-Found so far: MapSQL can't finish TPC-H Q21 (correlated EXISTS / NOT EXISTS re-run per outer row:
-it timed out after 300 s at SF 0.01); decorrelating them into semi/anti joins is the fix, an
-optimizer feature of its own (not started; ask the user). MapSQL's batch load is ~196k rows/s
-on lineitem against SQLite's ~400k: what's left is spread (VALUES operator's `Vector::Resize`
-per batch, `Session::ExecuteBatch`, a text copy per DATE in `bind_typed`). Go's binding is close
-to mattn's; Rust and C++ are faster than rusqlite and SQLite's C API on lookups; updates in a
-transaction are slower than SQLite in every language (~10 µs against 4–8 µs).
+- *Loads*: TPC-H SF10 SQLite 205 s, DuckDB 254, PostgreSQL 181, MapSQL row 565, column 1,198
+  (16 GB and 18 GB: MapSQL's files are the largest); Super User SQLite 40 s, DuckDB 50,
+  PostgreSQL 74, MapSQL 184 / 249. MapSQL's batch path is still ~2× SQLite's per row (what's
+  left: the VALUES operator's `Vector::Resize` per batch, `Session::ExecuteBatch`, a text copy
+  per DATE in `bind_typed`).
+- *TPC-H SF10*: see v3.8b's table. 11 of 22 queries don't finish in MapSQL; the rest run 5–200×
+  behind DuckDB at one core but mostly ahead of SQLite (Q3, Q5, Q6, Q10, Q12–Q15) and close to
+  single-core PostgreSQL. SQLite itself timed out on Q7, Q8, Q17, Q20, Q22 and PostgreSQL on Q9,
+  Q17, Q20 (5 minutes).
+- *Super User* (per pass; lookups 2,000 or 1,000 runs): lookups level with SQLite, 4–5×
+  PostgreSQL, 150–800× DuckDB; column-layout aggregates 3–22× SQLite, 2–10× behind DuckDB;
+  slower than SQLite: top users by reputation (ORDER BY ... LIMIT 20 without a top-N, 4.5×),
+  the self-join "self-answered accepted questions" (3.3×), "top answerers" (1.7×); autocommit
+  updates MapSQL 2.05 s, SQLite 2.71, PostgreSQL 1.17.
+- *Bindings* (full Super User files): MapSQL beats each language's SQLite on lookups, a post's
+  comments, a user's top posts and the aggregate (4–4.6×) in Python, Go, Rust and C++; Node's
+  lookups are 7% behind better-sqlite3; updates in one transaction are level, 5–10% behind in
+  Node and Go.
+- *Synthetic suites, Part 8 against the rivals' baseline*: no rival beats MapSQL everywhere
+  (DuckDB wins analytics and loses OLTP 30–300×; PostgreSQL at 16 cores wins TPC-H and loses
+  most synthetic workloads; SQLite loses most of both). The only ≥10× loss there: an unindexed
+  filter scan against DuckDB (12×).
+- *Gate* (`build/benchdata/gate9/`, Part 6 vs Part 9 interleaved, two rounds): median 1.143 over
+  74, 56 ≥5% faster, 2 ≥5% slower; the 0.56 on column "insert, one commit for all" was the
+  bimodal noise: 8 rounds at 100k (`build/benchdata/ab9/`) give 1.47 (column) and 1.42 (row).
+  GCC 14 instructions (`ci14/run.sh check v3/part_9`): within ±0.2% of Part 8.
+- Tests: dev 1,028, asan / asan-clang 1,016, tsan 1,016, omit 937, release 1,028; bindings and
+  examples 24; all passing. Mutation checked.
+
+**On the test bench** (`/mnt/test_bench/mapsql-v3/`, kept for Part 9.5): `superuser.com.7z`
+(complete), `superuser/*.tsv` (4.5 GB), the Super User databases (`superuser-*.{sqlite,mapsql,
+duckdb}` and the `superuser` database in `postgres/`, the benchmark's cluster on port 54331,
+socket `/tmp/mapsql-realbench-pg-1000`, started and stopped by `run.py`), `params/` (the sampled
+values), `small/` (SF 0.01 TPC-H and a 20,000-row Super User sample with every engine loaded:
+the quick check while developing), `results/`, `venv/` (py7zr). TPC-H SF10 was deleted after
+its run: `python3 tools/perf/realdata/tpch.py /mnt/test_bench/mapsql-v3 10` (21 s), then
+`run.py load tpch /mnt/test_bench/mapsql-v3` (~40 minutes for every engine).
 
 ROADMAP item 9: DuckDB and PostgreSQL in every suite (the bench has them already, with the
 `bench` preset), a Stack Exchange dump and TPC-H, every binding against its language's usual
@@ -336,15 +388,133 @@ store. Agreed with the user on 2026-12-28:
   plan, each binding (Python, Node, Go, Rust, C++) against that language's usual embedded store
   (sqlite3 / better-sqlite3 / mattn's go-sqlite3 / rusqlite, ...) on the same queries.
 
+### v3.8b Part 9.5: the planner (added by the user on 2026-12-29; not started)
+
+Part 9's real data showed that on analytical SQL MapSQL's gap is its **planner**, not its storage
+or execution: where the plan is sound (TPC-H Q6, Q14, Q15) MapSQL is within 5–8× of DuckDB at
+one core and beats SQLite and single-core PostgreSQL; where it isn't, it times out. The user
+asked (2026-12-29) for this to be its own part, **Part 9.5**, between Part 9 and Part 10, on a
+branch `v3/part_9_5` from `v3/part_9`, so that v3.0 ships with it. Gate and push as for the other
+parts (benchmarks must improve; push for CI after it, with or before Part 10 as the user says).
+
+What Part 9 measured (TPC-H SF10, `/mnt/test_bench/mapsql-v3/results-tpch.json`; best MapSQL
+layout at 1 core against DuckDB 1 core, which is 5–8× faster again at 16 cores):
+
+| Query | MapSQL | Why | Fix |
+|---|---|---|---|
+| Q1, Q11 | error | `sum`/products of DECIMALs overflow 18 digits (`sum(...) is out of range for DECIMAL(18, 6)`; Q11 `810291376524.68 * 0.0001` overflows) | 128-bit DECIMAL arithmetic for aggregates and products (DECIMAL(38, s) results; `common/uint128.h` exists); storage can stay 64-bit |
+| Q2, Q4, Q17, Q20, Q21, Q22 | timeout (300 s; SQLite 0.2–34 s) | correlated subqueries (EXISTS, NOT EXISTS, IN, scalar `min`/`avg`/`sum`) run again for every outer row (`BoundSubquery::IsCorrelated`, `expression_executor.cpp` ~line 1288): quadratic | decorrelation: EXISTS/IN → semi join, NOT EXISTS/NOT IN → anti join (NULL-aware for NOT IN), correlated scalar aggregates → a grouped aggregate joined on the correlation keys |
+| Q8, Q9 | timeout | 6–8-table joins in written order, no join ordering | join ordering from table sizes (row counts are known: `TableStore`), at least greedy smallest-first with equality edges; build hash tables on the smaller side |
+| Q7 199×, Q19 74× (after Part 9's OR factoring), Q5 53×, Q3 33×, Q10/Q12 16×, Q13 10× | slow | join order and build side, no parallel joins, row-at-a-time join probing | the same join ordering; parallel hash join and aggregation over row groups (Part 6's parallel scans only run under aggregates of narrow column tables) |
+| Q6, Q14, Q15, Q16, Q18 | 5–9× DuckDB | sound plans | (execution speed: later) |
+
+Already done in Part 9: OR factoring (`(a AND b) OR (a AND c)` → `a AND (b OR c)`, so Q19's key
+joins by hash: 13 s → 0.012 s at SF 0.01; `FactorDisjunctions` in `planner/optimizer.cpp`).
+
+Where MapSQL already wins (keep it so: re-run the suites after each change): lookups 1× SQLite,
+4–14× PostgreSQL, 96–315× DuckDB; updates 2.3× SQLite, 35–43× DuckDB; aggregates 10–75× SQLite.
+No rival beats MapSQL everywhere: DuckDB wins analytics and loses OLTP by 30–300×; PostgreSQL at
+16 cores wins TPC-H and loses most synthetic workloads; SQLite loses most of both.
+
+How to measure: `tools/perf/realdata/run.py query tpch WORK --repeat 2 --timeout 300` (the
+TPC-H databases must be loaded again if Part 9 deleted them: `run.py load tpch WORK`, about 40
+minutes for all engines; `tpch.py WORK 10` regenerates the data in 21 s). Use SF 0.01–1 while
+developing (`small/`), SF10 for the gate. Every answer must still match SQLite's. Add golden
+EXPLAIN tests for each rewrite and SQL logic tests with NULLs (NOT IN with a NULL is the classic
+trap).
+
 ### v3.9 Part 10: hardening (not started)
 
-The long differential (against SQLite), crash-recovery and fuzzing campaigns in release builds;
-a security review of everything v3 changed (parallel scans, the B+tree format, `Status`,
-in-place updates); compatibility tests: 2.x files (no key-length hints, keyed-value flag clear,
-catalog v3) open, read, write and pass `Check()` in 3.0. Then gate, push for CI, report.
+Branch `v3/part_10` from `v3/part_9_5`. The long differential (against SQLite), crash-recovery
+and fuzzing campaigns in release builds (`MAPSQL_TEST_SCALE`, the fuzz preset's
+`mapsql_parser_fuzzer`, `mapsql_json_fuzzer`, `mapsql_server_fuzzer`: copy them out of this
+checkout first, libFuzzer's `-jobs` can't run a path with a space); a security review of
+everything v3 changed (parallel scans, the B+tree keyed-value format, `Status`, in-place
+updates, WAL batching, Part 9.5's rewrites; section 11's style, findings in a table); and
+compatibility tests: 2.x files (no key-length hints, keyed-value flag clear, catalog v3) open,
+read, write and pass `Check()` in 3.0 (make the files with the `v2.2.0` tag's build and commit
+small ones as fixtures). Then the gate, the push of 9.5 and 10 for CI (v3.1 step 3), report.
+
+### v3.9b Docs for v3 (the final session, after Part 10)
+
+The user asked (2026-12-29) for the docs to be updated before the release. **Never edit
+`documentation/`** (the user's LaTeX book). What changed and where it belongs:
+
+- `docs/guide/performance.md`: parallel scans (`threads=N`), the kept plans and buffers, what
+  v3 made faster, the real-data results and where MapSQL stands against SQLite, DuckDB and
+  PostgreSQL (honestly: the TPC-H gaps that remain after Part 9.5).
+- `docs/results/`: a v3 benchmark page beside `benchmark-2.1.0.md` (the synthetic suites from
+  `build/benchdata/` and the real-data results, with charts through `tools/docs/charts.py`),
+  `benchmarks.md`'s summary, and `testing.md` with Part 10's campaigns.
+- `docs/reference/`: `c-api.md` (DECIMAL(18, s) for text decimals, `cache_pages`, `threads`),
+  `types.md` (DECIMAL limits, or 38 digits if Part 9.5 widens them), `bindings.md` (nothing
+  changed in the APIs; note the speed), `layouts.md` (keyed-value B+tree leaves:
+  `docs/internals/storage.md` already has it).
+- `docs/internals/`: the optimizer's rewrites (OR factoring, Part 9.5's decorrelation and join
+  ordering), parallel scans, the WAL's batched frames (storage.md has it).
+- `docs/release-notes.md`: a 3.0.0 entry; `README.md`, `docs/index.md` and
+  `docs/getting-started.md` for anything that shows a version or a number.
+- The decisions waiting for review: `docs/decisions.md` ("Made in v3") stays as is for the user.
+- Build the site (`tools/docs/build_site.sh`) and check every page renders and every link works
+  before the release.
+
+### v3.9c The v3.0.0 release, with automatic publishing (the final session, last)
+
+The user asked (2026-12-29) for the last session to complete v3.0, with the packages released
+again and **published automatically** from now on. Show the user the plan and get a yes before
+tagging or publishing (v3.2). How 2.2.0 was released is in section 7.12 ("How 2.2.0 was
+published"); for 3.0.0:
+
+1. `python3 tools/release/set_version.py 3.0.0` (every manifest), the release notes, and a
+   release build's tests and `tools/verify.sh`.
+2. **Automatic publishing** (`.github/workflows/release.yml` already has the jobs
+   `npm-publish` and `crates-publish`, run on a `v*` tag only when the repository variables
+   `NPM_TRUSTED_PUBLISHING` / `CRATES_TRUSTED_PUBLISHING` are `"true"`; PyPI already publishes
+   through trusted publishing, environment `pypi`). As of 2026-12-29 **neither variable exists**
+   (`gh variable list` is empty) and only the environments `pypi` and `github-pages` do. To turn
+   it on:
+   - the user (it needs their accounts) adds a trusted publisher on npmjs.com for
+     `@once-1296/mapsql` (GitHub Actions, repository `Once-1296/Custom_SQL_Journey`, workflow
+     `release.yml`, environment `npm`) and on crates.io for `mapsql` and `mapsql-sys` (the same,
+     environment `crates-io`);
+   - the agent creates the environments (`gh api -X PUT
+     repos/Once-1296/Custom_SQL_Journey/environments/npm`, and `.../crates-io`) and sets the
+     variables (`gh variable set NPM_TRUSTED_PUBLISHING --body true`, the same for
+     `CRATES_TRUSTED_PUBLISHING`) once the user says the publishers are added;
+   - `release.yml`'s npm job runs `npm install -g npm@latest` (trusted publishing needs npm
+     11.5 or later) and publishes the workflow's `npm` artifact; the crates job uses
+     `rust-lang/crates-io-auth-action`. Check both before the tag, e.g. with a dry run
+     (`workflow_dispatch` only builds).
+3. As for 2.2.0: a `releases/v_3_0_0` branch from the last v3 branch, the Go amalgamation
+   committed on it (`git add -f bindings/go/mapsql_amalgamation.cpp bindings/go/mapsql.h
+   bindings/go/LICENSE.md` after `tools/package/prepare.py`), tags `v3.0.0` and
+   `bindings/go/v3.0.0` on that commit, pushed. **Go module path**: a v3 major version means
+   `.../bindings/go/v3` in `go.mod` (Go's rule for v2+), with its imports, tests and examples;
+   ask the user whether to make that change or keep the module at v2 with a v2.x tag.
+4. The workflow drafts the GitHub release and publishes PyPI, npm and crates.io; the user looks
+   over and publishes the draft. Check each registry with a clean install (pip, npm, cargo, go).
+5. The site: `tools/docs/build_site.sh deploy 3.0` (root → `/latest/`, keep 2.2 and 1.0 in the
+   picker). `main`: ask the user what goes there (for 2.2.0 nothing was merged).
+6. Branches: keep `main`, `gh-pages`, `releases/v_1_0_2`, `releases/v_2_2_0`,
+   `releases/v_3_0_0` and 2–3 v3 branches (or none, if the release branch holds them all; ask).
 
 ### v3.10 Lessons from these sessions
 
+- (2026-12-29, Part 9) Run a real-data suite at a small scale first: the ratio to SQLite at
+  TPC-H SF 0.01 picked out every query that times out at SF10 (1,000× SQLite = quadratic).
+- Profile a slow load before guessing: `perf record -p PID` on the running driver showed binding
+  and planning on every row (a DECIMAL's type changed with its digits), a 2× fix.
+- Fewer allocations isn't faster by itself: recycling a result took a lookup from 5 allocations
+  to 0 and its instructions down 0.03%, while other workloads rose 1.5–2%. Measure instructions.
+- One pass of a query is biased by the page cache (the first engine run warms it for the next);
+  use two passes and the best.
+- `pkill -f` matched this session's own shell again (it killed the waiting loop with the job):
+  kill by PID from `ps -eo pid,args`.
+- ES modules ignore `NODE_PATH`: run `test_calcs.mjs` from a copy beside the `node_modules` that
+  holds d3.
+- GCC 16 at -O2 can warn (`-Warray-bounds`) about a call it speculatively devirtualizes on the
+  wrong object (`FaultInjectingFile` over a `MemoryFile` in `wal_test.cpp`): build the inner
+  object in a non-inlined helper.
 - (2026-12-29) Kept buffers rotate: a result chunk goes operator → emitter → the session's batch
   and comes back three runs later, so a test of reuse must run a kept plan at least 4–5 times
   with the telling case (no rows, NULLs) late (see `PlanCacheTest.AKept*`); mutation-check it.
@@ -368,10 +538,14 @@ catalog v3) open, read, write and pass `Check()` in 3.0. Then gate, push for CI,
 
 - Remove this session's worktrees: `git worktree list`, then `git worktree remove --force` each
   one outside the repo (ones under `/tmp/claude-1000/`), and `git worktree prune`.
-- Delete `/mnt/test_bench/mapsql-v3/` after Part 9.
-- Stop the sleep blocker when all ten parts are done: `systemd-inhibit --list` shows "MapSQL v3
-  parts 1-10" with its PID; `kill` that PID (not `pkill -f`). (Ended on 2026-12-29 for a
-  shutdown at the user's word; restart it when work resumes, v3.1 step 0.)
+- Delete `/mnt/test_bench/mapsql-v3/` after Part 9.5 (the user's choice, 2026-12-29), and stop
+  the benchmark's PostgreSQL cluster first if it runs (`pg_ctl -D
+  /mnt/test_bench/mapsql-v3/postgres -m fast stop`; the user's own PostgreSQL in
+  `/var/lib/postgres/data` is theirs: leave it). This session's worktrees are under
+  `/tmp/claude-1000/.../eebbe2d8-.../scratchpad/wt/` (`p6`, `p8`): `git worktree prune` after a
+  reboot, else `git worktree remove --force`.
+- Stop the sleep blocker when v3.0 is released: `systemd-inhibit --list` shows "MapSQL v3
+  parts 1-10" with its PID; `kill` that PID (not `pkill -f`, which matches its own shell).
 - Old worktrees from the parts 1–6 session are listed by `git worktree list` (under
   `/tmp/claude-1000/.../6a79ce13-.../scratchpad/wt/` and `/tmp/claude-1000/p3`); `/tmp` is tmpfs,
   so after the reboot they are gone: just run `git worktree prune`. The Part 6 bench binary went
@@ -1340,4 +1514,40 @@ repository and ask the user.
 
 ---
 
+## Prompt for the next session
+
+Paste this to resume (written 2026-12-29 by the session that finished Part 9):
+
+```
+Resume MapSQL v3 and finish it: this is the last session of v3. Read HANDOFF.md section
+"v3. Where the work stands" first, then sections 1, 5 and 11, and follow the resume order in v3.1.
+
+State: parts 1-9 are pushed (v3/part_7, v3/part_8, v3/part_9 on GitHub; CI started 2026-12-29
+11:44 UTC). The dashboard has parts 1-8 and Part 9's real data. /mnt/test_bench/mapsql-v3/ holds
+the Super User data and databases, kept for Part 9.5.
+
+First, start the sleep blocker again if it isn't running (v3.1 step 0), run `git worktree prune`,
+and check the CI runs of parts 7-9 (v3.1 step 1): fix anything that failed and push the fix.
+
+Then, in order:
+1. Part 9.5, the planner (v3.8b): correlated subqueries as semi/anti joins, join ordering,
+   128-bit DECIMAL aggregates, parallel hash joins. Use tools/perf/realdata/ (small/ while
+   developing, TPC-H SF10 regenerated for the gate); every answer must still match SQLite's, and
+   the synthetic suites must not get slower. Prove 1-2% wins with instruction counts as before.
+2. Part 10, hardening (v3.9): the long campaigns, a security review of everything v3 changed,
+   2.x file compatibility tests. Gate, then push 9.5 and 10 for CI (ask whether 9.5 goes alone
+   first). Add both to the dashboard (v3.6).
+3. The docs for v3 (v3.9b). Never edit documentation/.
+4. The v3.0.0 release (v3.9c): packages released again with automatic publishing to PyPI, npm
+   and crates.io (I add the trusted publishers on npm and crates.io; you create the GitHub
+   environments and set the repository variables once I say they're added), the site, the
+   GitHub release. Show me the release plan first and wait for my yes before tagging,
+   publishing, deploying the site or touching main; ask me about the Go module path (v3).
+5. Clean up (v3.11): delete /mnt/test_bench/mapsql-v3/ after Part 9.5, stop the sleep blocker,
+   and report what each part did, the gates' numbers, the dashboard link and the decisions
+   waiting for my review.
+
+Keep to my rules in the handoff: show the benchmarks improve before each push; take small
+speedups too; keep 2-3 v3 branches; never open PRs; never edit documentation/.
+```
 
