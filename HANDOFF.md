@@ -24,8 +24,8 @@ is at the very end of this file.**
    (and later 9, 10) as v3.6 says.
 3. ~~Part 8~~ (v3.7): committed `c28e9850` on `v3/part_8`, and its small-wins follow-up as a
    second commit on `v3/part_8` (v3.7, "Follow-up": done 2026-12-29).
-4. **Part 9** (v3.8): started (the Super User dump half downloaded), on a branch `v3/part_9`
-   from `v3/part_8` (not made yet).
+4. **Part 9** (v3.8): in progress on `v3/part_9` (from `v3/part_8`): the suites and four
+   commits are in; the full-scale runs (TPC-H SF10, then Super User, then the bindings) remain.
 5. **Benchmark gate for parts 7–9** (v3.3), then push `v3/part_7`, `v3/part_8` and `v3/part_9`
    for CI; prune older v3 branches (v3.2).
 6. **Part 10** (v3.9), gate, push for CI.
@@ -282,19 +282,40 @@ checked. The original list, for reference:
 7. `alloc_sites.py` lists anything else; `tools/perf/instructions.py --allocations` gives the
    totals (Part 8's numbers are in the commit and ROADMAP).
 
-### v3.8 Part 9: rivals and a real schema (started, stopped in a resumable state)
+### v3.8 Part 9: rivals and a real schema (in progress on `v3/part_9`)
 
-**State when stopped (2026-12-29 02:13)**: `/mnt/test_bench/mapsql-v3/superuser.com.7z` holds
-704 MB of the 1,294,499,667-byte dump (curl was stopped). Resume it with
-`cd /mnt/test_bench/mapsql-v3 && curl -sSL -C - --retry 5 -o superuser.com.7z
-https://archive.org/download/stackexchange/superuser.com.7z` and check the size. The drive has no
-quota for the user (`quota -vs`: 0 = unlimited; the `aquota.user`, `file_hard`, `file_soft` there
-are the user's old lab files: leave them). Not done yet: no extractor (no `7z`; make a venv on the
-test bench, `python3 -m venv /mnt/test_bench/mapsql-v3/venv` and `pip install py7zr`, or ask the
-user to `sudo pacman -S 7zip`, which is much faster); DuckDB's `tpch` extension isn't installed
-(`duckdb -no-agent -c "INSTALL tpch; LOAD tpch; CALL dbgen(sf=10)"` downloads it from DuckDB's
-extension repository; the system DuckDB is 2.0.1; run the CLI with `-no-agent`); no `v3/part_9`
-branch yet; nothing else of Part 9 written.
+**State (2026-12-29 12:00)**: branch `v3/part_9` (from `v3/part_8`) has four commits: the
+dashboard's Part 8 (`1a8a2e00`), text DECIMALs bound as DECIMAL(18, scale) (`965e3a9d`: a
+batch of mixed-digit decimals was planned row by row; TPC-H's lineitem loads 2× faster), the
+Python and Node bindings' per-call costs (`f4697a89`), and the real-data benchmark
+(`32d577e8`: `tools/perf/realdata/`, `tests/bench/real_bench.cpp` = `mapsql_realbench`, built
+by the `bench` preset).
+
+On the test bench (`/mnt/test_bench/mapsql-v3/`): `superuser.com.7z` (complete, 1,294,499,667
+bytes; the extracted XML was deleted after conversion), `superuser/*.tsv` (4.5 GB, from
+`tools/perf/realdata/superuser.py`), `tpch/*.tsv` (SF10, 11 GB, from `tpch.py`, made in 21 s),
+`venv/` (py7zr), `postgres/` (the benchmark's cluster, port 54331, socket
+`/tmp/mapsql-realbench-pg-1000`; `run.py` starts it and stops it), `small/` (SF 0.01 TPC-H and
+a 20,000-row Super User sample: the suites' smoke tests, all engines agreeing),
+`slice/` (2M lineitem rows, for timing MapSQL's load). TPC-H SF10 is loaded into SQLite (205 s),
+DuckDB (254 s), PostgreSQL (181 s), and MapSQL row and column (loading at the time of writing).
+Disk: TPC-H's databases and Super User's don't fit together: run TPC-H's queries, delete
+`tpch-*` and `postgres/`'s tpch database, then load Super User.
+
+How to run: `python3 tools/perf/realdata/run.py load|query superuser|tpch WORK [--engines ...]
+[--threads 1,16] [--only Q1,Q2] [--repeat N] [--timeout S]` (results in
+`WORK/results-<dataset>.json`, loads in `WORK/load-<dataset>.json`); the bindings:
+`python3 tools/perf/realdata/bindings/run.py WORK` (needs the Super User databases and
+`WORK/params/`, which `run.py query superuser` writes). For TPC-H SF10 use `--repeat 1
+--timeout 900`.
+
+Found so far: MapSQL can't finish TPC-H Q21 (correlated EXISTS / NOT EXISTS re-run per outer row:
+it timed out after 300 s at SF 0.01); decorrelating them into semi/anti joins is the fix, an
+optimizer feature of its own (not started; ask the user). MapSQL's batch load is ~196k rows/s
+on lineitem against SQLite's ~400k: what's left is spread (VALUES operator's `Vector::Resize`
+per batch, `Session::ExecuteBatch`, a text copy per DATE in `bind_typed`). Go's binding is close
+to mattn's; Rust and C++ are faster than rusqlite and SQLite's C API on lookups; updates in a
+transaction are slower than SQLite in every language (~10 µs against 4–8 µs).
 
 ROADMAP item 9: DuckDB and PostgreSQL in every suite (the bench has them already, with the
 `bench` preset), a Stack Exchange dump and TPC-H, every binding against its language's usual
