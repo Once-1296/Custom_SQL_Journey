@@ -439,6 +439,65 @@ public:
     // Makes Next find no more rows: worker threads read them (RunInChunks).
     void SkipRest() noexcept { skip_rest_ = true; }
 
+    // ----- For index joins (JoinOperator) -----
+
+    const ScanPlan &Plan() const noexcept { return plan_; }
+
+    // Appends to `ids` the rows whose key in `index` starts with `key` (a whole key for a hash
+    // index), each value already of its column's type.
+    static Status FindKey(TableIndex &index, const std::vector<Value> &key, std::vector<RowId> &ids)
+    {
+        if (auto *tree = dyn_cast<BTreeIndex>(&index))
+        {
+            return tree->FindInto(key, std::nullopt, std::nullopt, ids);
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const std::vector<RowId> found,
+                                cast<HashTableIndex>(&index)->Find(key));
+        ids.insert(ids.end(), found.begin(), found.end());
+        return Status::Ok();
+    }
+
+    // Reads rows `ids` (at most a batch) into `out`, as the scan reads them, and applies its
+    // filters; then Kept() tells which of the ids passed, `out` holding just those.
+    Status ReadRows(std::span<const RowId> ids, DataChunk &out)
+    {
+        if (!HasColumnsOf(out))
+        {
+            out.Initialize(Types());
+        }
+        targets_.clear();
+        for (std::size_t c = 0; c < plan_.Columns().size(); ++c)
+        {
+            if (plan_.Columns()[c] == kRowIdColumn)
+            {
+                Vector &column = out.columns[c];
+                column.Reset(ids.size());
+                for (std::size_t i = 0; i < ids.size(); ++i)
+                {
+                    column.SetInteger(i, static_cast<std::int64_t>(ids[i].Value()));
+                }
+            }
+            else
+            {
+                targets_.push_back(&out.columns[c]);
+            }
+        }
+        if (!stored_columns_.empty())
+        {
+            MAPSQL_RETURN_IF_ERROR(
+                plan_.GetTable().Store().GetInto(ids, stored_columns_, targets_));
+        }
+        out.size = ids.size();
+        selection_.SelectAll(out.size);
+        MAPSQL_ASSIGN_OR_RETURN(const bool any, KeepMatching(out));
+        if (!any)
+        {
+            out.size = 0;
+        }
+        return Status::Ok();
+    }
+    const Selection &Kept() const noexcept { return selection_; }
+
     bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter) override
     {
         const std::vector<ColumnBinding> &layout = Layout();
@@ -2738,7 +2797,8 @@ public:
     // operator hands on once they are done (RunInChunks).
     bool ProbesInParallel() const
     {
-        return table_ == this && (residual_ == nullptr || RunsOnAnyThread(*residual_)) &&
+        return table_ == this && lookup_ == nullptr &&
+               (residual_ == nullptr || RunsOnAnyThread(*residual_)) &&
                std::all_of(probe_key_exprs_.begin(), probe_key_exprs_.end(),
                            [](const BoundExpr *key) { return RunsOnAnyThread(*key); });
     }
@@ -2749,14 +2809,6 @@ public:
         {
             return InitWorker();
         }
-        // The build side first, so that its keys can filter what the probe side reads.
-        MAPSQL_RETURN_IF_ERROR(build_->Init());
-        MAPSQL_ASSIGN_OR_RETURN(const bool drained, DrainInParallel());
-        if (!drained)
-        {
-            MAPSQL_RETURN_IF_ERROR(DrainInto(*build_, build_rows_, build_batch_));
-        }
-        build_matched_.assign(build_rows_.size, 0);
         probe_batch_.size = 0;
         probe_row_ = 0;
         decided_ = 0;
@@ -2770,6 +2822,21 @@ public:
         probe_keys_.clear();
         build_keys_.clear();
         build_key_values_.clear();
+        // The build side first, so that its keys can filter what the probe side reads.
+        MAPSQL_RETURN_IF_ERROR(build_->Init());
+        MAPSQL_ASSIGN_OR_RETURN(const bool lookups, PrepareLookups());
+        if (lookups)
+        {
+            build_rows_.size = 0;
+            build_matched_.clear();
+            return probe_->Init();
+        }
+        MAPSQL_ASSIGN_OR_RETURN(const bool drained, DrainInParallel());
+        if (!drained)
+        {
+            MAPSQL_RETURN_IF_ERROR(DrainInto(*build_, build_rows_, build_batch_));
+        }
+        build_matched_.assign(build_rows_.size, 0);
         if (plan_.Condition() != nullptr)
         {
             MAPSQL_RETURN_IF_ERROR(BuildHashTable());
@@ -2825,6 +2892,156 @@ public:
     }
 
 private:
+    // An index join (JoinPlan::LookupIndex): the right side, a table scan, isn't read; each
+    // probe batch's keys are looked up in the index instead, the rows found read and filtered
+    // by the scan, and kept in looked_, each probe row's from looked_begin_ to looked_end_.
+    // The keys are the equalities that give the index's first columns; the whole condition
+    // then decides the pairs. False when the plan has no index for it.
+    Result<bool> PrepareLookups()
+    {
+        lookup_ = nullptr;
+        TableIndex *index = plan_.LookupIndex();
+        if (index == nullptr || build_left_)
+        {
+            return false;
+        }
+        auto &scan = static_cast<ScanOperator &>(*build_);
+        std::vector<ExprPtr> parts;
+        SplitConjunction(plan_.Condition()->Clone(), parts);
+        const std::vector<ColumnBinding> &probe_layout = probe_->Layout();
+        std::vector<ExpressionEvaluator> keys;
+        std::vector<LogicalType> types;
+        for (const std::uint32_t column : index->Schema().columns)
+        {
+            const BoundExpr *found = nullptr;
+            for (const ExprPtr &part : parts)
+            {
+                const auto *equal = dyn_cast<BoundBinary>(part.get());
+                if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
+                {
+                    continue;
+                }
+                for (std::size_t side = 0; side < 2 && found == nullptr; ++side)
+                {
+                    const auto *ref = dyn_cast<BoundColumnRef>(&equal->Child(side));
+                    if (ref != nullptr && ref->Depth() == 0 &&
+                        ref->Binding() == ColumnBinding{scan.Plan().TableIndex(), column} &&
+                        ReadsOnly(equal->Child(1 - side), probe_layout))
+                    {
+                        found = &equal->Child(1 - side);
+                    }
+                }
+            }
+            if (found == nullptr)
+            {
+                break;
+            }
+            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator key,
+                                    ExpressionEvaluator::Create(*found, probe_layout, context_));
+            keys.push_back(std::move(key));
+            types.push_back(scan.Plan().GetTable().Columns()[column].type);
+        }
+        if (keys.empty() || (index->Schema().kind == IndexKind::kHash &&
+                             keys.size() < index->Schema().columns.size()))
+        {
+            return false;
+        }
+        lookup_ = index;
+        lookup_types_ = std::move(types);
+        key_exprs_ = std::move(parts); // keeps the probe keys' expressions alive
+        probe_keys_ = std::move(keys);
+        residual_ = plan_.Condition()->Clone();
+        MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator evaluator,
+                                ExpressionEvaluator::Create(*residual_, pair_layout_, context_));
+        condition_ = std::make_unique<ExpressionEvaluator>(std::move(evaluator));
+        return true;
+    }
+
+    // Looks up the keys of the probe batch's rows (StartProbeBatch has their values).
+    Status LookUpBatch()
+    {
+        auto &scan = static_cast<ScanOperator &>(*build_);
+        const std::size_t rows = probe_batch_.size;
+        lookup_ids_.clear();
+        lookup_owners_.clear();
+        std::vector<Value> &key = lookup_key_;
+        for (std::size_t row = 0; row < rows; ++row)
+        {
+            key.clear();
+            bool usable = true;
+            for (std::size_t k = 0; k < probe_key_values_.size() && usable; ++k)
+            {
+                const Vector &values = *probe_key_values_[k];
+                usable = !values.IsNull(row);
+                if (usable)
+                {
+                    MAPSQL_ASSIGN_OR_RETURN(std::optional<Value> value,
+                                            CastExactly(values.GetValue(row), lookup_types_[k]));
+                    usable = value.has_value();
+                    if (usable)
+                    {
+                        key.push_back(std::move(*value));
+                    }
+                }
+            }
+            if (!usable)
+            {
+                continue; // a NULL key, or one no row's column can equal, matches nothing
+            }
+            MAPSQL_RETURN_IF_ERROR(ScanOperator::FindKey(*lookup_, key, lookup_ids_));
+            lookup_owners_.resize(lookup_ids_.size(), static_cast<std::uint32_t>(row));
+        }
+        PrepareChunk(looked_, build_->Types());
+        looked_owner_.clear();
+        for (std::size_t at = 0; at < lookup_ids_.size(); at += kBatchSize)
+        {
+            const std::size_t count = std::min(kBatchSize, lookup_ids_.size() - at);
+            MAPSQL_RETURN_IF_ERROR(scan.ReadRows(
+                std::span<const RowId>(lookup_ids_.data() + at, count), lookup_batch_));
+            if (lookup_batch_.size == 0)
+            {
+                continue;
+            }
+            scan.Kept().ForEach([&](std::size_t i)
+                                { looked_owner_.push_back(lookup_owners_[at + i]); });
+            if (looked_.size == 0)
+            {
+                std::swap(looked_, lookup_batch_); // most batches find fewer rows than a batch
+                continue;
+            }
+            for (std::size_t c = 0; c < looked_.columns.size(); ++c)
+            {
+                Vector &column = looked_.columns[c];
+                const std::size_t start = column.Size();
+                column.Resize(start + lookup_batch_.size);
+                for (std::size_t i = 0; i < lookup_batch_.size; ++i)
+                {
+                    column.CopyRow(lookup_batch_.columns[c], i, start + i);
+                }
+            }
+            looked_.size += lookup_batch_.size;
+        }
+        looked_begin_.assign(rows, 0);
+        looked_end_.assign(rows, 0);
+        for (std::size_t i = 0; i < looked_owner_.size();)
+        {
+            const std::uint32_t owner = looked_owner_[i];
+            looked_begin_[owner] = static_cast<std::uint32_t>(i);
+            while (i < looked_owner_.size() && looked_owner_[i] == owner)
+            {
+                ++i;
+            }
+            looked_end_[owner] = static_cast<std::uint32_t>(i);
+        }
+        return Status::Ok();
+    }
+
+    // The rows pairs take their build side from: the table, or an index join's rows found.
+    const DataChunk &BuildRows() const noexcept
+    {
+        return lookup_ != nullptr ? looked_ : table_->build_rows_;
+    }
+
     // Reads the build side on several threads when it is a pipeline they can split
     // (ParallelLeaf), each chunk's rows kept apart and then put together in order: the rows a
     // one-thread run gives, in its order. False if it can't, or a worker met an error.
@@ -3083,6 +3300,10 @@ private:
             probe_key_values_.push_back(values);
         }
         probe_matched_.assign(probe_batch_.size, 0);
+        if (lookup_ != nullptr)
+        {
+            return LookUpBatch();
+        }
         return Status::Ok();
     }
 
@@ -3090,6 +3311,11 @@ private:
     // or the first build row when there are no keys.
     std::uint32_t FirstCandidate()
     {
+        if (lookup_ != nullptr)
+        {
+            return looked_begin_[probe_row_] < looked_end_[probe_row_] ? looked_begin_[probe_row_]
+                                                                       : kNoRow;
+        }
         if (probe_keys_.empty())
         {
             return table_->build_rows_.size > 0 ? 0 : kNoRow;
@@ -3119,6 +3345,10 @@ private:
 
     std::uint32_t After(std::uint32_t row) const noexcept
     {
+        if (lookup_ != nullptr)
+        {
+            return row + 1 < looked_end_[probe_row_] ? row + 1 : kNoRow;
+        }
         return NextCandidate(probe_keys_.empty() ? row + 1 : table_->next_[row]);
     }
 
@@ -3171,6 +3401,8 @@ private:
     {
         emit_probe_.clear();
         emit_build_.clear();
+        emit_pairs_.clear();
+        emit_from_pairs_ = false;
         if (!pair_probe_.empty())
         {
             matches_.SelectAll(pair_probe_.size());
@@ -3182,16 +3414,17 @@ private:
                 {
                     AppendRows(pairs_.columns[c], probe_batch_.columns[c], pair_probe_);
                 }
-                for (std::size_t c = 0; c < table_->build_rows_.columns.size(); ++c)
+                const DataChunk &build = BuildRows();
+                for (std::size_t c = 0; c < build.columns.size(); ++c)
                 {
-                    AppendRows(pairs_.columns[probe_width + c], table_->build_rows_.columns[c],
-                               pair_build_);
+                    AppendRows(pairs_.columns[probe_width + c], build.columns[c], pair_build_);
                 }
                 pairs_.size = pair_probe_.size();
                 MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, condition_->Evaluate(pairs_));
                 KeepTrue(*condition, matches_);
             }
             const bool mark_build = keep_build_ || semi_build_ || anti_build_;
+            emit_from_pairs_ = condition_ != nullptr && pairs_out_;
             matches_.ForEach(
                 [&](std::size_t i)
                 {
@@ -3202,7 +3435,11 @@ private:
                         std::atomic_ref<std::uint8_t>(table_->build_matched_[pair_build_[i]])
                             .store(1, std::memory_order_relaxed);
                     }
-                    if (pairs_out_)
+                    if (emit_from_pairs_)
+                    {
+                        emit_pairs_.push_back(static_cast<std::uint32_t>(i));
+                    }
+                    else if (pairs_out_)
                     {
                         emit_probe_.push_back(pair_probe_[i]);
                         emit_build_.push_back(pair_build_[i]);
@@ -3225,6 +3462,28 @@ private:
     // the left's for a semi or anti join).
     void Emit(DataChunk &out)
     {
+        if (!emit_pairs_.empty())
+        {
+            // The matching pairs the condition was checked on: their columns are moved out of
+            // pairs_, which holds the probe side's, then the build side's.
+            const std::size_t probe_width = probe_->Types().size();
+            const std::size_t probe_at = build_left_ ? left_width_ : 0;
+            const std::size_t build_at = build_left_ ? 0 : left_width_;
+            const std::size_t count = emit_pairs_.size();
+            for (std::size_t c = 0; c < pairs_.columns.size(); ++c)
+            {
+                Vector &column =
+                    out.columns[c < probe_width ? probe_at + c : build_at + (c - probe_width)];
+                const std::size_t start = column.Size();
+                column.Resize(start + count);
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    column.MoveRow(pairs_.columns[c], emit_pairs_[i], start + i);
+                }
+            }
+            out.size += count;
+            emit_pairs_.clear();
+        }
         if (emit_probe_.empty())
         {
             return;
@@ -3250,9 +3509,10 @@ private:
         if (build_out)
         {
             const std::size_t at = build_left_ ? 0 : left_width_;
-            for (std::size_t c = 0; c < table_->build_rows_.columns.size(); ++c)
+            const DataChunk &build = probe_done_ ? table_->build_rows_ : BuildRows();
+            for (std::size_t c = 0; c < build.columns.size(); ++c)
             {
-                AppendRows(out.columns[at + c], table_->build_rows_.columns[c], emit_build_);
+                AppendRows(out.columns[at + c], build.columns[c], emit_build_);
             }
         }
         out.size += count;
@@ -3308,11 +3568,24 @@ private:
     Selection matches_ = Selection::All(0);
     std::vector<std::uint32_t> emit_probe_;
     std::vector<std::uint32_t> emit_build_;
+    std::vector<std::uint32_t> emit_pairs_; // matching pairs to move out of pairs_
+    bool emit_from_pairs_ = false;
     // The operator whose table this one probes: itself, or for a worker's copy the one it was
     // copied from.
     const JoinOperator *table_ = this;
     std::vector<const BoundExpr *> probe_key_exprs_; // the probe side of each key, for copies
     bool worker_ready_ = false;
+    // An index join's index, its key columns' types, and the rows each probe batch found.
+    TableIndex *lookup_ = nullptr;
+    std::vector<LogicalType> lookup_types_;
+    std::vector<Value> lookup_key_;
+    std::vector<RowId> lookup_ids_;
+    std::vector<std::uint32_t> lookup_owners_; // the probe row of each ID
+    DataChunk lookup_batch_;
+    DataChunk looked_;
+    std::vector<std::uint32_t> looked_owner_;
+    std::vector<std::uint32_t> looked_begin_;
+    std::vector<std::uint32_t> looked_end_;
     KeyFilter key_filter_; // given to the probe side's scan, if filtering_
     bool filter_tried_ = false;
     bool filtering_ = false;

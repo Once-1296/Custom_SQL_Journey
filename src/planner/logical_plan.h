@@ -332,6 +332,10 @@ public:
     // for a semi or anti join, whose sides can't simply be swapped.
     bool BuildLeft() const noexcept { return build_left_; }
     void SetBuildLeft(bool build_left) noexcept { build_left_ = build_left; }
+    // An index of the right side's table (a scan) to look each left row's key up in, instead of
+    // hashing the whole table, when the left side is small (planner/optimizer.h).
+    TableIndex *LookupIndex() const noexcept { return lookup_index_; }
+    void SetLookupIndex(TableIndex *index) noexcept { lookup_index_ = index; }
     // Null for a cross join.
     const BoundExpr *Condition() const noexcept { return condition_.get(); }
     ExprPtr &MutableCondition() noexcept { return condition_.Get(); }
@@ -344,6 +348,7 @@ public:
 private:
     JoinKind join_;
     bool build_left_ = false;
+    TableIndex *lookup_index_ = nullptr;
     ExprSlot condition_;
 };
 

@@ -255,7 +255,44 @@ each only once the benchmarks show the gain.
    what MapSQL needs to beat every rival on it: top-N, index-order scans, index nested-loop
    joins with LIMIT, the commit path (Linux-specific where it pays).
 10. **Hardening** (`v3/part_10`): the long differential, crash and fuzzing campaigns; security
-    review; compatibility tests; a statement timeout and interrupt.
+    review; compatibility tests; a statement timeout and interrupt; and (the user, 2026-12-30)
+    **a larger social dataset**: the social suite at ten times Super User's size (about 15M
+    users, 100M follows, 30M likes, generated like `social.py`'s), with more detailed queries
+    (feeds of users who follow thousands, threads of thousands of comments, trending by hour,
+    unread counts) and many writers through the server, against every rival.
+
+### The rest of v3, in sessions (re-planned by the user's request, 2026-12-30)
+
+What is left is more than one session's work, so it is split into five. Each session ends by
+committing, updating `HANDOFF.md` and its prompt, and recording its fixes and major changes in
+the dashboard's change log (see the last session), so the next starts from the files alone.
+
+| Session | Work | Ends with |
+|---|---|---|
+| A (2026-12-30) | Part 9.5 (done: decorrelation, join ordering, the new hash join, parallel joins, key filters, wide DECIMALs, top-N); its gate on TPC-H scale 10 and Super User; Part 9.6 begun: the social suite (`social.py`, `run.py social`), index joins | 9.5 committed and gated; 9.6's first commit; handoff |
+| B | Part 9.6 finished: scans in index order that stop at a LIMIT (timelines, followers, a tag's posts), the commit path (MapSQL commits at 3.5 ms against PostgreSQL's 1.5 ms: count its syscalls first; Linux paths if they pay), many writers through the server, bulk loads; the social suite at Super User's size against every rival; the synthetic gate and GCC 14 instruction counts; push 9.5 and 9.6 for CI (ask first) | 9.6 committed, gated, pushed |
+| C | Part 10: statement timeout and `mapsql_interrupt`; the long differential, crash and fuzzing campaigns (in the background); the security review of everything v3 changed; 2.x file fixtures; the larger social dataset and its suite; gate; push for CI | Part 10 committed, pushed |
+| D | The final v3.0 benchmark run (every suite, every engine, 1 and 16 cores); the dashboard's final results and change log; the docs (v3.9b in `HANDOFF.md`); the release plan shown to the user | docs committed; release plan awaiting the user's yes |
+| E | The v3.0.0 release once the user says yes (packages with automatic publishing, the site, tags); clean-up (worktrees, `/mnt/test_bench/mapsql-v3/`, the sleep blocker); the v3.1 handoff (AI-era data) for the user to approve | 3.0.0 released; v3.1 planned |
+
+The runs that take longest, and where they fall (times on this machine):
+
+| Run | Time | Session |
+|---|---|---|
+| TPC-H scale 10: generate (20 s) and load DuckDB and both MapSQL layouts | ~35 min (the column layout's 20 of them) | A, D |
+| TPC-H scale 10 queries, MapSQL alone, 1 and 16 cores, two passes | ~15 min | A |
+| TPC-H scale 10 with every engine (SQLite and PostgreSQL loads add ~10 min; SQLite's queries alone run ~1 h, five of them to the 5-minute timeout) | ~2–2.5 h | D |
+| Super User: queries of every engine (databases already loaded) | ~30 min | A, B, D |
+| Social at Super User's size: load every engine, then the reads and writes (2,000 commits per write, per engine) | ~1 h | B, D |
+| Social at ten times that (Part 10): generate, load every engine, run | ~3–4 h | C, D |
+| Synthetic suites (`bench_stages.sh`, two interleaved rounds, 1M rows) | ~45 min | B, C, D |
+| GCC 14 instruction counts in Docker (`tools/perf/ci14/run.sh check`) | ~25 min | B, C |
+| Part 10's campaigns: differential and crash at `MAPSQL_TEST_SCALE`, fuzzers | 2–4 h, in the background | C |
+| `tools/verify.sh` before each push | ~15 min | B, C, D |
+
+The test bench (`/mnt/test_bench/mapsql-v3/`) holds ~100 GB of its 124: TPC-H scale 10's text
+files go once loaded, and the larger social dataset needs scale 10's databases gone first (they
+can be loaded again in session D).
 
 The goals these serve (the user, 2026-12-29): faster than every rival on social-media workloads
 (v3.0) and AI-era data (v3.1: vectors, similarity and hybrid search, agent memory); within 2×
@@ -511,3 +548,19 @@ part; Linux-specific paths where they pay, Windows and macOS kept working.
   18-digit DECIMAL sums), and those that do run 5–200× behind DuckDB: the work of Part 9.5.
   Against Part 6 (the last push): a median of 1.14 over 74 timed workloads; instructions level
   with Part 8.
+- **v3 Part 9.5: done, gate in progress** (branch `v3/part_9_5`, 2026-12-30). The planner and
+  joins TPC-H needed: correlated EXISTS, NOT EXISTS and scalar aggregates become semi, anti and
+  left joins; joins are ordered from row counts and unique keys, the smaller side hashed; a new
+  hash join (a chained table probed a batch at a time) that also runs in parallel under
+  aggregates, build sides read in parallel; one-column joins hand their keys to the probe
+  side's scan as a bit filter; ORDER BY ... LIMIT keeps only the rows it needs; sums of DECIMALs
+  have 38 digits (128-bit, `common/int128.h`). At scale 1 every TPC-H query finishes, every
+  answer matches SQLite's (DuckDB's where SQLite times out), and each is within 2× of the best of
+  SQLite and PostgreSQL at the same core count, most of them ahead (Q9 3× faster than both at 1
+  and 16 cores; Q2 the closest, 1.8× SQLite at one core).
+- **v3 Part 9.6: begun** (on `v3/part_9_5` for now). The social suite (`social.py`: Super User's
+  users, posts and comments with a made-up follow graph, likes, tags and notifications; 18
+  reads and writes in `run.py social`), and index joins: a join whose other side is small looks
+  its keys up in an index instead of hashing the table (a post's thread 150× faster at the
+  sample's size; home feeds and followers still 1.5× behind SQLite).
+

@@ -1,0 +1,173 @@
+{
+ "about": "Fixes and major changes in v3, one row each; every session appends its own and fills in commits. The dashboard's change log (session D) reads this file.",
+ "rows": [
+  {
+   "part": "1",
+   "kind": "change",
+   "what": "Profiling harness: mapsql_profile, Cachegrind counts in CI, DuckDB and PostgreSQL in the bench",
+   "effect": "\u2014",
+   "commit": "fcd6d816"
+  },
+  {
+   "part": "2",
+   "kind": "fix",
+   "what": "Maps replaced, not cleared, after big transactions",
+   "effect": "lookups after a 1M-row load back to full speed",
+   "commit": "1f4254f1"
+  },
+  {
+   "part": "2",
+   "kind": "change",
+   "what": "3-lane CRC32C, open-addressing page table, B+tree key-length hint",
+   "effect": "",
+   "commit": "1f4254f1"
+  },
+  {
+   "part": "3",
+   "kind": "change",
+   "what": "In-place UPDATE when no indexed column changes",
+   "effect": "updates 2\u20135\u00d7",
+   "commit": "6be5c649"
+  },
+  {
+   "part": "4",
+   "kind": "change",
+   "what": "One-pointer Status; batched index fetches",
+   "effect": "index ranges \u221278% instructions",
+   "commit": "85084588"
+  },
+  {
+   "part": "5",
+   "kind": "change",
+   "what": "Parse once on prepare; no token hash-consing",
+   "effect": "",
+   "commit": "2f3b3ffc"
+  },
+  {
+   "part": "6",
+   "kind": "change",
+   "what": "Parallel scans under aggregates; one-key GROUP BY table",
+   "effect": "column GROUP BY ~6\u00d7 at 16 threads",
+   "commit": "9f3e027e"
+  },
+  {
+   "part": "6",
+   "kind": "fix",
+   "what": "Status owns a plain pointer (GCC 14 inlining)",
+   "effect": "row scans \u22123.9% instructions in CI",
+   "commit": "4a29c980"
+  },
+  {
+   "part": "7",
+   "kind": "change",
+   "what": "Index entries keep the row ID once; --gc-sections; MAPSQL_OMIT_NETWORK",
+   "effect": "indexes \u221210% space, library \u22125% (\u221212% without network)",
+   "commit": "5bb8c3f7"
+  },
+  {
+   "part": "8",
+   "kind": "change",
+   "what": "Allocations out of the hot paths; counted-only DML",
+   "effect": "lookup 23\u21925 allocations, loads +48\u201364%",
+   "commit": "c28e9850"
+  },
+  {
+   "part": "8",
+   "kind": "change",
+   "what": "WAL frames written together; checkpoint runs",
+   "effect": "bulk-load kernel time \u221235%",
+   "commit": "d365ee58"
+  },
+  {
+   "part": "9",
+   "kind": "fix",
+   "what": "Text DECIMALs bound with one type per scale",
+   "effect": "TPC-H lineitem load 2\u00d7",
+   "commit": "965e3a9d"
+  },
+  {
+   "part": "9",
+   "kind": "fix",
+   "what": "OR factoring",
+   "effect": "TPC-H Q19 1,100\u00d7 at scale 0.01",
+   "commit": "6dedfff0"
+  },
+  {
+   "part": "9",
+   "kind": "change",
+   "what": "Real-data benchmark: TPC-H SF10, Super User, bindings vs each language's SQLite",
+   "effect": "",
+   "commit": "32d577e8"
+  },
+  {
+   "part": "9.5",
+   "kind": "fix",
+   "what": "Correlated EXISTS / NOT EXISTS / scalar aggregates as joins",
+   "effect": "Q2, Q4, Q17, Q20\u2013Q22 now finish",
+   "commit": "f2e58603"
+  },
+  {
+   "part": "9.5",
+   "kind": "fix",
+   "what": "Join ordering from row counts and unique keys",
+   "effect": "Q8, Q9 now finish; Q5 7.5 s \u2192 0.48 s (SF1)",
+   "commit": "f2e58603"
+  },
+  {
+   "part": "9.5",
+   "kind": "fix",
+   "what": "DECIMAL sums of 38 digits (128-bit)",
+   "effect": "Q1, Q11 now finish",
+   "commit": "f2e58603"
+  },
+  {
+   "part": "9.5",
+   "kind": "change",
+   "what": "New hash join: chained table, batch probing, semi/anti, either side hashed",
+   "effect": "",
+   "commit": "f2e58603"
+  },
+  {
+   "part": "9.5",
+   "kind": "change",
+   "what": "Parallel hash joins and parallel build sides",
+   "effect": "Q3 0.22 \u2192 0.05 s at 16 cores (SF1)",
+   "commit": "f2e58603"
+  },
+  {
+   "part": "9.5",
+   "kind": "change",
+   "what": "Key filters from hash joins into probe-side scans",
+   "effect": "Q17 0.48 \u2192 0.12 s, Q2 0.065 \u2192 0.034 s (SF1)",
+   "commit": "pending"
+  },
+  {
+   "part": "9.5",
+   "kind": "change",
+   "what": "Top-N for ORDER BY \u2026 LIMIT",
+   "effect": "",
+   "commit": "pending"
+  },
+  {
+   "part": "9.5",
+   "kind": "fix",
+   "what": "OR across tables also filters each table",
+   "effect": "Q7 0.92 \u2192 0.24 s (SF1)",
+   "commit": "f2e58603"
+  },
+  {
+   "part": "9.6",
+   "kind": "change",
+   "what": "Social suite (social.py, run.py social)",
+   "effect": "",
+   "commit": "pending"
+  },
+  {
+   "part": "9.6",
+   "kind": "change",
+   "what": "Index nested-loop joins",
+   "effect": "a post's thread 2.17 \u2192 0.014 s (sample)",
+   "commit": "pending"
+  }
+ ]
+}

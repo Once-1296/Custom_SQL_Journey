@@ -102,6 +102,8 @@ public:
 
     // Copies row `from` of `source`, which has the same physical type, to row `to`.
     void CopyRow(const Vector &source, std::size_t from, std::size_t to);
+    // The same, taking a string's memory rather than copying it (`source`'s row is left empty).
+    void MoveRow(Vector &source, std::size_t from, std::size_t to);
     void AppendRow(const Vector &source, std::size_t row);
 
 private:

@@ -1,0 +1,142 @@
+# Index joins (planner/optimizer.h): when one side of a join is small and the other a table
+# with an index on the join key, each small side's row looks its key up in the index
+# instead of the whole table being hashed. The answers must be a hash join's: the expected
+# rows are SQLite's. EXPLAIN shows `USING INDEX`.
+
+statement ok
+CREATE TABLE d (v INTEGER)
+
+statement ok
+INSERT INTO d VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)
+
+statement ok
+CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, region INTEGER)
+
+statement ok
+INSERT INTO users SELECT a.v * 100 + b.v * 10 + c.v, 'user ' || CAST(a.v * 100 + b.v * 10 + c.v AS TEXT), (a.v + b.v + c.v) % 4 FROM d a, d b, d c
+
+statement ok
+CREATE TABLE posts (id INTEGER PRIMARY KEY, author INTEGER, created TEXT, score INTEGER)
+
+statement ok
+INSERT INTO posts SELECT a.v * 1000 + b.v * 100 + c.v * 10 + e.v, CASE WHEN e.v = 9 THEN NULL ELSE (a.v * 1000 + b.v * 100 + c.v * 10 + e.v) % 997 END, '2024-0' || CAST(1 + e.v % 9 AS TEXT) || '-1' || CAST(c.v AS TEXT), (a.v * 7 + e.v) % 11 FROM d a, d b, d c, d e
+
+statement ok
+CREATE INDEX posts_by_author ON posts (author, created)
+
+statement ok
+CREATE TABLE follows (follower INTEGER, followee INTEGER, PRIMARY KEY (follower, followee))
+
+statement ok
+INSERT INTO follows SELECT u.id, (u.id * 7 + k.v * 13) % 1000 FROM users u, d k WHERE k.v < 3 + u.id % 4
+
+query T
+EXPLAIN SELECT p.id FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 42
+----
+Project p.id
+  InnerJoin ON (p.author = f.followee) USING INDEX posts_by_author
+    Scan follows AS f [followee] USING INDEX follows_pkey (follower = 42)
+    Scan posts AS p [id, author]
+
+
+query T
+EXPLAIN SELECT p.id, u.name FROM posts p JOIN users u ON u.id = p.author WHERE p.author = 5
+----
+Project p.id, u.name
+  InnerJoin ON (u.id = p.author) USING INDEX users_pkey
+    Scan posts AS p [id, author] USING INDEX posts_by_author (author = 5)
+    Scan users AS u [id, name]
+
+
+# A user's feed: the few people they follow, their posts found through the index.
+query IIT
+SELECT p.id, p.author, p.created FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 42 ORDER BY p.created DESC, p.id DESC LIMIT 8
+----
+3298	307	2024-09-19
+2288	294	2024-09-18
+6328	346	2024-09-12
+5318	333	2024-09-11
+4308	320	2024-09-10
+9267	294	2024-08-16
+3337	346	2024-08-13
+2327	333	2024-08-12
+
+query II
+SELECT count(*), sum(p.score) FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 7
+----
+54	274
+
+# The index side's own filters still apply, and the rest of the condition.
+query II
+SELECT p.id, p.score FROM follows f JOIN posts p ON p.author = f.followee AND p.score > f.followee % 5 WHERE f.follower = 42 AND p.created >= '2024-05' ORDER BY p.id
+----
+307	7
+346	6
+1317	3
+2314	7
+2327	10
+3298	7
+3337	6
+4308	3
+4334	10
+5305	7
+5318	10
+6328	6
+7325	10
+8296	7
+
+# Users found by their key, NULL keys finding nothing.
+query IT
+SELECT p.id, u.name FROM posts p JOIN users u ON u.id = p.author WHERE p.id BETWEEN 1000 AND 1012 ORDER BY p.id
+----
+1000	user 3
+1001	user 4
+1002	user 5
+1003	user 6
+1004	user 7
+1005	user 8
+1006	user 9
+1007	user 10
+1008	user 11
+1010	user 13
+1011	user 14
+1012	user 15
+
+query IT
+SELECT p.id, u.name FROM posts p LEFT JOIN users u ON u.id = p.author WHERE p.id BETWEEN 1000 AND 1012 ORDER BY p.id
+----
+1000	user 3
+1001	user 4
+1002	user 5
+1003	user 6
+1004	user 7
+1005	user 8
+1006	user 9
+1007	user 10
+1008	user 11
+1009	NULL
+1010	user 13
+1011	user 14
+1012	user 15
+
+# Semi and anti joins look up whether a row has a match.
+query I
+SELECT count(*) FROM users u WHERE u.id < 30 AND EXISTS (SELECT 1 FROM posts p WHERE p.author = u.id AND p.score = 10)
+----
+11
+
+query I
+SELECT count(*) FROM users u WHERE u.id < 30 AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.author = u.id AND p.score = 10)
+----
+19
+
+# A key of another type is converted; one that can't equal any key finds nothing.
+query IT
+SELECT p.id, u.name FROM posts p JOIN users u ON u.id = p.score + 0.0 WHERE p.id BETWEEN 2000 AND 2005 ORDER BY p.id
+----
+2000	user 3
+2001	user 4
+2002	user 5
+2003	user 6
+2004	user 7
+2005	user 8

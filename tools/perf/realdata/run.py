@@ -6,7 +6,8 @@ on each, at one core and at all of them, each engine's answers checked against t
     tools/perf/realdata/run.py query DATASET WORK [--engines ...] [--threads 1,16]
         [--only NAME,...] [--timeout SECONDS]
 
-DATASET is superuser (tools/perf/realdata/superuser.py's tables) or tpch (tpch.py's). WORK
+DATASET is superuser (tools/perf/realdata/superuser.py's tables), tpch (tpch.py's) or social
+(social.py's, made from Super User's: a social network's reads and writes). WORK
 holds DATASET/ (its .tsv, schema.sql and indexes.sql), each engine's database and the results:
 WORK/results-DATASET.json, one entry per engine, core count and query. The driver is
 mapsql_realbench (the bench preset's build, which has DuckDB and PostgreSQL).
@@ -88,13 +89,144 @@ SUPERUSER = [
 ]
 
 
+# Writes: the values for each execution, made from SQLite's copy, and what undoes them once the
+# timed pass is done. Every row they add is dated 2024-04-08 or later.
+def new_posts(db):
+    authors = [r[0] for r in db.execute("SELECT DISTINCT author_id FROM posts ORDER BY 1")]
+    rng = random.Random(1)
+    return [(2_000_000_000 + i, a, f"2024-04-08T00:00:{i % 60:02d}.{i:03d}", f"post {i}", a)
+            for i, a in enumerate(rng.sample(authors, 2000))]
+
+
+def new_likes(db):
+    users = [r[0] for r in db.execute("SELECT id FROM users WHERE following > 0 ORDER BY 1")]
+    posts = [r[0] for r in db.execute("SELECT id FROM posts WHERE id % 7 = 0 ORDER BY 1")]
+    rng = random.Random(2)
+    chosen = set()
+    while len(chosen) < 2000:
+        pair = (rng.choice(users), rng.choice(posts))
+        if pair not in chosen and db.execute("SELECT 1 FROM likes WHERE user_id = ? AND "
+                                             "post_id = ?", pair).fetchone() is None:
+            chosen.add(pair)
+    return [(u, p, "2024-04-08T12:00:00.000", p) for u, p in sorted(chosen)]
+
+
+def new_follows(db):
+    users = [r[0] for r in db.execute("SELECT id FROM users WHERE posts > 0 ORDER BY 1")]
+    rng = random.Random(3)
+    chosen = set()
+    while len(chosen) < 2000:
+        a, b = rng.choice(users), rng.choice(users)
+        if a != b and (a, b) not in chosen and db.execute(
+                "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?",
+                (a, b)).fetchone() is None:
+            chosen.add((a, b))
+    return [(a, b, "2024-04-08T12:00:00.000", a, b) for a, b in sorted(chosen)]
+
+
+def new_comments(db):
+    posts = [r for r in db.execute("SELECT id, author_id FROM posts WHERE id % 5 = 0 ORDER BY 1")]
+    users = [r[0] for r in db.execute("SELECT id FROM users WHERE posts > 0 ORDER BY 1")]
+    rng = random.Random(4)
+    out = []
+    for i in range(2000):
+        post, author = rng.choice(posts)
+        user = rng.choice(users)
+        out.append((3_000_000_000 + i, post, user, "2024-04-08T13:00:00.000", f"comment {i}",
+                    post, 4_000_000_000 + i, author, user, post, "2024-04-08T13:00:00.000"))
+    return out
+
+
+SOCIAL = [
+    ("a user's profile",
+     "SELECT id, name, reputation, followers, following, posts FROM users WHERE id = ?",
+     "SELECT id FROM users", 2000),
+    ("a user's home feed",
+     "SELECT p.id, p.author_id, p.created, p.body, p.likes FROM follows f "
+     "JOIN posts p ON p.author_id = f.followee_id WHERE f.follower_id = ? "
+     "ORDER BY p.created DESC, p.id DESC LIMIT 50",
+     "SELECT DISTINCT follower_id FROM follows", 500),
+    ("a user's timeline",
+     "SELECT id, created, body, likes, replies FROM posts WHERE author_id = ? "
+     "ORDER BY created DESC, id DESC LIMIT 20",
+     "SELECT DISTINCT author_id FROM posts", 2000),
+    ("a post's thread",
+     "SELECT c.id, c.author_id, u.name, c.created, c.body FROM comments c "
+     "JOIN users u ON u.id = c.author_id WHERE c.post_id = ? ORDER BY c.created, c.id",
+     "SELECT DISTINCT post_id FROM comments", 2000),
+    ("a post's likes, and the viewer's",
+     "SELECT p.likes, (SELECT count(*) FROM likes l WHERE l.user_id = ? AND l.post_id = p.id) "
+     "FROM posts p WHERE p.id = ?",
+     "SELECT user_id, post_id FROM likes WHERE post_id % 10 = 0", 2000),
+    ("who liked a post, latest 20",
+     "SELECT l.user_id, u.name, l.created FROM likes l JOIN users u ON u.id = l.user_id "
+     "WHERE l.post_id = ? ORDER BY l.created DESC, l.user_id LIMIT 20",
+     "SELECT DISTINCT post_id FROM likes", 1000),
+    ("a user's latest followers",
+     "SELECT f.follower_id, u.name FROM follows f JOIN users u ON u.id = f.follower_id "
+     "WHERE f.followee_id = ? ORDER BY f.created DESC, f.follower_id LIMIT 20",
+     "SELECT DISTINCT followee_id FROM follows", 1000),
+    ("unread notifications",
+     "SELECT id, kind, actor_id, post_id, created FROM notifications "
+     "WHERE user_id = ? AND seen = 0 ORDER BY created DESC, id DESC LIMIT 20",
+     "SELECT DISTINCT user_id FROM notifications WHERE seen = 0", 2000),
+    ("a tag's latest posts",
+     "SELECT t.post_id, p.author_id, p.created, p.body FROM post_tags t "
+     "JOIN posts p ON p.id = t.post_id WHERE t.tag = ? "
+     "ORDER BY t.created DESC, t.post_id DESC LIMIT 20",
+     "SELECT DISTINCT tag FROM post_tags", 500),
+    ("who to follow (friends of friends)",
+     "SELECT f2.followee_id, count(*) FROM follows f1 "
+     "JOIN follows f2 ON f2.follower_id = f1.followee_id "
+     "WHERE f1.follower_id = ? AND f2.followee_id <> ? "
+     "GROUP BY f2.followee_id ORDER BY count(*) DESC, f2.followee_id LIMIT 10",
+     "SELECT follower_id, follower_id FROM (SELECT DISTINCT follower_id FROM follows) AS f", 200),
+    ("trending tags this week",
+     "SELECT tag, count(*) FROM post_tags WHERE created >= '2024-03-31' "
+     "GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 10", None, 1),
+    ("trending tags this month",
+     "SELECT tag, count(*) FROM post_tags WHERE created >= '2024-03-07' "
+     "GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 10", None, 1),
+    ("most followed users",
+     "SELECT id, name, followers FROM users ORDER BY followers DESC, id LIMIT 20", None, 1),
+    ("a new post",
+     "INSERT INTO posts (id, author_id, created, body, likes, replies) VALUES (?, ?, ?, ?, 0, 0);"
+     "UPDATE users SET posts = posts + 1 WHERE id = ?",
+     new_posts, 2000,
+     "DELETE FROM posts WHERE created >= '2024-04-08'"),
+    ("a like",
+     "INSERT INTO likes (user_id, post_id, created) VALUES (?, ?, ?);"
+     "UPDATE posts SET likes = likes + 1 WHERE id = ?",
+     new_likes, 2000,
+     "DELETE FROM likes WHERE created >= '2024-04-08'"),
+    ("a follow",
+     "INSERT INTO follows (follower_id, followee_id, created) VALUES (?, ?, ?);"
+     "UPDATE users SET following = following + 1 WHERE id = ?;"
+     "UPDATE users SET followers = followers + 1 WHERE id = ?",
+     new_follows, 2000,
+     "DELETE FROM follows WHERE created >= '2024-04-08'"),
+    ("a comment and its notification",
+     "INSERT INTO comments (id, post_id, author_id, created, body) VALUES (?, ?, ?, ?, ?);"
+     "UPDATE posts SET replies = replies + 1 WHERE id = ?;"
+     "INSERT INTO notifications (id, user_id, kind, actor_id, post_id, created, seen) "
+     "VALUES (?, ?, 'comment', ?, ?, ?, 0)",
+     new_comments, 2000,
+     "DELETE FROM comments WHERE created >= '2024-04-08';"
+     "DELETE FROM notifications WHERE created >= '2024-04-08'"),
+    ("mark notifications read",
+     "UPDATE notifications SET seen = 1 WHERE user_id = ? AND seen = 0",
+     "SELECT DISTINCT user_id FROM notifications WHERE seen = 0", 2000,
+     "UPDATE notifications SET seen = 0 WHERE created >= '2024-03-01'"),
+]
+
+
 def tpch_queries():
     from tpch import QUERIES  # tools/perf/realdata/tpch.py
     return [(f"Q{n}", sql, None, 1) for n, sql in QUERIES]
 
 
 def suite(dataset):
-    return SUPERUSER if dataset == "superuser" else tpch_queries()
+    return {"superuser": SUPERUSER, "social": SOCIAL}.get(dataset) or tpch_queries()
 
 
 class Postgres:
@@ -171,16 +303,19 @@ def load(args, work, postgres):
 
 
 def params(work, dataset, name, sql, count):
-    """`count` values of `sql`'s first column, sampled with a fixed seed from SQLite's copy."""
+    """`count` rows of `sql`'s values (one per ?, in order), sampled with a fixed seed from
+    SQLite's copy; or the rows the function `sql` makes from it (a write's new rows)."""
     path = work / "params" / f"{dataset}-{name.replace(' ', '_').replace(chr(39), '')}.tsv"
     if not path.exists():
         path.parent.mkdir(exist_ok=True)
         connection = sqlite3.connect(work / f"{dataset}-sqlite.sqlite")
-        values = [row[0] for row in connection.execute(sql + " ORDER BY 1")]
+        if callable(sql):
+            chosen = sql(connection)
+        else:
+            values = list(connection.execute(sql + " ORDER BY 1"))
+            chosen = random.Random(20261229).sample(values, min(count, len(values)))
         connection.close()
-        chosen = random.Random(20261229).sample(values, min(count, len(values)))
-        # A statement with two ? (none yet) would take the value twice.
-        path.write_text("".join(f"{value}\n" for value in chosen))
+        path.write_text("".join("\t".join(str(v) for v in row) + "\n" for row in chosen))
     return path
 
 
@@ -222,7 +357,7 @@ def query(args, work, postgres):
     queries = [q for q in suite(args.dataset) if not args.only or q[0] in args.only]
     sql_dir = work / "sql"
     sql_dir.mkdir(exist_ok=True)
-    for name, sql, values, count in queries:
+    for name, sql, values, count, *undo in queries:
         sql_path = sql_dir / f"{args.dataset}-{name.replace(' ', '_').replace(chr(39), '')}.sql"
         sql_path.write_text(sql + "\n")
         extra = [] if values is None else ["--params", str(params(work, args.dataset, name,
@@ -236,10 +371,17 @@ def query(args, work, postgres):
                 if (engine == "sqlite" and threads != args.threads[0]) or engine in timed_out:
                     continue
                 started = time.time()
-                result = drive(["--engine", engine, "--db",
-                                database(work, args.dataset, engine, postgres),
-                                "--threads", str(threads), "--query", str(sql_path),
-                                "--repeat", str(args.repeat), *extra], args.timeout)
+                db = database(work, args.dataset, engine, postgres)
+                # A write runs once, then is undone (untimed), so every engine and run starts
+                # from the same rows.
+                result = drive(["--engine", engine, "--db", db, "--threads", str(threads),
+                                "--query", str(sql_path),
+                                "--repeat", str(1 if undo else args.repeat), *extra], args.timeout)
+                if undo:
+                    undo_path = sql_dir / f"{sql_path.stem}-undo.sql"
+                    undo_path.write_text(undo[0] + "\n")
+                    drive(["--engine", engine, "--db", db, "--threads", "1", "--query",
+                           str(undo_path), "--repeat", "1"], args.timeout)
                 if (engine == "sqlite" or (engine == "duckdb" and reference is None)) and \
                         "error" not in result:
                     reference = {**result, "engine": engine}
@@ -269,7 +411,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=["load", "query"])
-    parser.add_argument("dataset", choices=["superuser", "tpch"])
+    parser.add_argument("dataset", choices=["superuser", "tpch", "social"])
     parser.add_argument("work", type=Path)
     parser.add_argument("--engines", default=",".join(ENGINES))
     parser.add_argument("--threads", default=f"1,{CORES}")

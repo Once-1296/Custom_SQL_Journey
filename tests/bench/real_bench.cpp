@@ -357,11 +357,12 @@ public:
     virtual void Exec(const std::string &sql) = 0;
     // Adds the rows of `path` to `table`; returns how many.
     virtual std::uint64_t Load(const TableSchema &table, const std::string &path) = 0;
-    // Prepares `sql` (in this engine's dialect), then runs it once per call of Run.
-    virtual void Prepare(const std::string &sql) = 0;
-    // Runs the prepared statement with `values`, adding its rows to `rows` (up to `max_rows`
-    // in all); returns how many rows it gave.
-    virtual std::uint64_t Run(const std::vector<std::string> &values,
+    // Prepares `sql` (in this engine's dialect), then runs it once per call of Run with the
+    // number it returns (0, 1, ... in the order statements are prepared).
+    virtual std::size_t Prepare(const std::string &sql) = 0;
+    // Runs prepared statement `which` with `values`, adding its rows to `rows` (up to
+    // `max_rows` in all); returns how many rows it gave.
+    virtual std::uint64_t Run(std::size_t which, const std::vector<std::string> &values,
                               std::vector<std::vector<Cell>> &rows, std::size_t max_rows) = 0;
     // The table's statement as this engine wants it.
     virtual std::string CreateTable(const TableSchema &table) { return table.sql; }
@@ -435,6 +436,10 @@ public:
     ~Mapsql() override
     {
         mapsql_finalize(stmt_);
+        for (mapsql_stmt *stmt : stmts_)
+        {
+            mapsql_finalize(stmt);
+        }
         mapsql_close(db_);
     }
 
@@ -469,7 +474,12 @@ public:
         {
             sql += i == 0 ? "?" : ", ?";
         }
-        Prepare(sql + ")");
+        mapsql_finalize(stmt_);
+        stmt_ = nullptr;
+        if (mapsql_prepare(db_, std::string(sql + ")").c_str(), &stmt_) != MAPSQL_OK)
+        {
+            Fail("MapSQL: loading " + table.name + ": " + mapsql_errmsg(db_));
+        }
         TsvReader reader(path);
         std::vector<std::optional<std::string>> fields;
         std::uint64_t rows = 0;
@@ -530,36 +540,37 @@ public:
         return rows;
     }
 
-    void Prepare(const std::string &sql) override
+    std::size_t Prepare(const std::string &sql) override
     {
-        mapsql_finalize(stmt_);
-        stmt_ = nullptr;
-        if (mapsql_prepare(db_, sql.c_str(), &stmt_) != MAPSQL_OK)
+        mapsql_stmt *stmt = nullptr;
+        if (mapsql_prepare(db_, sql.c_str(), &stmt) != MAPSQL_OK)
         {
             Fail("MapSQL: " + sql.substr(0, 200) + ": " + mapsql_errmsg(db_));
         }
+        stmts_.push_back(stmt);
+        return stmts_.size() - 1;
     }
 
-    std::uint64_t Run(const std::vector<std::string> &values, std::vector<std::vector<Cell>> &rows,
-                      std::size_t max_rows) override
+    std::uint64_t Run(std::size_t which, const std::vector<std::string> &values,
+                      std::vector<std::vector<Cell>> &rows, std::size_t max_rows) override
     {
-        mapsql_reset(stmt_);
+        mapsql_stmt *stmt = stmts_[which];
+        mapsql_reset(stmt);
         for (std::size_t i = 0; i < values.size(); ++i)
         {
             const int index = static_cast<int>(i) + 1;
             if (IsInteger(values[i]))
             {
-                mapsql_bind_int64(stmt_, index, std::strtoll(values[i].c_str(), nullptr, 10));
+                mapsql_bind_int64(stmt, index, std::strtoll(values[i].c_str(), nullptr, 10));
             }
             else
             {
-                mapsql_bind_text(stmt_, index, values[i].data(),
-                                 static_cast<int>(values[i].size()));
+                mapsql_bind_text(stmt, index, values[i].data(), static_cast<int>(values[i].size()));
             }
         }
         std::uint64_t count = 0;
         int code = 0;
-        while ((code = mapsql_step(stmt_)) == MAPSQL_ROW)
+        while ((code = mapsql_step(stmt)) == MAPSQL_ROW)
         {
             ++count;
             if (rows.size() >= max_rows)
@@ -567,30 +578,30 @@ public:
                 continue;
             }
             std::vector<Cell> &row = rows.emplace_back();
-            for (int c = 0; c < mapsql_column_count(stmt_); ++c)
+            for (int c = 0; c < mapsql_column_count(stmt); ++c)
             {
-                if (mapsql_column_is_null(stmt_, c))
+                if (mapsql_column_is_null(stmt, c))
                 {
                     row.emplace_back();
                     continue;
                 }
-                switch (mapsql_column_type(stmt_, c))
+                switch (mapsql_column_type(stmt, c))
                 {
                 case MAPSQL_TYPE_BOOLEAN:
                 case MAPSQL_TYPE_SMALLINT:
                 case MAPSQL_TYPE_INTEGER:
                 case MAPSQL_TYPE_BIGINT:
-                    row.emplace_back(static_cast<std::int64_t>(mapsql_column_int64(stmt_, c)));
+                    row.emplace_back(static_cast<std::int64_t>(mapsql_column_int64(stmt, c)));
                     break;
                 case MAPSQL_TYPE_REAL:
                 case MAPSQL_TYPE_DOUBLE:
-                    row.emplace_back(mapsql_column_double(stmt_, c));
+                    row.emplace_back(mapsql_column_double(stmt, c));
                     break;
                 case MAPSQL_TYPE_DECIMAL:
-                    row.push_back(NumberFromText(mapsql_column_text(stmt_, c), false));
+                    row.push_back(NumberFromText(mapsql_column_text(stmt, c), false));
                     break;
                 default:
-                    row.emplace_back(std::string(mapsql_column_text(stmt_, c)));
+                    row.emplace_back(std::string(mapsql_column_text(stmt, c)));
                     break;
                 }
             }
@@ -605,7 +616,8 @@ public:
 private:
     bool column_;
     mapsql_db *db_ = nullptr;
-    mapsql_stmt *stmt_ = nullptr;
+    mapsql_stmt *stmt_ = nullptr;      // loading's
+    std::vector<mapsql_stmt *> stmts_; // Prepare's
 };
 
 // --- SQLite
@@ -625,6 +637,10 @@ public:
     ~Sqlite() override
     {
         sqlite3_finalize(stmt_);
+        for (sqlite3_stmt *stmt : stmts_)
+        {
+            sqlite3_finalize(stmt);
+        }
         sqlite3_close(db_);
     }
 
@@ -657,7 +673,13 @@ public:
         {
             sql += i == 0 ? "?" : ", ?";
         }
-        Prepare(sql + ")");
+        sqlite3_finalize(stmt_);
+        stmt_ = nullptr;
+        if (sqlite3_prepare_v2(db_, std::string(sql + ")").c_str(), -1, &stmt_, nullptr) !=
+            SQLITE_OK)
+        {
+            Fail("SQLite: loading " + table.name + ": " + sqlite3_errmsg(db_));
+        }
         TsvReader reader(path);
         std::vector<std::optional<std::string>> fields;
         std::uint64_t rows = 0;
@@ -703,36 +725,38 @@ public:
         return rows;
     }
 
-    void Prepare(const std::string &sql) override
+    std::size_t Prepare(const std::string &sql) override
     {
-        sqlite3_finalize(stmt_);
-        stmt_ = nullptr;
-        if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt_, nullptr) != SQLITE_OK)
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
         {
             Fail("SQLite: " + sql.substr(0, 200) + ": " + sqlite3_errmsg(db_));
         }
+        stmts_.push_back(stmt);
+        return stmts_.size() - 1;
     }
 
-    std::uint64_t Run(const std::vector<std::string> &values, std::vector<std::vector<Cell>> &rows,
-                      std::size_t max_rows) override
+    std::uint64_t Run(std::size_t which, const std::vector<std::string> &values,
+                      std::vector<std::vector<Cell>> &rows, std::size_t max_rows) override
     {
-        sqlite3_reset(stmt_);
+        sqlite3_stmt *stmt = stmts_[which];
+        sqlite3_reset(stmt);
         for (std::size_t i = 0; i < values.size(); ++i)
         {
             const int index = static_cast<int>(i) + 1;
             if (IsInteger(values[i]))
             {
-                sqlite3_bind_int64(stmt_, index, std::strtoll(values[i].c_str(), nullptr, 10));
+                sqlite3_bind_int64(stmt, index, std::strtoll(values[i].c_str(), nullptr, 10));
             }
             else
             {
-                sqlite3_bind_text(stmt_, index, values[i].data(),
-                                  static_cast<int>(values[i].size()), SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, index, values[i].data(), static_cast<int>(values[i].size()),
+                                  SQLITE_TRANSIENT);
             }
         }
         std::uint64_t count = 0;
         int code = 0;
-        while ((code = sqlite3_step(stmt_)) == SQLITE_ROW)
+        while ((code = sqlite3_step(stmt)) == SQLITE_ROW)
         {
             ++count;
             if (rows.size() >= max_rows)
@@ -740,23 +764,23 @@ public:
                 continue;
             }
             std::vector<Cell> &row = rows.emplace_back();
-            for (int c = 0; c < sqlite3_column_count(stmt_); ++c)
+            for (int c = 0; c < sqlite3_column_count(stmt); ++c)
             {
-                switch (sqlite3_column_type(stmt_, c))
+                switch (sqlite3_column_type(stmt, c))
                 {
                 case SQLITE_NULL:
                     row.emplace_back();
                     break;
                 case SQLITE_INTEGER:
-                    row.emplace_back(static_cast<std::int64_t>(sqlite3_column_int64(stmt_, c)));
+                    row.emplace_back(static_cast<std::int64_t>(sqlite3_column_int64(stmt, c)));
                     break;
                 case SQLITE_FLOAT:
-                    row.emplace_back(sqlite3_column_double(stmt_, c));
+                    row.emplace_back(sqlite3_column_double(stmt, c));
                     break;
                 default:
                     row.emplace_back(
-                        std::string(reinterpret_cast<const char *>(sqlite3_column_text(stmt_, c)),
-                                    static_cast<std::size_t>(sqlite3_column_bytes(stmt_, c))));
+                        std::string(reinterpret_cast<const char *>(sqlite3_column_text(stmt, c)),
+                                    static_cast<std::size_t>(sqlite3_column_bytes(stmt, c))));
                     break;
                 }
             }
@@ -770,7 +794,8 @@ public:
 
 private:
     sqlite3 *db_ = nullptr;
-    sqlite3_stmt *stmt_ = nullptr;
+    sqlite3_stmt *stmt_ = nullptr;      // loading's
+    std::vector<sqlite3_stmt *> stmts_; // Prepare's
 };
 
 #ifdef MAPSQL_BENCH_DUCKDB
@@ -790,9 +815,9 @@ public:
     }
     ~Duckdb() override
     {
-        if (prepared_)
+        for (duckdb_prepared_statement &stmt : stmts_)
         {
-            duckdb_destroy_prepare(&stmt_);
+            duckdb_destroy_prepare(&stmt);
         }
         duckdb_disconnect(&conn_);
         duckdb_close(&db_);
@@ -868,38 +893,37 @@ public:
         return rows;
     }
 
-    void Prepare(const std::string &sql) override
+    std::size_t Prepare(const std::string &sql) override
     {
-        if (prepared_)
+        duckdb_prepared_statement stmt = nullptr;
+        if (duckdb_prepare(conn_, sql.c_str(), &stmt) != DuckDBSuccess)
         {
-            duckdb_destroy_prepare(&stmt_);
-        }
-        if (duckdb_prepare(conn_, sql.c_str(), &stmt_) != DuckDBSuccess)
-        {
-            const std::string error = duckdb_prepare_error(stmt_);
+            const std::string error = duckdb_prepare_error(stmt);
             Fail("DuckDB: " + sql.substr(0, 200) + ": " + error);
         }
-        prepared_ = true;
+        stmts_.push_back(stmt);
+        return stmts_.size() - 1;
     }
 
-    std::uint64_t Run(const std::vector<std::string> &values, std::vector<std::vector<Cell>> &rows,
-                      std::size_t max_rows) override
+    std::uint64_t Run(std::size_t which, const std::vector<std::string> &values,
+                      std::vector<std::vector<Cell>> &rows, std::size_t max_rows) override
     {
+        duckdb_prepared_statement stmt = stmts_[which];
         for (std::size_t i = 0; i < values.size(); ++i)
         {
             const idx_t index = static_cast<idx_t>(i) + 1;
             if (IsInteger(values[i]))
             {
-                duckdb_bind_int64(stmt_, index, std::strtoll(values[i].c_str(), nullptr, 10));
+                duckdb_bind_int64(stmt, index, std::strtoll(values[i].c_str(), nullptr, 10));
             }
             else
             {
-                duckdb_bind_varchar_length(stmt_, index, values[i].data(),
+                duckdb_bind_varchar_length(stmt, index, values[i].data(),
                                            static_cast<idx_t>(values[i].size()));
             }
         }
         duckdb_result result;
-        if (duckdb_execute_prepared(stmt_, &result) != DuckDBSuccess)
+        if (duckdb_execute_prepared(stmt, &result) != DuckDBSuccess)
         {
             const std::string error = duckdb_result_error(&result);
             duckdb_destroy_result(&result);
@@ -956,8 +980,7 @@ public:
 private:
     duckdb_database db_ = nullptr;
     duckdb_connection conn_ = nullptr;
-    duckdb_prepared_statement stmt_ = nullptr;
-    bool prepared_ = false;
+    std::vector<duckdb_prepared_statement> stmts_;
 };
 #endif
 
@@ -1066,28 +1089,30 @@ public:
         return rows;
     }
 
-    void Prepare(const std::string &sql) override
+    std::size_t Prepare(const std::string &sql) override
     {
-        PQclear(PQexec(conn_, "DEALLOCATE ALL"));
-        PGresult *result = PQprepare(conn_, "q", sql.c_str(), 0, nullptr);
+        const std::string name = "q" + std::to_string(prepared_++);
+        PGresult *result = PQprepare(conn_, name.c_str(), sql.c_str(), 0, nullptr);
         const bool ok = PQresultStatus(result) == PGRES_COMMAND_OK;
         PQclear(result);
         if (!ok)
         {
             Fail("PostgreSQL: " + sql.substr(0, 200) + ": " + PQerrorMessage(conn_));
         }
+        return prepared_ - 1;
     }
 
-    std::uint64_t Run(const std::vector<std::string> &values, std::vector<std::vector<Cell>> &rows,
-                      std::size_t max_rows) override
+    std::uint64_t Run(std::size_t which, const std::vector<std::string> &values,
+                      std::vector<std::vector<Cell>> &rows, std::size_t max_rows) override
     {
         std::vector<const char *> texts;
         for (const std::string &value : values)
         {
             texts.push_back(value.c_str());
         }
-        PGresult *result = PQexecPrepared(conn_, "q", static_cast<int>(texts.size()), texts.data(),
-                                          nullptr, nullptr, 0);
+        const std::string name = "q" + std::to_string(which);
+        PGresult *result = PQexecPrepared(conn_, name.c_str(), static_cast<int>(texts.size()),
+                                          texts.data(), nullptr, nullptr, 0);
         const ExecStatusType status = PQresultStatus(result);
         if (status != PGRES_TUPLES_OK && status != PGRES_COMMAND_OK)
         {
@@ -1133,6 +1158,7 @@ public:
 
 private:
     PGconn *conn_ = nullptr;
+    std::size_t prepared_ = 0;
 };
 #endif
 
@@ -1221,10 +1247,27 @@ std::vector<std::vector<std::string>> ReadParams(const std::string &path)
 void Query(Engine &engine, const std::string &sql_path, const std::string &params_path, int repeat,
            std::size_t max_rows)
 {
-    const std::string sql = engine.Dialect(Trim(Statements(ReadFile(sql_path)).at(0)));
+    // Several statements run as one transaction per execution, each taking its `?`s' values
+    // from the line in turn (a like: the row, then its post's counter).
+    std::vector<std::string> statements;
+    for (const std::string &statement : Statements(ReadFile(sql_path)))
+    {
+        if (!Trim(statement).empty())
+        {
+            statements.push_back(Trim(statement));
+        }
+    }
     std::vector<std::vector<std::string>> params =
         params_path.empty() ? std::vector<std::vector<std::string>>{{}} : ReadParams(params_path);
-    engine.Prepare(sql);
+    std::vector<std::size_t> counts;
+    for (const std::string &statement : statements)
+    {
+        engine.Prepare(engine.Dialect(statement));
+        counts.push_back(
+            static_cast<std::size_t>(std::count(statement.begin(), statement.end(), '?')));
+    }
+    const bool transaction = statements.size() > 1;
+    std::vector<std::string> part;
     std::vector<double> times;
     std::vector<std::vector<Cell>> rows;
     std::uint64_t count = 0;
@@ -1235,7 +1278,21 @@ void Query(Engine &engine, const std::string &sql_path, const std::string &param
         const double start = Now();
         for (const std::vector<std::string> &values : params)
         {
-            count += engine.Run(values, rows, max_rows);
+            if (!transaction)
+            {
+                count += engine.Run(0, values, rows, max_rows);
+                continue;
+            }
+            engine.Exec("BEGIN");
+            std::size_t next = 0;
+            for (std::size_t which = 0; which < statements.size(); ++which)
+            {
+                part.assign(values.begin() + static_cast<long>(next),
+                            values.begin() + static_cast<long>(next + counts[which]));
+                next += counts[which];
+                count += engine.Run(which, part, rows, max_rows);
+            }
+            engine.Exec("COMMIT");
         }
         times.push_back(Now() - start);
     }

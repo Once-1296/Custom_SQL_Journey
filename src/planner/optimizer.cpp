@@ -968,6 +968,71 @@ PlanPtr PushDown(PlanPtr plan, std::vector<ExprPtr> conditions)
     return StopAt(std::move(plan), std::move(conditions));
 }
 
+// ----- Index joins ----------------------------------------------------------------------------
+//
+// A hash join reads its whole right side to hash it. When that side is a table scan and the
+// join's equalities give the first columns of one of its indexes, and the left side is small,
+// looking each left row's key up in the index reads only the rows that can match (a user's
+// home feed: the posts of the users they follow). The scan's filters still apply to the rows
+// found, and the whole condition decides the pairs.
+
+constexpr double kLookupsPerScan = 8; // a lookup costs about this many rows of a scan
+
+// The index of `scan`'s table whose leading columns the condition's equalities with the other
+// side give (all of a hash index's), the longest such prefix.
+TableIndex *LookupIndexFor(const ScanPlan &scan, const BoundExpr &condition,
+                           const std::vector<ColumnBinding> &other)
+{
+    std::vector<ExprPtr> parts;
+    SplitConjunction(condition.Clone(), parts);
+    std::vector<std::uint32_t> keyed; // the scan's columns an equality with the other side gives
+    for (const ExprPtr &part : parts)
+    {
+        const auto *equal = dyn_cast<BoundBinary>(part.get());
+        if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
+        {
+            continue;
+        }
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            const auto *ref = dyn_cast<BoundColumnRef>(&equal->Child(side));
+            const BindingSet used = Used(equal->Child(1 - side));
+            if (ref != nullptr && ref->Depth() == 0 && ref->Binding().table == scan.TableIndex() &&
+                ref->Binding().column != kRowIdColumn && !used.empty() && Covers(other, used) &&
+                !HasSubquery(equal->Child(1 - side)))
+            {
+                keyed.push_back(ref->Binding().column);
+            }
+        }
+    }
+    TableIndex *best = nullptr;
+    std::size_t best_length = 0;
+    for (const std::unique_ptr<TableIndex> &index : scan.GetTable().Indexes())
+    {
+        const IndexSchema &schema = index->Schema();
+        if (schema.kind == IndexKind::kZoneMap)
+        {
+            continue;
+        }
+        std::size_t length = 0;
+        while (length < schema.columns.size() &&
+               std::find(keyed.begin(), keyed.end(), schema.columns[length]) != keyed.end())
+        {
+            ++length;
+        }
+        if (schema.kind == IndexKind::kHash && length < schema.columns.size())
+        {
+            continue;
+        }
+        if (length > best_length)
+        {
+            best = index.get();
+            best_length = length;
+        }
+    }
+    return best;
+}
+
 // ----- Join ordering --------------------------------------------------------------------------
 //
 // The inner and cross joins of a query are put in an order from estimated row counts, instead of
@@ -1057,6 +1122,18 @@ bool CoversUniqueKey(const Table &table, const std::vector<std::uint32_t> &colum
     return false;
 }
 
+// Whether `column` is the first column of a B+tree or hash index of the table.
+bool LeadsAnIndex(const Table &table, std::uint32_t column)
+{
+    return std::any_of(table.Indexes().begin(), table.Indexes().end(),
+                       [&](const std::unique_ptr<TableIndex> &index)
+                       {
+                           const IndexSchema &schema = index->Schema();
+                           return schema.kind != IndexKind::kZoneMap && !schema.columns.empty() &&
+                                  schema.columns[0] == column;
+                       });
+}
+
 // The share of a scan's rows a filter keeps, roughly.
 double FilterShare(const BoundExpr &filter, const ScanPlan &scan)
 {
@@ -1072,13 +1149,19 @@ double FilterShare(const BoundExpr &filter, const ScanPlan &scan)
         case BinaryOp::kEqual:
         {
             const std::vector<const ScanPlan *> scans{&scan};
+            const double rows = static_cast<double>(scan.GetTable().RowCount());
             for (const BoundExpr *side : {&binary->Child(0), &binary->Child(1)})
             {
-                if (const auto column = ScanColumn(*side, scans);
-                    column && CoversUniqueKey(scan.GetTable(), {column->second}))
+                const auto column = ScanColumn(*side, scans);
+                if (column && CoversUniqueKey(scan.GetTable(), {column->second}))
                 {
-                    const double rows = static_cast<double>(scan.GetTable().RowCount());
                     return rows > 1 ? 1 / rows : 1;
+                }
+                // A column an index starts with was indexed to find a few rows by: a user's
+                // posts, a post's comments. Without statistics of its values, say 50.
+                if (column && LeadsAnIndex(scan.GetTable(), column->second) && rows > 500)
+                {
+                    return 50 / rows;
                 }
             }
             return 0.1;
@@ -1283,6 +1366,16 @@ struct JoinStep
     double cost = 0; // the rows of every join and hashed input below
 };
 
+std::vector<ExprPtr> CloneAll(const std::vector<ExprPtr> &exprs)
+{
+    std::vector<ExprPtr> copies;
+    for (const ExprPtr &expr : exprs)
+    {
+        copies.push_back(expr->Clone());
+    }
+    return copies;
+}
+
 // Joins two inputs with the conditions only they (together) read, hashing the smaller one
 // (the right side) unless `keep_sides`.
 JoinStep JoinTwo(JoinStep left, JoinStep right, std::vector<ExprPtr> &conditions, bool keep_sides)
@@ -1304,12 +1397,41 @@ JoinStep JoinTwo(JoinStep left, JoinStep right, std::vector<ExprPtr> &conditions
     }
     std::erase_if(conditions, [](const ExprPtr &condition) { return condition == nullptr; });
     const double rows = JoinRows(*left.plan, left.rows, *right.plan, right.rows, taken);
-    if (!keep_sides && left.rows < right.rows)
+    // A table scan with an index the equalities lead, joined with few rows, is better looked
+    // up (ChooseIndexJoins) than hashed: it goes on the right, the few rows on the left.
+    const auto looked_up = [&](const JoinStep &table, const JoinStep &few)
+    {
+        const auto *scan = dyn_cast<ScanPlan>(table.plan.get());
+        if (scan == nullptr || scan->Access() || on.empty())
+        {
+            return false;
+        }
+        const double table_rows = static_cast<double>(scan->GetTable().RowCount());
+        if (table_rows < kSmallJoin || few.rows * kLookupsPerScan > table_rows)
+        {
+            return false;
+        }
+        const ExprPtr condition = JoinConjunction(CloneAll(on));
+        return LookupIndexFor(*scan, *condition, few.plan->Bindings()) != nullptr;
+    };
+    if (!keep_sides && looked_up(left, right))
     {
         std::swap(left, right);
     }
-    // What the join makes, and the right side hashed (a row hashed costs about two probed).
-    const double cost = left.cost + right.cost + rows + left.rows + 2 * right.rows;
+    double cost = 0;
+    if (looked_up(right, left))
+    {
+        cost = left.cost + rows + kLookupsPerScan * left.rows;
+    }
+    else
+    {
+        if (!keep_sides && left.rows < right.rows)
+        {
+            std::swap(left, right);
+        }
+        // What the join makes, and the right side hashed (a row hashed costs about two probed).
+        cost = left.cost + right.cost + rows + left.rows + 2 * right.rows;
+    }
     const JoinKind kind = on.empty() ? JoinKind::kCross : JoinKind::kInner;
     return {std::make_unique<JoinPlan>(kind, std::move(left.plan), std::move(right.plan),
                                        JoinConjunction(std::move(on))),
@@ -1931,6 +2053,12 @@ std::optional<IndexAccess> ChooseAccess(const ScanPlan &scan,
 
 void ChooseIndexes(LogicalPlan &plan)
 {
+    // The table an index join looks rows up in is read only through that index.
+    if (const auto *join = dyn_cast<JoinPlan>(&plan); join != nullptr && join->LookupIndex())
+    {
+        ChooseIndexes(plan.MutableChild(0));
+        return;
+    }
     if (auto *scan = dyn_cast<ScanPlan>(&plan))
     {
         std::vector<const BoundExpr *> covered;
@@ -1946,6 +2074,41 @@ void ChooseIndexes(LogicalPlan &plan)
     }
 }
 
+void ChooseIndexJoins(LogicalPlan &plan)
+{
+    for (const PlanPtr &child : plan.Children())
+    {
+        ChooseIndexJoins(*child);
+    }
+    auto *join = dyn_cast<JoinPlan>(&plan);
+    if (join == nullptr || join->Condition() == nullptr || join->BuildLeft())
+    {
+        return;
+    }
+    switch (join->Join())
+    {
+    case JoinKind::kInner:
+    case JoinKind::kLeft:
+    case JoinKind::kSemi:
+    case JoinKind::kAnti:
+        break;
+    default:
+        return; // the right side's unmatched rows would need the whole table
+    }
+    const auto *scan = dyn_cast<ScanPlan>(&join->Child(1));
+    if (scan == nullptr || scan->Access())
+    {
+        return;
+    }
+    const double table_rows = static_cast<double>(scan->GetTable().RowCount());
+    const double left_rows = EstimateRows(join->Child(0));
+    if (table_rows < kSmallJoin || left_rows * kLookupsPerScan > table_rows)
+    {
+        return;
+    }
+    join->SetLookupIndex(LookupIndexFor(*scan, *join->Condition(), join->Child(0).Bindings()));
+}
+
 } // namespace
 
 PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
@@ -1958,6 +2121,7 @@ PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
     // Before pruning, so that a column only a filter the index applies needed isn't read.
     if (options.use_indexes)
     {
+        ChooseIndexJoins(*plan);
         ChooseIndexes(*plan);
     }
     Prune(*plan, AllOf(*plan));

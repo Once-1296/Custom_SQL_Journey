@@ -155,6 +155,18 @@ void Vector::CopyRow(const Vector &source, std::size_t from, std::size_t to)
     }
 }
 
+void Vector::MoveRow(Vector &source, std::size_t from, std::size_t to)
+{
+    if (physical_ == PhysicalType::kString && source.nulls_[from] == 0)
+    {
+        assert(source.physical_ == physical_);
+        nulls_[to] = 0;
+        strings_[to] = std::move(source.strings_[from]);
+        return;
+    }
+    CopyRow(source, from, to);
+}
+
 void Vector::AppendRow(const Vector &source, std::size_t row)
 {
     Resize(Size() + 1);

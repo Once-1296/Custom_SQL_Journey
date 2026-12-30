@@ -1,6 +1,7 @@
 #include "planner/logical_plan.h"
 
 #include "catalog/database.h"
+#include "index/table_index.h"
 
 namespace mapsql
 {
@@ -384,6 +385,10 @@ std::string JoinPlan::Describe() const
     if (build_left_)
     {
         text += " HASHING LEFT";
+    }
+    if (lookup_index_ != nullptr)
+    {
+        text += " USING INDEX " + lookup_index_->Schema().name;
     }
     return text;
 }
