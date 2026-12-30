@@ -5,7 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <memory>
+#include <thread>
 #include <vector>
 
 namespace mapsql
@@ -172,6 +174,64 @@ TEST_F(BufferPoolTest, AFailedReadLeavesThePoolUsable)
     EXPECT_FALSE(pool.IsCached(PageId(1)));
     EXPECT_TRUE(pool.FetchRead(PageId(1)).IsOk());
     EXPECT_TRUE(pool.FetchRead(PageId(2)).IsOk());
+    EXPECT_EQ(pool.PinnedFrameCount(), 0u);
+}
+
+// A parallel scan's workers: eight threads fetching pages 1 to 8 through four frames, so that
+// pages are read, shared and evicted while other threads hold and wait for them.
+TEST_F(BufferPoolTest, WhileSharedThreadsReadTheSamePagesAtOnce)
+{
+    PageFile plain(std::make_unique<MemoryFile>(bytes_), kPageSize); // thread-safe reads
+    BufferPool pool(plain, 4);
+    pool.SetShared(true);
+    constexpr int kThreads = 8;
+    constexpr int kFetches = 2000;
+    std::atomic<int> wrong = 0;
+    std::atomic<int> failed = 0;
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreads; ++t)
+    {
+        threads.emplace_back(
+            [&, t]
+            {
+                for (int i = 0; i < kFetches; ++i)
+                {
+                    const std::uint32_t id = 1 + static_cast<std::uint32_t>((i * 7 + t) % 8);
+                    Result<ReadGuard> page = pool.FetchRead(PageId(id));
+                    if (!page.IsOk())
+                    {
+                        // Every frame pinned by other threads at once: allowed, and rare.
+                        failed += page.GetStatus().Code() == ErrorCode::kResourceExhausted ? 0 : 1;
+                        continue;
+                    }
+                    wrong += page->Data()[kPageHeaderSize] == static_cast<std::byte>(id) ? 0 : 1;
+                }
+            });
+    }
+    for (std::thread &thread : threads)
+    {
+        thread.join();
+    }
+    pool.SetShared(false);
+    EXPECT_EQ(wrong, 0);
+    EXPECT_EQ(failed, 0);
+    EXPECT_EQ(pool.PinnedFrameCount(), 0u);
+    EXPECT_GT(pool.Stats().misses, 4u);
+    EXPECT_LE(pool.Stats().hits + pool.Stats().misses, std::uint64_t{kThreads} * kFetches);
+}
+
+TEST_F(BufferPoolTest, WhileSharedAFailedReadLeavesThePoolUsable)
+{
+    BufferPool pool(*file_, 2);
+    pool.SetShared(true);
+    faults_->FailOperations(FileOperation::kRead, 0, 1);
+    EXPECT_EQ(pool.FetchRead(PageId(1)).GetStatus().Code(), ErrorCode::kIoError);
+    EXPECT_FALSE(pool.IsCached(PageId(1)));
+    EXPECT_TRUE(pool.FetchRead(PageId(1)).IsOk());
+    EXPECT_TRUE(pool.FetchRead(PageId(1)).IsOk());
+    pool.SetShared(false);
+    EXPECT_EQ(pool.Stats().misses, 2u);
+    EXPECT_EQ(pool.Stats().hits, 1u);
     EXPECT_EQ(pool.PinnedFrameCount(), 0u);
 }
 

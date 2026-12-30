@@ -50,7 +50,11 @@ void Vector::Resize(std::size_t size)
         floats_.resize(size);
         break;
     case PhysicalType::kString:
-        strings_.resize(size);
+        // Never smaller: the strings past the end keep their memory for the next batch.
+        if (strings_.size() < size)
+        {
+            strings_.resize(size);
+        }
         break;
     }
 }
@@ -173,6 +177,33 @@ void Vector::AppendRow(const Vector &source, std::size_t row)
     CopyRow(source, row, Size() - 1);
 }
 
+void Vector::KeepRows(std::span<const std::uint32_t> rows)
+{
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const std::size_t from = rows[i];
+        assert(from >= i && from < Size());
+        if (from == i)
+        {
+            continue;
+        }
+        nulls_[i] = nulls_[from];
+        switch (physical_)
+        {
+        case PhysicalType::kInteger:
+            integers_[i] = integers_[from];
+            break;
+        case PhysicalType::kFloat:
+            floats_[i] = floats_[from];
+            break;
+        case PhysicalType::kString:
+            strings_[i].swap(strings_[from]); // the dropped row's memory moves back
+            break;
+        }
+    }
+    Resize(rows.size());
+}
+
 void DataChunk::Initialize(std::span<const LogicalType> types)
 {
     columns.clear();
@@ -230,6 +261,15 @@ void DataChunk::AppendRow(const DataChunk &source, std::size_t row)
         columns[i].AppendRow(source.columns[i], row);
     }
     ++size;
+}
+
+void DataChunk::KeepRows(std::span<const std::uint32_t> rows)
+{
+    for (Vector &column : columns)
+    {
+        column.KeepRows(rows);
+    }
+    size = rows.size();
 }
 
 void AppendKey(const Vector &vector, std::size_t row, std::string &key)

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -41,6 +42,7 @@ Status EndOfFile(std::uint64_t offset, std::size_t length)
 
 Status MemoryFile::ReadAt(std::uint64_t offset, std::span<std::byte> out)
 {
+    const std::shared_lock lock(mutex_);
     if (offset > bytes_->size() || out.size() > bytes_->size() - offset)
     {
         return EndOfFile(offset, out.size());
@@ -56,6 +58,7 @@ Status MemoryFile::WriteAt(std::uint64_t offset, std::span<const std::byte> data
         return Status(ErrorCode::kIoError, "write past the largest possible file size");
     }
     const std::size_t end = static_cast<std::size_t>(offset) + data.size();
+    const std::lock_guard lock(mutex_);
     if (end > bytes_->size())
     {
         bytes_->resize(end);
@@ -66,11 +69,13 @@ Status MemoryFile::WriteAt(std::uint64_t offset, std::span<const std::byte> data
 
 Result<std::uint64_t> MemoryFile::Size()
 {
+    const std::shared_lock lock(mutex_);
     return static_cast<std::uint64_t>(bytes_->size());
 }
 
 Status MemoryFile::Truncate(std::uint64_t size)
 {
+    const std::lock_guard lock(mutex_);
     bytes_->resize(static_cast<std::size_t>(size));
     return Status::Ok();
 }

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <shared_mutex>
 #include <span>
 #include <string>
 #include <vector>
@@ -13,7 +14,9 @@ namespace mapsql
 {
 
 // A file of bytes, read and written at any offset: a file on disk, or one in memory for tests.
-// Every failure is reported as a Status, usually kIoError. Not thread-safe.
+// Every failure is reported as a Status, usually kIoError. ReadAt may be called from several
+// threads at once, also while one thread writes elsewhere in the file (the page store reads the
+// database file without its mutex); nothing else is thread-safe.
 class File
 {
 public:
@@ -84,6 +87,7 @@ public:
 
 private:
     std::shared_ptr<Bytes> bytes_;
+    std::shared_mutex mutex_; // a write may move the bytes
 };
 
 } // namespace mapsql

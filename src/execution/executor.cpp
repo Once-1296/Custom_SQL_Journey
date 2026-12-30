@@ -25,36 +25,60 @@ namespace
 
 using OperatorPtr = std::unique_ptr<PhysicalOperator>;
 
+// Gives `out` a column of `size` NULLs for each of `input`'s columns, keeping the memory of the
+// vectors `out` has when they are of the same types (a string's too, for the next batch).
+void ShapeLike(const DataChunk &input, std::size_t size, DataChunk &out)
+{
+    bool same = out.columns.size() == input.columns.size();
+    for (std::size_t c = 0; same && c < input.columns.size(); ++c)
+    {
+        same = out.columns[c].Type() == input.columns[c].Type();
+    }
+    if (!same)
+    {
+        out.columns.clear();
+        for (const Vector &column : input.columns)
+        {
+            out.columns.emplace_back(column.Type());
+        }
+    }
+    for (Vector &column : out.columns)
+    {
+        column.Reset(size);
+    }
+    out.size = size;
+}
+
 // Copies rows `rows` of `input` (in that order) into `out`, replacing its contents.
 void Gather(const DataChunk &input, std::span<const std::uint32_t> rows, DataChunk &out)
 {
-    out.columns.clear();
-    for (const Vector &column : input.columns)
+    assert(&input != &out);
+    ShapeLike(input, rows.size(), out);
+    for (std::size_t c = 0; c < input.columns.size(); ++c)
     {
-        Vector copy(column.Type(), rows.size());
+        const Vector &column = input.columns[c];
+        Vector &copy = out.columns[c];
         for (std::size_t i = 0; i < rows.size(); ++i)
         {
             copy.CopyRow(column, rows[i], i);
         }
-        out.columns.push_back(std::move(copy));
     }
-    out.size = rows.size();
 }
 
 // Copies rows `begin` to `end` (not included) of `input` into `out`, replacing its contents.
 void GatherRange(const DataChunk &input, std::size_t begin, std::size_t end, DataChunk &out)
 {
-    out.columns.clear();
-    for (const Vector &column : input.columns)
+    assert(&input != &out);
+    ShapeLike(input, end - begin, out);
+    for (std::size_t c = 0; c < input.columns.size(); ++c)
     {
-        Vector copy(column.Type(), end - begin);
+        const Vector &column = input.columns[c];
+        Vector &copy = out.columns[c];
         for (std::size_t i = begin; i < end; ++i)
         {
             copy.CopyRow(column, i, i - begin);
         }
-        out.columns.push_back(std::move(copy));
     }
-    out.size = end - begin;
 }
 
 // Copies the rows `rows` selects of `input` into `out`, replacing its contents.
@@ -691,8 +715,7 @@ private:
         }
         if (!rows.IsAll())
         {
-            DataChunk all = std::move(out);
-            Gather(all, rows.List(), out);
+            out.KeepRows(rows.List());
         }
         return true;
     }

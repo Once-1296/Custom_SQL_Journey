@@ -284,12 +284,19 @@ std::uint64_t PageStore::FrameAt(PageId id, std::uint64_t version) const
 
 Status PageStore::ReadPage(Snapshot snapshot, PageId id, std::span<std::byte> out)
 {
-    const std::lock_guard lock(mutex_);
-    MAPSQL_RETURN_IF_ERROR(failure_);
-    if (const std::uint64_t frame = FrameAt(id, snapshot.version); frame != 0)
     {
-        return wal_->Read(FrameIndex(frame), id, out);
+        const std::lock_guard lock(mutex_);
+        MAPSQL_RETURN_IF_ERROR(failure_);
+        if (const std::uint64_t frame = FrameAt(id, snapshot.version); frame != 0)
+        {
+            return wal_->Read(FrameIndex(frame), id, out);
+        }
     }
+    // From the database file, without the mutex, so that readers on several threads (a parallel
+    // scan's, other connections') wait for each other's reads no more than the disk makes them.
+    // No one changes this page there meanwhile: a checkpoint only writes pages committed at or
+    // before the oldest snapshot in use, which isn't newer than this one, and the lookup above
+    // would have found such a page in the log.
     return file_->ReadPage(id, out);
 }
 

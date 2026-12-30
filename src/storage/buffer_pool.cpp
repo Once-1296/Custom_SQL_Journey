@@ -78,11 +78,10 @@ template <Access kAccess>
 Result<PageGuard<kAccess>> BufferPool::Fetch(PageId id, bool read_file)
 {
     assert(id.IsValid() && id.Value() != 0 && "page 0 doesn't go through the buffer pool");
-    constexpr bool kWrite = kAccess == Access::kWrite;
-    std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
+    [[maybe_unused]] constexpr bool kWrite = kAccess == Access::kWrite;
     if (shared_)
     {
-        lock.lock();
+        return FetchShared<kAccess>(id, read_file);
     }
     FrameId frame_id = page_table_.Find(id);
     if (frame_id.IsValid())
@@ -118,15 +117,91 @@ Result<PageGuard<kAccess>> BufferPool::Fetch(PageId id, bool read_file)
         frames_[frame_id.Value()].page = id;
         page_table_.Insert(id, frame_id);
     }
+    return Pin<kAccess>(frame_id, id);
+}
+
+template <Access kAccess>
+PageGuard<kAccess> BufferPool::Pin(FrameId frame_id, PageId id) noexcept
+{
     Frame &frame = frames_[frame_id.Value()];
-    ++frame.pins;
-    frame.referenced = true;
-    if constexpr (kWrite)
+    frame.pins.fetch_add(1);
+    frame.referenced.store(true, std::memory_order_relaxed);
+    if constexpr (kAccess == Access::kWrite)
     {
         frame.writer = true;
         frame.dirty = true;
     }
     return PageGuard<kAccess>(this, frame_id, id, FrameData(frame_id));
+}
+
+template <Access kAccess>
+Result<PageGuard<kAccess>> BufferPool::FetchShared(PageId id, bool read_file)
+{
+    if (read_file && kAccess == Access::kRead)
+    {
+        // A cached page under the shared lock: eviction, which takes it exclusively, can't take
+        // the frame before it is pinned.
+        const std::shared_lock shared(mutex_);
+        if (const FrameId frame_id = page_table_.Find(id);
+            frame_id.IsValid() && !frames_[frame_id.Value()].loading)
+        {
+            shared_hits_.fetch_add(1, std::memory_order_relaxed);
+            return Pin<kAccess>(frame_id, id);
+        }
+    }
+    std::unique_lock lock(mutex_);
+    FrameId frame_id = page_table_.Find(id);
+    while (frame_id.IsValid() && frames_[frame_id.Value()].loading)
+    {
+        // Another thread is reading it: wait, then look again (the read may have failed).
+        loaded_.wait(lock);
+        frame_id = page_table_.Find(id);
+    }
+    if (frame_id.IsValid())
+    {
+        if (read_file)
+        {
+            ++stats_.hits;
+        }
+        else
+        {
+            std::ranges::fill(FrameData(frame_id), std::byte{0});
+        }
+        return Pin<kAccess>(frame_id, id);
+    }
+    MAPSQL_ASSIGN_OR_RETURN(frame_id, TakeFrame());
+    Frame &frame = frames_[frame_id.Value()];
+    frame.page = id;
+    page_table_.Insert(id, frame_id);
+    if (!read_file)
+    {
+        std::ranges::fill(FrameData(frame_id), std::byte{0});
+        return Pin<kAccess>(frame_id, id);
+    }
+    // Read without the mutex, the frame pinned so that it stays and marked so that others wait.
+    ++stats_.misses;
+    frame.loading = true;
+    frame.pins.fetch_add(1);
+    lock.unlock();
+    const Status status = file_.ReadPage(id, FrameData(frame_id));
+    lock.lock();
+    frame.loading = false;
+    frame.pins.fetch_sub(1);
+    loaded_.notify_all();
+    if (!status.IsOk())
+    {
+        page_table_.Erase(id);
+        frame.Clear();
+        empty_frames_.push_back(frame_id);
+        return status;
+    }
+    return Pin<kAccess>(frame_id, id);
+}
+
+void BufferPool::SetShared(bool shared) noexcept
+{
+    shared_ = shared;
+    stats_.hits += shared_hits_.exchange(0);
 }
 
 Result<FrameId> BufferPool::TakeFrame()
@@ -161,7 +236,7 @@ Result<FrameId> BufferPool::TakeFrame()
             MAPSQL_RETURN_IF_ERROR(WriteBack(id));
         }
         page_table_.Erase(frame.page);
-        frame = Frame{};
+        frame.Clear();
         ++stats_.evictions;
         return id;
     }
@@ -231,7 +306,7 @@ void BufferPool::Discard(PageId id)
     }
     assert(frames_[frame.Value()].pins == 0 && "a page is discarded while in use");
     page_table_.Erase(id);
-    frames_[frame.Value()] = Frame{};
+    frames_[frame.Value()].Clear();
     empty_frames_.push_back(frame);
 }
 
@@ -254,14 +329,13 @@ std::size_t BufferPool::PinnedFrameCount() const noexcept
 
 void BufferPool::Unpin(FrameId id) noexcept
 {
-    std::unique_lock<std::mutex> lock(mutex_, std::defer_lock);
-    if (shared_)
-    {
-        lock.lock();
-    }
+    // No lock even while shared: only a writer, which is alone, clears `writer`, and eviction
+    // looks at pins under the exclusive lock, so a page unpinned meanwhile just waits a sweep.
+    // `writer` is read while the pin still keeps the frame from being emptied.
     Frame &frame = frames_[id.Value()];
     assert(frame.pins > 0);
-    if (--frame.pins == 0)
+    const bool writer = frame.writer;
+    if (frame.pins.fetch_sub(1) == 1 && writer)
     {
         frame.writer = false;
     }

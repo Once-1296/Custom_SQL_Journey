@@ -43,7 +43,8 @@ public:
     PhysicalType Physical() const noexcept { return physical_; }
     std::size_t Size() const noexcept { return nulls_.size(); }
 
-    // Changes the number of rows. Rows that are added are NULL.
+    // Changes the number of rows. Rows that are added are NULL. Strings keep their memory for
+    // rows added again later.
     void Resize(std::size_t size);
     // Makes every row NULL and frees nothing, so a vector can be reused for the next batch.
     void Reset(std::size_t size);
@@ -105,6 +106,9 @@ public:
     // The same, taking a string's memory rather than copying it (`source`'s row is left empty).
     void MoveRow(Vector &source, std::size_t from, std::size_t to);
     void AppendRow(const Vector &source, std::size_t row);
+    // Keeps only rows `rows` (in increasing order), which become rows 0, 1, ...; no string is
+    // copied or freed.
+    void KeepRows(std::span<const std::uint32_t> rows);
 
 private:
     LogicalType type_;
@@ -131,6 +135,8 @@ struct DataChunk
     void AppendRow(std::span<const Value> values);
     // Appends row `row` of `source`, which has the same column types.
     void AppendRow(const DataChunk &source, std::size_t row);
+    // Keeps only rows `rows` (in increasing order), as Vector::KeepRows.
+    void KeepRows(std::span<const std::uint32_t> rows);
 };
 
 // The rows of a batch an operation works on: all of them, or a list of row numbers in increasing

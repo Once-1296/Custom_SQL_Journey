@@ -6,10 +6,13 @@
 #include "storage/page_file.h"
 #include "storage/page_table.h"
 
+#include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -110,9 +113,13 @@ public:
     void DiscardAll();
 
     // While shared, fetches and releases may come from several threads at once (the workers of a
-    // parallel scan, which only read), each holding the pool's mutex. A page's bytes are read
-    // without it, since a pinned page stays in its frame. Nothing may write meanwhile.
-    void SetShared(bool shared) noexcept { shared_ = shared; }
+    // parallel scan, which only read). A fetch of a cached page takes the pool's mutex shared and
+    // a release takes nothing (pins are atomic), so readers of cached pages don't wait for each
+    // other; a page missing from memory is read without the mutex too, its frame pinned and
+    // marked loading meanwhile, and a thread that wants the same page waits for it. A page's
+    // bytes are read without the mutex, since a pinned page stays in its frame. Nothing may write
+    // meanwhile.
+    void SetShared(bool shared) noexcept;
 
     const BufferPoolStats &Stats() const noexcept { return stats_; }
     std::size_t FrameCount() const noexcept { return frames_.size(); }
@@ -127,14 +134,32 @@ private:
     struct Frame
     {
         PageId page; // invalid when the frame is empty
-        std::uint32_t pins = 0;
-        bool writer = false; // the guard pinning it is a WriteGuard
+        // Atomic for shared use: fetches of cached pages pin and mark them under a shared lock,
+        // and releases unpin them with none.
+        std::atomic<std::uint32_t> pins = 0;
+        std::atomic<bool> referenced = false; // CLOCK's second-chance bit
+        bool writer = false;                  // the guard pinning it is a WriteGuard
         bool dirty = false;
-        bool referenced = false; // CLOCK's second-chance bit
+        bool loading = false; // being read from the file, by a thread without the mutex
+
+        // Empty again.
+        void Clear() noexcept
+        {
+            page = PageId();
+            pins = 0;
+            referenced = false;
+            writer = dirty = loading = false;
+        }
     };
 
     template <Access kAccess>
     Result<PageGuard<kAccess>> Fetch(PageId id, bool read_file);
+    // Fetch while shared: kept apart, so that the one-thread fetch stays small enough to inline.
+    template <Access kAccess>
+    Result<PageGuard<kAccess>> FetchShared(PageId id, bool read_file);
+    // Pins frame `frame_id`, holding page `id`, for a new guard.
+    template <Access kAccess>
+    PageGuard<kAccess> Pin(FrameId frame_id, PageId id) noexcept;
     Result<FrameId> TakeFrame();
     Status WriteBack(FrameId id);
     void Unpin(FrameId id) noexcept;
@@ -149,7 +174,9 @@ private:
     std::size_t hand_ = 0;
     BufferPoolStats stats_;
     bool shared_ = false;
-    std::mutex mutex_;
+    std::shared_mutex mutex_;
+    std::condition_variable_any loaded_;         // a frame stopped loading
+    std::atomic<std::uint64_t> shared_hits_ = 0; // hits while shared, added to stats_ after
 };
 
 } // namespace mapsql

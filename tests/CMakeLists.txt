@@ -85,6 +85,7 @@ add_executable(mapsql_unit_tests
     unit/engine/privilege_matrix_test.cpp
     unit/engine/session_test.cpp
     unit/execution/expression_executor_test.cpp
+    unit/execution/vector_test.cpp
     unit/index/btree_test.cpp
     unit/index/hash_index_test.cpp
     unit/index/index_equivalence_test.cpp
