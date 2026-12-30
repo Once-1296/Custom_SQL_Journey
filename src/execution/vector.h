@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mapsql
@@ -38,6 +39,22 @@ class Vector
 public:
     Vector() = default;
     explicit Vector(LogicalType type, std::size_t size = 0);
+    // Copies only the rows (not the strings kept past the end for later), and a copy into a
+    // vector reuses its strings' memory.
+    Vector(const Vector &other);
+    Vector &operator=(const Vector &other);
+    Vector(Vector &&) noexcept = default;
+    Vector &operator=(Vector &&) noexcept = default;
+    // Exchanges the two vectors' rows and memory.
+    void Swap(Vector &other) noexcept
+    {
+        std::swap(type_, other.type_);
+        std::swap(physical_, other.physical_);
+        nulls_.swap(other.nulls_);
+        integers_.swap(other.integers_);
+        floats_.swap(other.floats_);
+        strings_.swap(other.strings_);
+    }
 
     const LogicalType &Type() const noexcept { return type_; }
     PhysicalType Physical() const noexcept { return physical_; }

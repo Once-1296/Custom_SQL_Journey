@@ -73,6 +73,20 @@ bool HasSubquery(const BoundExpr &expr)
     return found;
 }
 
+// Whether any expression of `plan` or of a plan below it holds a subquery.
+bool PlanHasSubquery(const LogicalPlan &plan)
+{
+    for (ExprPtr *slot : const_cast<LogicalPlan &>(plan).Expressions())
+    {
+        if (HasSubquery(**slot))
+        {
+            return true;
+        }
+    }
+    return std::any_of(plan.Children().begin(), plan.Children().end(),
+                       [](const PlanPtr &child) { return PlanHasSubquery(*child); });
+}
+
 bool IsTrueConstant(const BoundExpr &expr)
 {
     const auto *constant = dyn_cast<BoundConstant>(&expr);
@@ -157,18 +171,42 @@ private:
     }
     void See(const LogicalPlan &plan)
     {
-        for (const ColumnBinding &binding : plan.Bindings())
+        // The index a node numbers its own columns with, if it has one (Bindings() would say, but
+        // it is built afresh on each call, through every child of a join or filter).
+        switch (plan.Kind())
         {
-            Take(binding.table);
-        }
-        if (const auto *scan = dyn_cast<ScanPlan>(&plan))
-        {
-            Take(scan->TableIndex());
-        }
-        if (const auto *aggregate = dyn_cast<AggregatePlan>(&plan))
-        {
-            Take(aggregate->GroupIndex());
-            Take(aggregate->AggregateIndex());
+        case PlanKind::kScan:
+            Take(cast<ScanPlan>(&plan)->TableIndex());
+            break;
+        case PlanKind::kAggregate:
+            Take(cast<AggregatePlan>(&plan)->GroupIndex());
+            Take(cast<AggregatePlan>(&plan)->AggregateIndex());
+            break;
+        case PlanKind::kSingleRow:
+        case PlanKind::kFilter:
+        case PlanKind::kJoin:
+        case PlanKind::kSort:
+        case PlanKind::kLimit:
+        case PlanKind::kDistinct:
+            break;
+        case PlanKind::kValues:
+            Take(cast<ValuesPlan>(&plan)->TableIndex());
+            break;
+        case PlanKind::kProject:
+            Take(cast<ProjectPlan>(&plan)->TableIndex());
+            break;
+        case PlanKind::kSetOperation:
+            Take(cast<SetOperationPlan>(&plan)->TableIndex());
+            break;
+        case PlanKind::kInsert:
+            Take(cast<InsertPlan>(&plan)->TableIndex());
+            break;
+        case PlanKind::kUpdate:
+            Take(cast<UpdatePlan>(&plan)->TableIndex());
+            break;
+        case PlanKind::kDelete:
+            Take(cast<DeletePlan>(&plan)->TableIndex());
+            break;
         }
         for (ExprPtr *slot : const_cast<LogicalPlan &>(plan).Expressions())
         {
@@ -2121,8 +2159,12 @@ void ChooseIndexJoins(LogicalPlan &plan)
 
 PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
 {
-    IndexSource indexes(*plan);
-    Decorrelate(plan, nullptr, indexes);
+    // Most statements have no subquery to take apart: no need to walk and rebuild their filters.
+    if (PlanHasSubquery(*plan))
+    {
+        IndexSource indexes(*plan);
+        Decorrelate(plan, nullptr, indexes);
+    }
     FoldPlan(*plan, options);
     plan = PushDown(std::move(plan), {});
     OrderJoins(plan, true);

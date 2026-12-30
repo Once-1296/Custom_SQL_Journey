@@ -1,5 +1,6 @@
 #include "execution/vector.h"
 
+#include <algorithm>
 #include <bit>
 #include <cassert>
 #include <cstring>
@@ -36,6 +37,41 @@ PhysicalType PhysicalOf(const LogicalType &type) noexcept
 Vector::Vector(LogicalType type, std::size_t size) : type_(type), physical_(PhysicalOf(type))
 {
     Resize(size);
+}
+
+Vector::Vector(const Vector &other)
+    : type_(other.type_), physical_(other.physical_), nulls_(other.nulls_),
+      integers_(other.integers_), floats_(other.floats_),
+      strings_(other.strings_.begin(),
+               other.strings_.begin() +
+                   static_cast<std::ptrdiff_t>(std::min(other.Size(), other.strings_.size())))
+{
+}
+
+Vector &Vector::operator=(const Vector &other)
+{
+    if (this == &other)
+    {
+        return *this;
+    }
+    type_ = other.type_;
+    physical_ = other.physical_;
+    nulls_ = other.nulls_;
+    integers_ = other.integers_;
+    floats_ = other.floats_;
+    const std::size_t strings = std::min(other.Size(), other.strings_.size());
+    if (strings_.size() < strings)
+    {
+        strings_.resize(strings);
+    }
+    for (std::size_t row = 0; row < strings; ++row)
+    {
+        if (other.nulls_[row] == 0)
+        {
+            strings_[row] = other.strings_[row];
+        }
+    }
+    return *this;
 }
 
 void Vector::Resize(std::size_t size)

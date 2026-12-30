@@ -1096,25 +1096,60 @@ public:
         {
             return false;
         }
-        // Copied into the vectors `out` already has, which keeps their memory from batch to
+        // A column of the input that comes out once, as it is, is swapped into `out` (the
+        // input gets the vector `out` had, and its memory, for the next batch); the rest is
+        // copied into the vectors `out` already has, which keeps their memory from batch to
         // batch and from run to run.
         out.columns.resize(exprs_.size());
+        results_.resize(exprs_.size());
+        uses_.assign(input_.columns.size(), 0);
         for (std::size_t i = 0; i < exprs_.size(); ++i)
         {
-            MAPSQL_ASSIGN_OR_RETURN(const Vector *column, exprs_[i].Evaluate(input_));
-            out.columns[i] = *column;
+            MAPSQL_ASSIGN_OR_RETURN(results_[i], exprs_[i].Evaluate(input_));
+            if (const std::size_t at = InputColumn(results_[i]); at < input_.columns.size())
+            {
+                ++uses_[at];
+            }
+        }
+        for (std::size_t i = 0; i < exprs_.size(); ++i)
+        {
+            const std::size_t at = InputColumn(results_[i]);
+            if (at < input_.columns.size() && uses_[at] == 1)
+            {
+                // What the input gets back must be a vector of its column's type.
+                if (out.columns[i].Type() != input_.columns[at].Type())
+                {
+                    out.columns[i] = Vector(input_.columns[at].Type());
+                }
+                out.columns[i].Swap(input_.columns[at]);
+            }
+            else
+            {
+                out.columns[i] = *results_[i];
+            }
         }
         out.size = input_.size;
         return true;
     }
 
 private:
+    // Which of the input's columns `column` is, or past the last if it is none of them.
+    std::size_t InputColumn(const Vector *column) const noexcept
+    {
+        const Vector *first = input_.columns.data();
+        return column >= first && column < first + input_.columns.size()
+                   ? static_cast<std::size_t>(column - first)
+                   : input_.columns.size();
+    }
+
     const ProjectPlan &plan_;
     OperatorPtr child_;
     ExecutionContext &context_;
     std::vector<ExpressionEvaluator> exprs_;
     bool prepared_ = false;
     DataChunk input_;
+    std::vector<const Vector *> results_; // per batch, each expression's
+    std::vector<std::uint32_t> uses_;     // per batch, how many results are each input column
 };
 
 class LimitOperator final : public PhysicalOperator
