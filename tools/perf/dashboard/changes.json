@@ -139,14 +139,14 @@
    "kind": "change",
    "what": "Key filters from hash joins into probe-side scans",
    "effect": "Q17 0.48 \u2192 0.12 s, Q2 0.065 \u2192 0.034 s (SF1)",
-   "commit": "pending"
+   "commit": "f2e58603"
   },
   {
    "part": "9.5",
    "kind": "change",
    "what": "Top-N for ORDER BY \u2026 LIMIT",
    "effect": "",
-   "commit": "pending"
+   "commit": "f2e58603"
   },
   {
    "part": "9.5",
@@ -160,13 +160,20 @@
    "kind": "change",
    "what": "Social suite (social.py, run.py social)",
    "effect": "",
-   "commit": "pending"
+   "commit": "5fe040e0"
   },
   {
    "part": "9.6",
    "kind": "change",
    "what": "Index nested-loop joins",
    "effect": "a post's thread 2.17 \u2192 0.014 s (sample)",
+   "commit": "5fe040e0"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "Index joins only for small probe sides (\u2264 20,000 estimated, a lookup costed as 100 scanned rows), hashing the table after 100,000 lookups",
+   "effect": "TPC-H SF10 Q8, Q9, Q10 had run 20\u00d7 slower through lookups",
    "commit": "pending"
   }
  ]

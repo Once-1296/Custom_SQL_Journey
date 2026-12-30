@@ -976,7 +976,13 @@ PlanPtr PushDown(PlanPtr plan, std::vector<ExprPtr> conditions)
 // home feed: the posts of the users they follow). The scan's filters still apply to the rows
 // found, and the whole condition decides the pairs.
 
-constexpr double kLookupsPerScan = 8; // a lookup costs about this many rows of a scan
+// What a lookup costs, in rows of a scan: a B+tree descent, a page per row found and the
+// per-row work of converting its key, where a scan reads a column of a batch at a time (and on
+// many threads). TPC-H at scale 10 looked up 570,000 orders' lineitems at 8 and ran 20x slower.
+constexpr double kLookupsPerScan = 100;
+// And only for few rows in all: estimates of joined, filtered inputs can be far too small (Q8's
+// orders of one region), and the executor gives up looking up after many more (JoinOperator).
+constexpr double kMostLookups = 20000;
 
 // The index of `scan`'s table whose leading columns the condition's equalities with the other
 // side give (all of a hash index's), the longest such prefix.
@@ -1407,7 +1413,8 @@ JoinStep JoinTwo(JoinStep left, JoinStep right, std::vector<ExprPtr> &conditions
             return false;
         }
         const double table_rows = static_cast<double>(scan->GetTable().RowCount());
-        if (table_rows < kSmallJoin || few.rows * kLookupsPerScan > table_rows)
+        if (table_rows < kSmallJoin || few.rows * kLookupsPerScan > table_rows ||
+            few.rows > kMostLookups)
         {
             return false;
         }
@@ -2102,7 +2109,8 @@ void ChooseIndexJoins(LogicalPlan &plan)
     }
     const double table_rows = static_cast<double>(scan->GetTable().RowCount());
     const double left_rows = EstimateRows(join->Child(0));
-    if (table_rows < kSmallJoin || left_rows * kLookupsPerScan > table_rows)
+    if (table_rows < kSmallJoin || left_rows * kLookupsPerScan > table_rows ||
+        left_rows > kMostLookups)
     {
         return;
     }

@@ -13,7 +13,7 @@ statement ok
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, region INTEGER)
 
 statement ok
-INSERT INTO users SELECT a.v * 100 + b.v * 10 + c.v, 'user ' || CAST(a.v * 100 + b.v * 10 + c.v AS TEXT), (a.v + b.v + c.v) % 4 FROM d a, d b, d c
+INSERT INTO users SELECT a.v * 1000 + b.v * 100 + c.v * 10 + e.v, 'user ' || CAST(a.v * 1000 + b.v * 100 + c.v * 10 + e.v AS TEXT), (a.v + b.v + c.v + e.v) % 4 FROM d a, d b, d c, d e
 
 statement ok
 CREATE TABLE posts (id INTEGER PRIMARY KEY, author INTEGER, created TEXT, score INTEGER)
@@ -28,7 +28,7 @@ statement ok
 CREATE TABLE follows (follower INTEGER, followee INTEGER, PRIMARY KEY (follower, followee))
 
 statement ok
-INSERT INTO follows SELECT u.id, (u.id * 7 + k.v * 13) % 1000 FROM users u, d k WHERE k.v < 3 + u.id % 4
+INSERT INTO follows SELECT u.id, (u.id * 7 + k.v * 13) % 1000 FROM users u, d k WHERE k.v < 3 + u.id % 4 AND u.id < 1000
 
 query T
 EXPLAIN SELECT p.id FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 42
@@ -47,6 +47,12 @@ Project p.id, u.name
     Scan posts AS p [id, author] USING INDEX posts_by_author (author = 5)
     Scan users AS u [id, name]
 
+
+# A table can be both: users looked up by key, the many follows of a few users found too.
+query II
+SELECT count(*), sum(u.region) FROM follows f JOIN users u ON u.id = f.followee WHERE f.follower = 42
+----
+5	8
 
 # A user's feed: the few people they follow, their posts found through the index.
 query IIT
@@ -140,3 +146,29 @@ SELECT p.id, u.name FROM posts p JOIN users u ON u.id = p.score + 0.0 WHERE p.id
 2003	user 6
 2004	user 7
 2005	user 8
+
+# An index join whose left side turns out far bigger than planned (every row has the key an
+# index leads, estimated as a few) hashes the table after 100,000 lookups; the answer is the same.
+statement ok
+CREATE TABLE many (k INTEGER, author INTEGER)
+
+statement ok
+INSERT INTO many SELECT 1, (a.v * 10000 + b.v * 1000 + c.v * 100 + e.v * 10 + f.v) % 11000 FROM d a, d b, d c, d e, d f, d g WHERE g.v < 2
+
+statement ok
+CREATE INDEX many_by_k ON many (k)
+
+query T
+EXPLAIN SELECT count(*) FROM many m JOIN users u ON u.id = m.author WHERE m.k = 1
+----
+Project count(*)
+  Aggregate count(*)
+    InnerJoin ON (u.id = m.author) USING INDEX users_pkey
+      Scan many AS m [author] USING INDEX many_by_k (k = 1)
+      Scan users AS u [id]
+
+
+query II
+SELECT count(*), sum(u.region) FROM many m JOIN users u ON u.id = m.author WHERE m.k = 1
+----
+182000	273072

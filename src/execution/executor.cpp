@@ -2825,6 +2825,7 @@ public:
         // The build side first, so that its keys can filter what the probe side reads.
         MAPSQL_RETURN_IF_ERROR(build_->Init());
         MAPSQL_ASSIGN_OR_RETURN(const bool lookups, PrepareLookups());
+        looked_up_ = 0;
         if (lookups)
         {
             build_rows_.size = 0;
@@ -3302,9 +3303,34 @@ private:
         probe_matched_.assign(probe_batch_.size, 0);
         if (lookup_ != nullptr)
         {
-            return LookUpBatch();
+            looked_up_ += probe_batch_.size;
+            if (looked_up_ <= kMostLookedUp)
+            {
+                return LookUpBatch();
+            }
+            // The probe side was much bigger than planned: hash the table after all, and go on
+            // with this batch.
+            MAPSQL_RETURN_IF_ERROR(StopLookingUp());
+            return StartProbeBatch();
         }
         return Status::Ok();
+    }
+
+    // Leaves an index join's lookups for a hash join of the whole table (nothing of it has been
+    // read but rows looked up, which came out already).
+    Status StopLookingUp()
+    {
+        lookup_ = nullptr;
+        condition_.reset();
+        residual_.reset();
+        key_exprs_.clear();
+        probe_key_exprs_.clear();
+        probe_keys_.clear();
+        build_keys_.clear();
+        build_key_values_.clear();
+        MAPSQL_RETURN_IF_ERROR(DrainInto(*build_, build_rows_, build_batch_));
+        build_matched_.assign(build_rows_.size, 0);
+        return BuildHashTable();
     }
 
     // The first candidate of the current probe row: the first on its key's chain with its keys,
@@ -3575,7 +3601,10 @@ private:
     const JoinOperator *table_ = this;
     std::vector<const BoundExpr *> probe_key_exprs_; // the probe side of each key, for copies
     bool worker_ready_ = false;
-    // An index join's index, its key columns' types, and the rows each probe batch found.
+    // An index join's index, its key columns' types, and the rows each probe batch found; after
+    // kMostLookedUp probe rows it hashes the table instead.
+    static constexpr std::size_t kMostLookedUp = 100000;
+    std::size_t looked_up_ = 0;
     TableIndex *lookup_ = nullptr;
     std::vector<LogicalType> lookup_types_;
     std::vector<Value> lookup_key_;

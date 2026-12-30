@@ -391,6 +391,8 @@ def query(args, work, postgres):
                     timed_out.add(engine)
                 verdict = ("reference" if reference is not None and reference.get("engine") ==
                            engine and threads == args.threads[0] else check(result, reference))
+                if undo and "error" not in result:
+                    verdict = "written"  # engines count a change's rows differently
                 best = min(result["times"]) if "times" in result else None
                 entry = {"dataset": args.dataset, "query": name, "engine": engine,
                          "threads": threads, "best_seconds": best,
