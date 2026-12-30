@@ -73,7 +73,8 @@ std::string Upper(std::string_view name)
 
 LogicalType LogicalType::Decimal(int precision, int scale) noexcept
 {
-    assert(precision >= 1 && precision <= kMaxDecimalPrecision && scale >= 0 && scale <= precision);
+    assert(precision >= 1 && precision <= kMaxWideDecimalPrecision && scale >= 0 &&
+           scale <= precision);
     return LogicalType(TypeId::kDecimal, static_cast<std::uint8_t>(precision),
                        static_cast<std::uint8_t>(scale));
 }
@@ -116,9 +117,9 @@ Result<LogicalType> LogicalType::FromSql(std::string_view name,
         }
         const std::uint64_t precision = numbers.empty() ? kMaxDecimalPrecision : numbers[0];
         const std::uint64_t scale = numbers.size() < 2 ? 0 : numbers[1];
-        if (precision < 1 || precision > kMaxDecimalPrecision)
+        if (precision < 1 || precision > kMaxWideDecimalPrecision)
         {
-            return TypeError("DECIMAL precision must be from 1 to 18, not " +
+            return TypeError("DECIMAL precision must be from 1 to 38 (18 for a column), not " +
                              std::to_string(precision));
         }
         if (scale > precision)
@@ -191,9 +192,10 @@ std::uint32_t LogicalType::FixedSize() const noexcept
     case TypeId::kReal:
     case TypeId::kDate:
         return 4;
+    case TypeId::kDecimal:
+        return IsWideDecimal() ? 16 : 8;
     case TypeId::kBigInt:
     case TypeId::kDouble:
-    case TypeId::kDecimal:
     case TypeId::kTime:
     case TypeId::kTimestamp:
         return 8;

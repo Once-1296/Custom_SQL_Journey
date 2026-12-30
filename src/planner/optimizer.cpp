@@ -118,6 +118,411 @@ void FoldPlan(LogicalPlan &plan, const OptimizeOptions &options)
     }
 }
 
+// ----- Decorrelation --------------------------------------------------------------------------
+//
+// A correlated subquery runs again for every row of the query around it, which makes a query
+// quadratic. Where its correlation is a conjunct of its WHERE (or of an inner join's ON), the
+// subquery can instead run once, joined to the outer rows on that conjunct:
+//
+// - [NOT] EXISTS (SELECT ... FROM r WHERE r.k = o.k AND ...), a conjunct of a WHERE, becomes a
+//   semi (anti) join of the outer rows with r on r.k = o.k;
+// - o.x < (SELECT agg(...) FROM r WHERE r.k = o.k AND ...), with correlation only through such
+//   equalities, becomes a left join with (SELECT r.k, agg(...) FROM r WHERE ... GROUP BY r.k)
+//   on the keys, the subquery replaced by the aggregate's column. A group no outer key finds
+//   gives NULL, as the subquery over no rows does; count, which gives 0 there, stays as it is.
+
+// Gives out table indexes no node of the statement uses yet.
+class IndexSource
+{
+public:
+    explicit IndexSource(const LogicalPlan &plan) { See(plan); }
+    std::uint32_t Next() noexcept { return next_++; }
+
+private:
+    void Take(std::uint32_t index) noexcept { next_ = std::max(next_, index + 1); }
+    void See(const BoundExpr &expr)
+    {
+        if (const auto *ref = dyn_cast<BoundColumnRef>(&expr))
+        {
+            Take(ref->Binding().table);
+        }
+        if (const auto *subquery = dyn_cast<BoundSubquery>(&expr))
+        {
+            See(subquery->Plan());
+        }
+        for (const ExprPtr &child : expr.Children())
+        {
+            See(*child);
+        }
+    }
+    void See(const LogicalPlan &plan)
+    {
+        for (const ColumnBinding &binding : plan.Bindings())
+        {
+            Take(binding.table);
+        }
+        if (const auto *scan = dyn_cast<ScanPlan>(&plan))
+        {
+            Take(scan->TableIndex());
+        }
+        if (const auto *aggregate = dyn_cast<AggregatePlan>(&plan))
+        {
+            Take(aggregate->GroupIndex());
+            Take(aggregate->AggregateIndex());
+        }
+        for (ExprPtr *slot : const_cast<LogicalPlan &>(plan).Expressions())
+        {
+            See(**slot);
+        }
+        for (const PlanPtr &child : plan.Children())
+        {
+            See(*child);
+        }
+    }
+
+    std::uint32_t next_ = 0;
+};
+
+bool EscapesExpr(const BoundExpr &expr, std::uint32_t level);
+
+// Whether a plan (at `level` below the query that holds it as a subquery) reads a column of a
+// query `level` or more levels out.
+bool Escapes(const LogicalPlan &plan, std::uint32_t level)
+{
+    for (ExprPtr *slot : const_cast<LogicalPlan &>(plan).Expressions())
+    {
+        if (EscapesExpr(**slot, level))
+        {
+            return true;
+        }
+    }
+    return std::any_of(plan.Children().begin(), plan.Children().end(),
+                       [&](const PlanPtr &child) { return Escapes(*child, level); });
+}
+
+bool EscapesExpr(const BoundExpr &expr, std::uint32_t level)
+{
+    if (const auto *ref = dyn_cast<BoundColumnRef>(&expr))
+    {
+        return ref->Depth() >= level;
+    }
+    if (const auto *subquery = dyn_cast<BoundSubquery>(&expr);
+        subquery != nullptr && Escapes(subquery->Plan(), level + 1))
+    {
+        return true;
+    }
+    return std::any_of(expr.Children().begin(), expr.Children().end(),
+                       [&](const ExprPtr &child) { return EscapesExpr(*child, level); });
+}
+
+// The depths of an expression's column references (it has no subqueries).
+void RefDepths(const BoundExpr &expr, std::set<std::uint32_t> &depths)
+{
+    ForEachExpr(expr,
+                [&](const BoundExpr &node)
+                {
+                    if (const auto *ref = dyn_cast<BoundColumnRef>(&node))
+                    {
+                        depths.insert(ref->Depth());
+                    }
+                });
+}
+
+// Makes a conjunct taken out of a subquery one of the query around it: its references to that
+// query (depth 1) become references of the query itself, and those to queries further out come
+// one level closer.
+void Uncorrelate(BoundExpr &expr)
+{
+    if (auto *ref = dyn_cast<BoundColumnRef>(&expr); ref != nullptr && ref->Depth() >= 1)
+    {
+        ref->SetDepth(ref->Depth() - 1);
+    }
+    for (ExprPtr &child : expr.MutableChildren())
+    {
+        Uncorrelate(*child);
+    }
+}
+
+// Takes the conjuncts that read the query around the subquery out of the filters and inner
+// joins at the top of `plan` (a subquery's plan, below its select list) into `taken`. False if
+// one of them reads it in a way a join can't (from inside a subquery of its own).
+bool TakeCorrelated(LogicalPlan &plan, std::vector<ExprPtr> &taken)
+{
+    const auto take = [&](ExprPtr &condition) -> bool
+    {
+        std::vector<ExprPtr> parts;
+        SplitConjunction(std::move(condition), parts);
+        std::vector<ExprPtr> kept;
+        for (ExprPtr &part : parts)
+        {
+            if (!EscapesExpr(*part, 1))
+            {
+                kept.push_back(std::move(part));
+                continue;
+            }
+            if (HasSubquery(*part))
+            {
+                return false;
+            }
+            taken.push_back(std::move(part));
+        }
+        condition = kept.empty() ? std::make_unique<BoundConstant>(Value::Boolean(true))
+                                 : JoinConjunction(std::move(kept));
+        return true;
+    };
+    if (auto *filter = dyn_cast<FilterPlan>(&plan))
+    {
+        return take(filter->MutableCondition()) && TakeCorrelated(filter->MutableChild(0), taken);
+    }
+    if (auto *join = dyn_cast<JoinPlan>(&plan);
+        join != nullptr && (join->Join() == JoinKind::kInner || join->Join() == JoinKind::kCross))
+    {
+        if (join->MutableCondition() != nullptr && !take(join->MutableCondition()))
+        {
+            return false;
+        }
+        return TakeCorrelated(join->MutableChild(0), taken) &&
+               TakeCorrelated(join->MutableChild(1), taken);
+    }
+    return true;
+}
+
+// The node positions read by: a node that needs its input's columns by position can't have a
+// join add columns below it.
+bool ReadsByPosition(const LogicalPlan *parent)
+{
+    if (parent == nullptr)
+    {
+        return true;
+    }
+    switch (parent->Kind())
+    {
+    case PlanKind::kDistinct:
+    case PlanKind::kSetOperation:
+    case PlanKind::kInsert:
+    case PlanKind::kUpdate:
+    case PlanKind::kDelete:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// EXISTS or NOT EXISTS as a semi or anti join of `input` with the subquery: the join, or null if
+// the subquery doesn't fit.
+PlanPtr ExistsJoin(PlanPtr &input, const BoundSubquery &subquery, bool negated)
+{
+    PlanPtr body = subquery.Plan().Clone();
+    if (auto *project = dyn_cast<ProjectPlan>(body.get()); project != nullptr && !project->View())
+    {
+        body = std::move(project->MutableChildren()[0]); // which columns EXISTS sees doesn't matter
+    }
+    std::vector<ExprPtr> taken;
+    if (!TakeCorrelated(*body, taken) || taken.empty() || Escapes(*body, 1))
+    {
+        return nullptr;
+    }
+    for (ExprPtr &part : taken)
+    {
+        Uncorrelate(*part);
+    }
+    return std::make_unique<JoinPlan>(negated ? JoinKind::kAnti : JoinKind::kSemi, std::move(input),
+                                      std::move(body), JoinConjunction(std::move(taken)));
+}
+
+bool IsCount(const BoundExpr &expr)
+{
+    const auto *aggregate = dyn_cast<BoundAggregate>(&expr);
+    return aggregate != nullptr && (aggregate->Aggregate() == AggregateKind::kCount ||
+                                    aggregate->Aggregate() == AggregateKind::kCountStar);
+}
+
+// A correlated scalar subquery (SELECT f(agg(...)) FROM ... WHERE inner = outer AND ...) as a
+// left join of `input` with its aggregate grouped by the inner keys: the join, with `value` set
+// to the column that stands for the subquery, or null if it doesn't fit.
+PlanPtr ScalarJoin(PlanPtr &input, const BoundSubquery &subquery, IndexSource &indexes,
+                   ExprPtr &value)
+{
+    const auto *project = dyn_cast<ProjectPlan>(&subquery.Plan());
+    if (project == nullptr || project->View() || project->Exprs().size() != 1 ||
+        HasSubquery(project->Exprs()[0]))
+    {
+        return nullptr;
+    }
+    const auto *aggregate = dyn_cast<AggregatePlan>(&project->Child(0));
+    if (aggregate == nullptr || aggregate->Groups().size() != 0)
+    {
+        return nullptr;
+    }
+    for (const ExprPtr &expr : aggregate->Aggregates().Get())
+    {
+        if (IsCount(*expr) || HasSubquery(*expr))
+        {
+            return nullptr;
+        }
+    }
+    PlanPtr below = aggregate->Child(0).Clone();
+    std::vector<ExprPtr> taken;
+    if (!TakeCorrelated(*below, taken) || taken.empty() || Escapes(*below, 1))
+    {
+        return nullptr;
+    }
+    // Each must be inner = outer, one side reading only the subquery's rows, the other only
+    // the outer row.
+    std::vector<ExprPtr> inner_keys;
+    std::vector<ExprPtr> outer_keys;
+    for (ExprPtr &part : taken)
+    {
+        auto *equal = dyn_cast<BoundBinary>(part.get());
+        if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
+        {
+            return nullptr;
+        }
+        std::set<std::uint32_t> a;
+        std::set<std::uint32_t> b;
+        RefDepths(equal->Child(0), a);
+        RefDepths(equal->Child(1), b);
+        const std::set<std::uint32_t> inner{0};
+        const std::set<std::uint32_t> outer{1};
+        std::vector<ExprPtr> &sides = equal->MutableChildren();
+        if (a == inner && b == outer)
+        {
+            inner_keys.push_back(std::move(sides[0]));
+            outer_keys.push_back(std::move(sides[1]));
+        }
+        else if (a == outer && b == inner)
+        {
+            inner_keys.push_back(std::move(sides[1]));
+            outer_keys.push_back(std::move(sides[0]));
+        }
+        else
+        {
+            return nullptr;
+        }
+    }
+    const std::uint32_t group_index = indexes.Next();
+    std::vector<ExprPtr> project_exprs;
+    project_exprs.push_back(project->Exprs()[0].Clone());
+    std::vector<ExprPtr> condition;
+    for (std::size_t k = 0; k < inner_keys.size(); ++k)
+    {
+        project_exprs.push_back(std::make_unique<BoundColumnRef>(
+            ColumnBinding{group_index, static_cast<std::uint32_t>(k)}, inner_keys[k]->Type(),
+            "key" + std::to_string(k)));
+    }
+    std::vector<ExprPtr> groups = std::move(inner_keys);
+    std::vector<ExprPtr> aggregates;
+    for (const ExprPtr &expr : aggregate->Aggregates().Get())
+    {
+        aggregates.push_back(expr->Clone());
+    }
+    auto grouped =
+        std::make_unique<AggregatePlan>(std::move(below), std::move(groups), std::move(aggregates),
+                                        group_index, aggregate->AggregateIndex());
+    const std::uint32_t project_index = project->TableIndex();
+    for (std::size_t k = 0; k < outer_keys.size(); ++k)
+    {
+        Uncorrelate(*outer_keys[k]);
+        auto key = std::make_unique<BoundColumnRef>(
+            ColumnBinding{project_index, static_cast<std::uint32_t>(k + 1)},
+            project_exprs[k + 1]->Type(), "key" + std::to_string(k));
+        condition.push_back(std::make_unique<BoundBinary>(
+            BinaryOp::kEqual, std::move(outer_keys[k]), std::move(key), LogicalType::Boolean()));
+    }
+    value = std::make_unique<BoundColumnRef>(ColumnBinding{project_index, 0}, subquery.Type(),
+                                             "subquery");
+    auto keyed =
+        std::make_unique<ProjectPlan>(std::move(grouped), std::move(project_exprs), project_index);
+    return std::make_unique<JoinPlan>(JoinKind::kLeft, std::move(input), std::move(keyed),
+                                      JoinConjunction(std::move(condition)));
+}
+
+// Replaces, in `expr`, each correlated scalar subquery that ScalarJoin can turn into a join of
+// `input`, joining `input` as it goes.
+void JoinScalars(ExprPtr &expr, PlanPtr &input, IndexSource &indexes)
+{
+    if (auto *subquery = dyn_cast<BoundSubquery>(expr.get()))
+    {
+        if (subquery->Subquery() == SubqueryKind::kScalar && subquery->IsCorrelated())
+        {
+            ExprPtr value;
+            if (PlanPtr joined = ScalarJoin(input, *subquery, indexes, value))
+            {
+                input = std::move(joined);
+                expr = std::move(value);
+            }
+        }
+        return;
+    }
+    for (ExprPtr &child : expr->MutableChildren())
+    {
+        JoinScalars(child, input, indexes);
+    }
+}
+
+// The EXISTS or NOT EXISTS a conjunct is, if it is one, correlated.
+const BoundSubquery *CorrelatedExists(const BoundExpr &part, bool &negated)
+{
+    const BoundExpr *at = &part;
+    negated = false;
+    if (const auto *unary = dyn_cast<BoundUnary>(at);
+        unary != nullptr && unary->Op() == UnaryOp::kNot)
+    {
+        negated = true;
+        at = &unary->Child(0);
+    }
+    const auto *subquery = dyn_cast<BoundSubquery>(at);
+    if (subquery == nullptr || subquery->Subquery() != SubqueryKind::kExists ||
+        !subquery->IsCorrelated())
+    {
+        return nullptr;
+    }
+    return subquery;
+}
+
+void Decorrelate(PlanPtr &plan, const LogicalPlan *parent, IndexSource &indexes)
+{
+    if (auto *filter = dyn_cast<FilterPlan>(plan.get()))
+    {
+        std::vector<ExprPtr> parts;
+        SplitConjunction(std::move(filter->MutableCondition()), parts);
+        PlanPtr input = std::move(filter->MutableChildren()[0]);
+        std::vector<ExprPtr> kept;
+        for (ExprPtr &part : parts)
+        {
+            bool negated = false;
+            if (const BoundSubquery *exists = CorrelatedExists(*part, negated))
+            {
+                if (PlanPtr joined = ExistsJoin(input, *exists, negated))
+                {
+                    input = std::move(joined);
+                    continue;
+                }
+            }
+            if (!ReadsByPosition(parent))
+            {
+                JoinScalars(part, input, indexes);
+            }
+            kept.push_back(std::move(part));
+        }
+        plan = kept.empty() ? std::move(input)
+                            : std::make_unique<FilterPlan>(std::move(input),
+                                                           JoinConjunction(std::move(kept)));
+    }
+    else if (auto *project = dyn_cast<ProjectPlan>(plan.get()))
+    {
+        PlanPtr &input = project->MutableChildren()[0];
+        for (ExprPtr &expr : project->MutableExprs().Get())
+        {
+            JoinScalars(expr, input, indexes);
+        }
+    }
+    for (PlanPtr &child : plan->MutableChildren())
+    {
+        Decorrelate(child, plan.get(), indexes);
+    }
+}
+
 // ----- Predicate pushdown ---------------------------------------------------------------------
 
 void SplitDisjunction(ExprPtr expr, std::vector<ExprPtr> &out)
@@ -232,6 +637,93 @@ void FactorDisjunctions(std::vector<ExprPtr> &conditions)
     }
 }
 
+// The table (index) every column an expression reads belongs to, if there is one such table and
+// no subquery.
+std::optional<std::uint32_t> OneTable(const BoundExpr &expr)
+{
+    if (HasSubquery(expr))
+    {
+        return std::nullopt;
+    }
+    const BindingSet used = Used(expr);
+    if (used.empty() || used.begin()->table != std::prev(used.end())->table)
+    {
+        return std::nullopt;
+    }
+    return used.begin()->table;
+}
+
+// Adds, for an OR whose every branch has conditions on one table among others, the OR of those
+// conditions alone: (a.x = 1 AND b.y = 2) OR (a.x = 3 AND b.y = 4) also gives
+// (a.x = 1 OR a.x = 3), which can filter a's scan before any join (TPC-H's Q7 pairs two nations
+// so). The OR itself stays, for the pairs.
+void DeriveTableConditions(std::vector<ExprPtr> &conditions)
+{
+    std::vector<ExprPtr> derived;
+    for (const ExprPtr &condition : conditions)
+    {
+        const auto *top = dyn_cast<BoundBinary>(condition.get());
+        if (top == nullptr || top->Op() != BinaryOp::kOr || OneTable(*condition))
+        {
+            continue;
+        }
+        std::vector<ExprPtr> branches;
+        SplitDisjunction(condition->Clone(), branches);
+        std::vector<std::vector<ExprPtr>> parts(branches.size());
+        for (std::size_t b = 0; b < branches.size(); ++b)
+        {
+            SplitConjunction(std::move(branches[b]), parts[b]);
+        }
+        std::set<std::uint32_t> tables;
+        for (const ExprPtr &part : parts[0])
+        {
+            if (const std::optional<std::uint32_t> table = OneTable(*part))
+            {
+                tables.insert(*table);
+            }
+        }
+        for (const std::uint32_t table : tables)
+        {
+            ExprPtr any;
+            bool everywhere = true;
+            for (std::size_t b = 0; b < parts.size() && everywhere; ++b)
+            {
+                std::vector<ExprPtr> mine;
+                for (const ExprPtr &part : parts[b])
+                {
+                    if (OneTable(*part) == table)
+                    {
+                        mine.push_back(part->Clone());
+                    }
+                }
+                everywhere = !mine.empty();
+                if (everywhere)
+                {
+                    ExprPtr joined = JoinConjunction(std::move(mine));
+                    any = any == nullptr
+                              ? std::move(joined)
+                              : std::make_unique<BoundBinary>(BinaryOp::kOr, std::move(any),
+                                                              std::move(joined),
+                                                              LogicalType::Boolean());
+                }
+            }
+            if (everywhere)
+            {
+                derived.push_back(std::move(any));
+            }
+        }
+    }
+    for (ExprPtr &condition : derived)
+    {
+        // Once: the OR may pass through more than one filter (a view's).
+        if (std::none_of(conditions.begin(), conditions.end(),
+                         [&](const ExprPtr &other) { return other->Equals(*condition); }))
+        {
+            conditions.push_back(std::move(condition));
+        }
+    }
+}
+
 PlanPtr WithFilter(PlanPtr plan, std::vector<ExprPtr> conditions)
 {
     std::vector<ExprPtr> kept;
@@ -295,9 +787,12 @@ PlanPtr PushIntoJoin(PlanPtr plan, std::vector<ExprPtr> conditions)
     std::vector<ExprPtr> on;
     std::vector<ExprPtr> above;
     // Conditions from above the join (WHERE) can go into a side whose rows the join never makes
-    // up: either side of an inner or cross join, the left of a LEFT JOIN, the right of a RIGHT.
-    const bool left_ok =
-        kind == JoinKind::kInner || kind == JoinKind::kCross || kind == JoinKind::kLeft;
+    // up: either side of an inner or cross join, the left of a LEFT JOIN, the right of a RIGHT,
+    // the left (and only) side a semi or anti join hands on.
+    const bool semi = kind == JoinKind::kSemi;
+    const bool anti = kind == JoinKind::kAnti;
+    const bool left_ok = kind == JoinKind::kInner || kind == JoinKind::kCross ||
+                         kind == JoinKind::kLeft || semi || anti;
     const bool right_ok =
         kind == JoinKind::kInner || kind == JoinKind::kCross || kind == JoinKind::kRight;
     for (ExprPtr &condition : conditions)
@@ -321,22 +816,24 @@ PlanPtr PushIntoJoin(PlanPtr plan, std::vector<ExprPtr> conditions)
         }
     }
     // The ON condition's parts can filter the side that must match: either side of an inner
-    // join, the right of a LEFT JOIN, the left of a RIGHT JOIN.
+    // join, the right of a LEFT JOIN, the left of a RIGHT JOIN, the right of an anti join and
+    // either side of a semi join.
     std::vector<ExprPtr> parts;
     if (ExprPtr &existing = join.MutableCondition(); existing != nullptr)
     {
         SplitConjunction(std::move(existing), parts);
         FactorDisjunctions(parts);
+        DeriveTableConditions(parts);
     }
     for (ExprPtr &part : parts)
     {
         const BindingSet used = Used(*part);
-        if ((kind == JoinKind::kInner || kind == JoinKind::kRight) && Covers(left_bindings, used) &&
-            !used.empty())
+        if ((kind == JoinKind::kInner || kind == JoinKind::kRight || semi) &&
+            Covers(left_bindings, used) && !used.empty())
         {
             left.push_back(std::move(part));
         }
-        else if ((kind == JoinKind::kInner || kind == JoinKind::kLeft) &&
+        else if ((kind == JoinKind::kInner || kind == JoinKind::kLeft || semi || anti) &&
                  Covers(right_bindings, used) && !used.empty())
         {
             right.push_back(std::move(part));
@@ -379,6 +876,7 @@ PlanPtr PushDown(PlanPtr plan, std::vector<ExprPtr> conditions)
         auto &filter = *cast<FilterPlan>(plan.get());
         SplitConjunction(std::move(filter.MutableCondition()), conditions);
         FactorDisjunctions(conditions);
+        DeriveTableConditions(conditions);
         return PushDown(std::move(plan->MutableChildren()[0]), std::move(conditions));
     }
     case PlanKind::kScan:
@@ -468,6 +966,558 @@ PlanPtr PushDown(PlanPtr plan, std::vector<ExprPtr> conditions)
         return StopAt(std::move(plan), std::move(conditions));
     }
     return StopAt(std::move(plan), std::move(conditions));
+}
+
+// ----- Join ordering --------------------------------------------------------------------------
+//
+// The inner and cross joins of a query are put in an order from estimated row counts, instead of
+// the order of its FROM: starting from the smallest input, each step joins the input, among
+// those an equality connects to what is joined so far, that gives the fewest rows, and the
+// smaller side of each join is the one hashed (the executor reads a join's right side into
+// memory). Estimates come from each table's row count, a fixed share of rows for each kind of
+// filter, and, for an equality between tables, the row count of a table whose unique key it
+// covers (a foreign key's join finds one row per row). Outer, semi and anti joins keep their
+// order but hash their smaller side: a LEFT JOIN with a small left side becomes a RIGHT JOIN,
+// and a semi or anti join with a small left side hashes the left.
+
+constexpr double kSmallJoin = 1000; // rows: below this, the written order is kept
+
+// The scans in a plan, by table index, through the nodes that pass their columns on.
+void ScansOf(const LogicalPlan &plan, std::vector<const ScanPlan *> &out)
+{
+    if (const auto *scan = dyn_cast<ScanPlan>(&plan))
+    {
+        out.push_back(scan);
+        return;
+    }
+    switch (plan.Kind())
+    {
+    case PlanKind::kFilter:
+    case PlanKind::kJoin:
+    case PlanKind::kSort:
+    case PlanKind::kLimit:
+        for (const PlanPtr &child : plan.Children())
+        {
+            ScansOf(*child, out);
+        }
+        return;
+    default:
+        return;
+    }
+}
+
+const ScanPlan *ScanOf(const std::vector<const ScanPlan *> &scans, std::uint32_t table_index)
+{
+    for (const ScanPlan *scan : scans)
+    {
+        if (scan->TableIndex() == table_index)
+        {
+            return scan;
+        }
+    }
+    return nullptr;
+}
+
+// The table column an expression is (through casts), and the scan it comes from.
+std::optional<std::pair<const ScanPlan *, std::uint32_t>>
+ScanColumn(const BoundExpr &expr, const std::vector<const ScanPlan *> &scans)
+{
+    const BoundExpr *at = &expr;
+    while (const auto *cast_expr = dyn_cast<BoundCast>(at))
+    {
+        at = &cast_expr->Child(0);
+    }
+    const auto *ref = dyn_cast<BoundColumnRef>(at);
+    if (ref == nullptr || ref->Depth() != 0 || ref->Binding().column == kRowIdColumn)
+    {
+        return std::nullopt;
+    }
+    const ScanPlan *scan = ScanOf(scans, ref->Binding().table);
+    if (scan == nullptr)
+    {
+        return std::nullopt;
+    }
+    return std::make_pair(scan, ref->Binding().column);
+}
+
+// Whether `columns` of a table hold all the columns of one of its unique indexes.
+bool CoversUniqueKey(const Table &table, const std::vector<std::uint32_t> &columns)
+{
+    for (const std::unique_ptr<TableIndex> &index : table.Indexes())
+    {
+        const IndexSchema &schema = index->Schema();
+        if (schema.unique && !schema.columns.empty() &&
+            std::all_of(
+                schema.columns.begin(), schema.columns.end(), [&](std::uint32_t column)
+                { return std::find(columns.begin(), columns.end(), column) != columns.end(); }))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The share of a scan's rows a filter keeps, roughly.
+double FilterShare(const BoundExpr &filter, const ScanPlan &scan)
+{
+    if (const auto *binary = dyn_cast<BoundBinary>(&filter))
+    {
+        switch (binary->Op())
+        {
+        case BinaryOp::kAnd:
+            return FilterShare(binary->Child(0), scan) * FilterShare(binary->Child(1), scan);
+        case BinaryOp::kOr:
+            return std::min(1.0, FilterShare(binary->Child(0), scan) +
+                                     FilterShare(binary->Child(1), scan));
+        case BinaryOp::kEqual:
+        {
+            const std::vector<const ScanPlan *> scans{&scan};
+            for (const BoundExpr *side : {&binary->Child(0), &binary->Child(1)})
+            {
+                if (const auto column = ScanColumn(*side, scans);
+                    column && CoversUniqueKey(scan.GetTable(), {column->second}))
+                {
+                    const double rows = static_cast<double>(scan.GetTable().RowCount());
+                    return rows > 1 ? 1 / rows : 1;
+                }
+            }
+            return 0.1;
+        }
+        case BinaryOp::kLess:
+        case BinaryOp::kLessEqual:
+        case BinaryOp::kGreater:
+        case BinaryOp::kGreaterEqual:
+            return 0.4;
+        case BinaryOp::kNotEqual:
+            return 0.9;
+        default:
+            return 0.5;
+        }
+    }
+    if (const auto *in = dyn_cast<BoundInList>(&filter))
+    {
+        const double share = 0.1 * static_cast<double>(in->Children().size() - 1);
+        return in->IsNegated() ? 1 - std::min(0.9, share) : std::min(1.0, share);
+    }
+    if (const auto *unary = dyn_cast<BoundUnary>(&filter))
+    {
+        if (unary->Op() == UnaryOp::kNot)
+        {
+            return 1 - FilterShare(unary->Child(0), scan) / 2;
+        }
+        return unary->Op() == UnaryOp::kIsNull ? 0.1 : 0.5;
+    }
+    return 0.25; // LIKE, functions, subqueries
+}
+
+double EstimateRows(const LogicalPlan &plan);
+
+// The rows of `left` joined with `right` on `conditions` (its equalities between the two).
+double JoinRows(const LogicalPlan &left, double left_rows, const LogicalPlan &right,
+                double right_rows, const std::vector<const BoundExpr *> &conditions)
+{
+    std::vector<const ScanPlan *> left_scans;
+    std::vector<const ScanPlan *> right_scans;
+    ScansOf(left, left_scans);
+    ScansOf(right, right_scans);
+    // Per side, the columns each of its tables is equated on.
+    std::vector<std::pair<const ScanPlan *, std::vector<std::uint32_t>>> keyed[2];
+    bool equi = false;
+    for (const BoundExpr *condition : conditions)
+    {
+        const auto *equal = dyn_cast<BoundBinary>(condition);
+        if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
+        {
+            continue;
+        }
+        for (int flip = 0; flip < 2; ++flip)
+        {
+            const auto a = ScanColumn(equal->Child(flip == 0 ? 0 : 1), left_scans);
+            const auto b = ScanColumn(equal->Child(flip == 0 ? 1 : 0), right_scans);
+            if (!a || !b)
+            {
+                continue;
+            }
+            equi = true;
+            for (int side = 0; side < 2; ++side)
+            {
+                const auto &[scan, column] = side == 0 ? *a : *b;
+                auto found = std::find_if(keyed[side].begin(), keyed[side].end(),
+                                          [&](const auto &entry) { return entry.first == scan; });
+                if (found == keyed[side].end())
+                {
+                    keyed[side].push_back({scan, {}});
+                    found = keyed[side].end() - 1;
+                }
+                found->second.push_back(column);
+            }
+        }
+    }
+    if (!equi)
+    {
+        // A condition without equalities still removes some pairs.
+        return left_rows * right_rows * (conditions.empty() ? 1.0 : 0.25);
+    }
+    // Where the equalities cover a unique key of a table, each row of the other side finds at
+    // most one of its rows: the join has the other side's rows, times the share of the table's
+    // rows its own side kept. Otherwise nothing says how many rows share a key (there are no
+    // statistics of distinct values yet), and a join of many rows to many can be far bigger
+    // than either side (TPC-H's Q5 pairs customers and suppliers by nation): assume it is.
+    double unique = 0;
+    for (int side = 0; side < 2; ++side)
+    {
+        for (const auto &[scan, columns] : keyed[side])
+        {
+            if (CoversUniqueKey(scan->GetTable(), columns))
+            {
+                unique = std::max(unique, static_cast<double>(scan->GetTable().RowCount()));
+            }
+        }
+    }
+    if (unique > 0)
+    {
+        return left_rows * right_rows / unique;
+    }
+    return std::min(left_rows * right_rows, 10 * std::max(left_rows, right_rows));
+}
+
+double EstimateRows(const LogicalPlan &plan)
+{
+    switch (plan.Kind())
+    {
+    case PlanKind::kScan:
+    {
+        const auto &scan = *cast<ScanPlan>(&plan);
+        const double rows = static_cast<double>(scan.GetTable().RowCount());
+        double share = 1;
+        for (const ExprPtr &filter : scan.Filters().Get())
+        {
+            share *= FilterShare(*filter, scan);
+        }
+        return rows * share;
+    }
+    case PlanKind::kValues:
+        return static_cast<double>(cast<ValuesPlan>(&plan)->Rows().size());
+    case PlanKind::kSingleRow:
+        return 1;
+    case PlanKind::kFilter:
+        return EstimateRows(plan.Child(0)) * 0.5;
+    case PlanKind::kAggregate:
+        return cast<AggregatePlan>(&plan)->Groups().size() == 0
+                   ? 1
+                   : std::max(1.0, EstimateRows(plan.Child(0)) / 10);
+    case PlanKind::kDistinct:
+        return EstimateRows(plan.Child(0)) / 2;
+    case PlanKind::kLimit:
+    {
+        const double rows = EstimateRows(plan.Child(0));
+        const auto limit = cast<LimitPlan>(&plan)->Limit();
+        return limit ? std::min(rows, static_cast<double>(*limit)) : rows;
+    }
+    case PlanKind::kJoin:
+    {
+        const auto &join = *cast<JoinPlan>(&plan);
+        const double left = EstimateRows(join.Child(0));
+        const double right = EstimateRows(join.Child(1));
+        std::vector<ExprPtr> parts;
+        if (join.Condition() != nullptr)
+        {
+            SplitConjunction(join.Condition()->Clone(), parts);
+        }
+        std::vector<const BoundExpr *> conditions;
+        for (const ExprPtr &part : parts)
+        {
+            conditions.push_back(part.get());
+        }
+        switch (join.Join())
+        {
+        case JoinKind::kSemi:
+        case JoinKind::kAnti:
+            return left / 2;
+        case JoinKind::kLeft:
+            return std::max(left, JoinRows(join.Child(0), left, join.Child(1), right, conditions));
+        case JoinKind::kRight:
+            return std::max(right, JoinRows(join.Child(0), left, join.Child(1), right, conditions));
+        case JoinKind::kFull:
+            return std::max(left + right,
+                            JoinRows(join.Child(0), left, join.Child(1), right, conditions));
+        default:
+            return JoinRows(join.Child(0), left, join.Child(1), right, conditions);
+        }
+    }
+    case PlanKind::kSetOperation:
+        return EstimateRows(plan.Child(0)) + EstimateRows(plan.Child(1));
+    default:
+        return plan.Children().empty() ? 1 : EstimateRows(plan.Child(0));
+    }
+}
+
+bool IsInnerJoin(const LogicalPlan &plan)
+{
+    const auto *join = dyn_cast<JoinPlan>(&plan);
+    return join != nullptr &&
+           (join->Join() == JoinKind::kInner || join->Join() == JoinKind::kCross);
+}
+
+// The inputs of a tree of inner and cross joins, and all their conditions' conjuncts.
+void FlattenJoins(PlanPtr plan, std::vector<PlanPtr> &inputs, std::vector<ExprPtr> &conditions)
+{
+    if (!IsInnerJoin(*plan))
+    {
+        inputs.push_back(std::move(plan));
+        return;
+    }
+    auto &join = *cast<JoinPlan>(plan.get());
+    if (join.MutableCondition() != nullptr)
+    {
+        SplitConjunction(std::move(join.MutableCondition()), conditions);
+    }
+    FlattenJoins(std::move(join.MutableChildren()[0]), inputs, conditions);
+    FlattenJoins(std::move(join.MutableChildren()[1]), inputs, conditions);
+}
+
+struct JoinStep
+{
+    PlanPtr plan;
+    double rows = 0;
+    double cost = 0; // the rows of every join and hashed input below
+};
+
+// Joins two inputs with the conditions only they (together) read, hashing the smaller one
+// (the right side) unless `keep_sides`.
+JoinStep JoinTwo(JoinStep left, JoinStep right, std::vector<ExprPtr> &conditions, bool keep_sides)
+{
+    std::vector<ColumnBinding> bindings = left.plan->Bindings();
+    for (const ColumnBinding &binding : right.plan->Bindings())
+    {
+        bindings.push_back(binding);
+    }
+    std::vector<ExprPtr> on;
+    std::vector<const BoundExpr *> taken;
+    for (ExprPtr &condition : conditions)
+    {
+        if (condition != nullptr && Covers(bindings, Used(*condition)))
+        {
+            taken.push_back(condition.get());
+            on.push_back(std::move(condition));
+        }
+    }
+    std::erase_if(conditions, [](const ExprPtr &condition) { return condition == nullptr; });
+    const double rows = JoinRows(*left.plan, left.rows, *right.plan, right.rows, taken);
+    if (!keep_sides && left.rows < right.rows)
+    {
+        std::swap(left, right);
+    }
+    // What the join makes, and the right side hashed (a row hashed costs about two probed).
+    const double cost = left.cost + right.cost + rows + left.rows + 2 * right.rows;
+    const JoinKind kind = on.empty() ? JoinKind::kCross : JoinKind::kInner;
+    return {std::make_unique<JoinPlan>(kind, std::move(left.plan), std::move(right.plan),
+                                       JoinConjunction(std::move(on))),
+            rows, cost};
+}
+
+// Whether a condition reads both `a`'s and `b`'s columns and nothing else, being an equality.
+bool Connects(const BoundExpr &condition, const std::vector<ColumnBinding> &a,
+              const std::vector<ColumnBinding> &b)
+{
+    const auto *equal = dyn_cast<BoundBinary>(&condition);
+    if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
+    {
+        return false;
+    }
+    const BindingSet used = Used(condition);
+    const bool reads_a = std::any_of(used.begin(), used.end(), [&](const ColumnBinding &x)
+                                     { return std::find(a.begin(), a.end(), x) != a.end(); });
+    const bool reads_b = std::any_of(used.begin(), used.end(), [&](const ColumnBinding &x)
+                                     { return std::find(b.begin(), b.end(), x) != b.end(); });
+    std::vector<ColumnBinding> both = a;
+    both.insert(both.end(), b.begin(), b.end());
+    return reads_a && reads_b && Covers(both, used);
+}
+
+// The inputs in the written order, left-deep, as the binder made them.
+JoinStep WrittenOrder(std::vector<JoinStep> inputs, std::vector<ExprPtr> conditions)
+{
+    JoinStep joined = std::move(inputs[0]);
+    for (std::size_t i = 1; i < inputs.size(); ++i)
+    {
+        joined = JoinTwo(std::move(joined), std::move(inputs[i]), conditions, true);
+    }
+    if (!conditions.empty())
+    {
+        joined.plan = WithFilter(std::move(joined.plan), std::move(conditions));
+    }
+    return joined;
+}
+
+// Starting from input `first`, joins the input that gives the fewest rows next, among those an
+// equality connects to what is joined so far.
+JoinStep GreedyOrder(std::vector<JoinStep> inputs, std::vector<ExprPtr> conditions,
+                     std::size_t first)
+{
+    JoinStep joined = std::move(inputs[first]);
+    inputs.erase(inputs.begin() + static_cast<std::ptrdiff_t>(first));
+    while (!inputs.empty())
+    {
+        const std::vector<ColumnBinding> have = joined.plan->Bindings();
+        std::optional<std::size_t> best;
+        double best_rows = 0;
+        for (std::size_t i = 0; i < inputs.size(); ++i)
+        {
+            const std::vector<ColumnBinding> next = inputs[i].plan->Bindings();
+            std::vector<const BoundExpr *> edges;
+            std::vector<ColumnBinding> both = have;
+            both.insert(both.end(), next.begin(), next.end());
+            bool connected = false;
+            for (const ExprPtr &condition : conditions)
+            {
+                if (Covers(both, Used(*condition)))
+                {
+                    edges.push_back(condition.get());
+                    connected = connected || Connects(*condition, have, next);
+                }
+            }
+            if (!connected)
+            {
+                continue;
+            }
+            const double rows =
+                JoinRows(*joined.plan, joined.rows, *inputs[i].plan, inputs[i].rows, edges);
+            if (!best || rows < best_rows)
+            {
+                best = i;
+                best_rows = rows;
+            }
+        }
+        if (!best)
+        {
+            // Nothing connects: a cross join with the smallest input left.
+            best = 0;
+            for (std::size_t i = 1; i < inputs.size(); ++i)
+            {
+                if (inputs[i].rows < inputs[*best].rows)
+                {
+                    best = i;
+                }
+            }
+        }
+        JoinStep next = std::move(inputs[*best]);
+        inputs.erase(inputs.begin() + static_cast<std::ptrdiff_t>(*best));
+        joined = JoinTwo(std::move(joined), std::move(next), conditions, false);
+    }
+    if (!conditions.empty())
+    {
+        joined.plan = WithFilter(std::move(joined.plan), std::move(conditions));
+    }
+    return joined;
+}
+
+void OrderJoins(PlanPtr &plan, bool by_position);
+
+// Orders a tree of inner and cross joins; its inputs first.
+void OrderJoinTree(PlanPtr &plan, bool by_position)
+{
+    std::vector<PlanPtr> inputs;
+    std::vector<ExprPtr> conditions;
+    FlattenJoins(std::move(plan), inputs, conditions);
+    std::vector<JoinStep> steps;
+    double total = 0;
+    for (PlanPtr &input : inputs)
+    {
+        OrderJoins(input, by_position);
+        const double rows = EstimateRows(*input);
+        total += rows;
+        steps.push_back({std::move(input), rows, 0});
+    }
+    std::vector<ExprPtr> conditions_copy;
+    std::vector<JoinStep> steps_copy;
+    for (const ExprPtr &condition : conditions)
+    {
+        conditions_copy.push_back(condition->Clone());
+    }
+    for (const JoinStep &step : steps)
+    {
+        steps_copy.push_back({step.plan->Clone(), step.rows, 0});
+    }
+    JoinStep written = WrittenOrder(std::move(steps), std::move(conditions));
+    if (total < kSmallJoin || by_position)
+    {
+        plan = std::move(written.plan);
+        return;
+    }
+    // Each input as the first: one greedy order each, the cheapest kept.
+    JoinStep best = std::move(written);
+    for (std::size_t first = 0; first < steps_copy.size(); ++first)
+    {
+        std::vector<JoinStep> inputs_again;
+        for (const JoinStep &step : steps_copy)
+        {
+            inputs_again.push_back({step.plan->Clone(), step.rows, 0});
+        }
+        std::vector<ExprPtr> conditions_again;
+        for (const ExprPtr &condition : conditions_copy)
+        {
+            conditions_again.push_back(condition->Clone());
+        }
+        JoinStep greedy = GreedyOrder(std::move(inputs_again), std::move(conditions_again), first);
+        if (greedy.cost < best.cost)
+        {
+            best = std::move(greedy);
+        }
+    }
+    plan = std::move(best.plan);
+}
+
+// Reorders the joins below `plan`. `by_position`: something above reads its columns by position,
+// so its own columns must stay in their order.
+void OrderJoins(PlanPtr &plan, bool by_position)
+{
+    if (IsInnerJoin(*plan))
+    {
+        OrderJoinTree(plan, by_position);
+        return;
+    }
+    if (auto *join = dyn_cast<JoinPlan>(plan.get()))
+    {
+        OrderJoins(join->MutableChildren()[0], by_position);
+        OrderJoins(join->MutableChildren()[1], by_position);
+        const double left = EstimateRows(join->Child(0));
+        const double right = EstimateRows(join->Child(1));
+        if (left + right >= kSmallJoin && left < right)
+        {
+            if (join->Join() == JoinKind::kSemi || join->Join() == JoinKind::kAnti)
+            {
+                join->SetBuildLeft(true);
+            }
+            else if (join->Join() == JoinKind::kLeft && !by_position)
+            {
+                std::swap(join->MutableChildren()[0], join->MutableChildren()[1]);
+                join->SetJoin(JoinKind::kRight);
+            }
+        }
+        return;
+    }
+    bool children_by_position = by_position;
+    switch (plan->Kind())
+    {
+    case PlanKind::kProject:
+    case PlanKind::kAggregate:
+        children_by_position = false;
+        break;
+    case PlanKind::kDistinct:
+    case PlanKind::kSetOperation:
+    case PlanKind::kInsert:
+    case PlanKind::kUpdate:
+    case PlanKind::kDelete:
+        children_by_position = true;
+        break;
+    default:
+        break;
+    }
+    for (PlanPtr &child : plan->MutableChildren())
+    {
+        OrderJoins(child, children_by_position);
+    }
 }
 
 // ----- Projection pushdown --------------------------------------------------------------------
@@ -900,8 +1950,11 @@ void ChooseIndexes(LogicalPlan &plan)
 
 PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
 {
+    IndexSource indexes(*plan);
+    Decorrelate(plan, nullptr, indexes);
     FoldPlan(*plan, options);
     plan = PushDown(std::move(plan), {});
+    OrderJoins(plan, true);
     // Before pruning, so that a column only a filter the index applies needed isn't read.
     if (options.use_indexes)
     {

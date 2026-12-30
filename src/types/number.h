@@ -48,6 +48,8 @@ Result<Value> NumericLiteral(std::string_view text, bool negative = false);
 // they round.
 Result<std::int64_t> TextToInteger(std::string_view text, TypeId integer_type);
 Result<std::int64_t> TextToDecimal(std::string_view text, LogicalType decimal_type);
+// The same for a wide DECIMAL (more than 18 digits), as Int128.
+Result<Int128> TextToWideDecimal(std::string_view text, LogicalType decimal_type);
 // `float_type` is REAL (the result is rounded to REAL's precision) or DOUBLE.
 Result<double> TextToFloat(std::string_view text, TypeId float_type);
 
@@ -64,6 +66,10 @@ Result<std::int64_t> DecimalToDecimal(std::int64_t unscaled, int scale, LogicalT
 // though the nearest double is slightly below 1.005.
 Result<std::int64_t> FloatToDecimal(double value, LogicalType target);
 double DecimalToFloat(std::int64_t unscaled, int scale) noexcept;
+// For DECIMALs of any width: `unscaled` at `scale` as `target`, a DECIMAL (rounding half away
+// from zero to a smaller scale), or an integer type.
+Result<Int128> RescaleDecimal(Int128 unscaled, int scale, LogicalType target);
+Result<std::int64_t> WideDecimalToInteger(Int128 unscaled, int scale, TypeId target);
 
 // a / b for unscaled DECIMALs of the given scales (b not 0), rounded half away from zero to the
 // scale of `result`. Returns false if the quotient doesn't fit `result`'s precision. The

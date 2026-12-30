@@ -41,8 +41,10 @@ TEST(LogicalTypeTest, WrongArgumentsAreTypeErrors)
 {
     EXPECT_EQ(FromSql("INT", {"4"}).GetStatus().Code(), ErrorCode::kTypeError);
     EXPECT_EQ(ErrorOf("int", {"4"}), "INT takes no arguments");
-    EXPECT_EQ(ErrorOf("DECIMAL", {"19"}), "DECIMAL precision must be from 1 to 18, not 19");
-    EXPECT_EQ(ErrorOf("DECIMAL", {"0"}), "DECIMAL precision must be from 1 to 18, not 0");
+    EXPECT_EQ(ErrorOf("DECIMAL", {"39"}),
+              "DECIMAL precision must be from 1 to 38 (18 for a column), not 39");
+    EXPECT_EQ(ErrorOf("DECIMAL", {"0"}),
+              "DECIMAL precision must be from 1 to 38 (18 for a column), not 0");
     EXPECT_EQ(ErrorOf("DECIMAL", {"5", "6"}),
               "DECIMAL scale must be from 0 to its precision (5), not 6");
     EXPECT_EQ(ErrorOf("DECIMAL", {"5", "2", "1"}),

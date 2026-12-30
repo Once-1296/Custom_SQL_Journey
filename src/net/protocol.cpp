@@ -70,6 +70,14 @@ void MessageWriter::Write(const Value &value)
     case TypeId::kBlob:
         Bytes(value.GetBytes());
         return;
+    case TypeId::kDecimal:
+        if (value.Type().IsWideDecimal())
+        {
+            Bytes(value.GetBytes()); // Int128::Encode's 16 bytes
+            return;
+        }
+        U64(static_cast<std::uint64_t>(value.GetInteger()));
+        return;
     default:
         U64(static_cast<std::uint64_t>(value.GetInteger()));
         return;
@@ -183,6 +191,22 @@ Result<Value> MessageReader::ReadValue()
         MAPSQL_ASSIGN_OR_RETURN(std::string bytes, Bytes());
         return Value::Blob(std::move(bytes));
     }
+    case TypeId::kDecimal:
+        if (type.IsWideDecimal())
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const std::string bytes, Bytes());
+            if (bytes.size() != 16)
+            {
+                return Malformed();
+            }
+            const Int128 unscaled = Int128::Decode(bytes);
+            if (!unscaled.HasAtMostDigits(type.Precision()))
+            {
+                return Malformed();
+            }
+            return Value::WideDecimal(unscaled, type);
+        }
+        break;
     default:
         break;
     }

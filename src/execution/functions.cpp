@@ -864,9 +864,14 @@ Result<LogicalType> AggregateType(AggregateKind kind, const LogicalType &argumen
         }
         if (type.Id() == TypeId::kDecimal)
         {
-            return LogicalType::Decimal(kMaxDecimalPrecision, kind == AggregateKind::kSum
-                                                                  ? type.Scale()
-                                                                  : std::max(type.Scale(), 6));
+            // A sum has room for 38 digits, an average the 18 of its values' type.
+            return kind == AggregateKind::kSum
+                       ? LogicalType::Decimal(kMaxWideDecimalPrecision, type.Scale())
+                   : type.IsWideDecimal()
+                       ? LogicalType::Decimal(kMaxWideDecimalPrecision, std::max(type.Scale(), 6))
+                       : LogicalType::Decimal(
+                             kMaxDecimalPrecision,
+                             std::min(kMaxDecimalPrecision, std::max(type.Scale(), 6)));
         }
         if (kind == AggregateKind::kAvg || IsFloat(type))
         {

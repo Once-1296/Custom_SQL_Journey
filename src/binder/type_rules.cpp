@@ -29,14 +29,21 @@ int Rank(const LogicalType &type) noexcept
     }
 }
 
+// The most digits a DECIMAL computed from these may have: 38 once one is wide.
+int DecimalLimit(const LogicalType &a, const LogicalType &b) noexcept
+{
+    return a.IsWideDecimal() || b.IsWideDecimal() ? kMaxWideDecimalPrecision : kMaxDecimalPrecision;
+}
+
 LogicalType CommonDecimal(const LogicalType &a, const LogicalType &b) noexcept
 {
     const LogicalType x = AsDecimal(a);
     const LogicalType y = AsDecimal(b);
+    const int limit = DecimalLimit(x, y);
     const int scale = std::max(x.Scale(), y.Scale());
     const int whole = std::max(x.Precision() - x.Scale(), y.Precision() - y.Scale());
-    return LogicalType::Decimal(std::min(kMaxDecimalPrecision, std::max(1, whole + scale)),
-                                std::min(scale, kMaxDecimalPrecision));
+    return LogicalType::Decimal(std::min(limit, std::max(1, whole + scale)),
+                                std::min(scale, limit));
 }
 
 std::optional<LogicalType> CommonNumeric(const LogicalType &a, const LogicalType &b)
@@ -187,16 +194,18 @@ Result<OperatorTypes> ArithmeticTypes(BinaryOp op, const LogicalType &left_type,
             // Both at the larger scale; the result has room for a carry.
             const LogicalType l = AsDecimal(left);
             const LogicalType r = AsDecimal(right);
+            const int limit = DecimalLimit(l, r);
             const int scale = std::max(l.Scale(), r.Scale());
             const auto widened = [&](const LogicalType &type)
             {
-                return LogicalType::Decimal(
-                    std::min(kMaxDecimalPrecision, type.Precision() - type.Scale() + scale), scale);
+                const int cap =
+                    type.IsWideDecimal() ? kMaxWideDecimalPrecision : kMaxDecimalPrecision;
+                return LogicalType::Decimal(std::min(cap, type.Precision() - type.Scale() + scale),
+                                            scale);
             };
             const int whole = std::max(l.Precision() - l.Scale(), r.Precision() - r.Scale());
-            return OperatorTypes{
-                widened(l), widened(r),
-                LogicalType::Decimal(std::min(kMaxDecimalPrecision, whole + scale + 1), scale)};
+            return OperatorTypes{widened(l), widened(r),
+                                 LogicalType::Decimal(std::min(limit, whole + scale + 1), scale)};
         }
         return OperatorTypes{common, common, common};
     case BinaryOp::kMultiply:
@@ -204,10 +213,11 @@ Result<OperatorTypes> ArithmeticTypes(BinaryOp op, const LogicalType &left_type,
         {
             const LogicalType l = AsDecimal(left);
             const LogicalType r = AsDecimal(right);
+            const int limit = DecimalLimit(l, r);
             return OperatorTypes{
                 l, r,
-                LogicalType::Decimal(std::min(kMaxDecimalPrecision, l.Precision() + r.Precision()),
-                                     std::min(kMaxDecimalPrecision, l.Scale() + r.Scale()))};
+                LogicalType::Decimal(std::min(limit, l.Precision() + r.Precision()),
+                                     std::min(limit, l.Scale() + r.Scale()))};
         }
         return OperatorTypes{common, common, common};
     case BinaryOp::kDivide:
@@ -215,8 +225,9 @@ Result<OperatorTypes> ArithmeticTypes(BinaryOp op, const LogicalType &left_type,
         {
             const LogicalType l = AsDecimal(left);
             const LogicalType r = AsDecimal(right);
-            const int scale = std::min(kMaxDecimalPrecision, std::max({6, l.Scale(), r.Scale()}));
-            return OperatorTypes{l, r, LogicalType::Decimal(kMaxDecimalPrecision, scale)};
+            const int limit = DecimalLimit(l, r);
+            const int scale = std::min(limit, std::max({6, l.Scale(), r.Scale()}));
+            return OperatorTypes{l, r, LogicalType::Decimal(limit, scale)};
         }
         return OperatorTypes{common, common, common};
     default:
@@ -234,9 +245,15 @@ Result<OperatorTypes> ComparisonTypes(const LogicalType &left_type, const Logica
     }
     if (IsNumeric(left) && IsNumeric(right))
     {
-        if (IsFloat(left) || IsFloat(right))
+        // Floats compare as floats, and a wide DECIMAL with the other side made one too (at the
+        // larger scale); other numbers compare exactly as they are, whatever their scales.
+        if (IsFloat(left) || IsFloat(right) || left.IsWideDecimal() || right.IsWideDecimal())
         {
-            const LogicalType common = *CommonNumeric(left, right);
+            LogicalType common = *CommonNumeric(left, right);
+            if (common.Id() == TypeId::kDecimal)
+            {
+                common = LogicalType::Decimal(kMaxWideDecimalPrecision, common.Scale());
+            }
             return OperatorTypes{common, common, LogicalType::Boolean()};
         }
         return OperatorTypes{left, right, LogicalType::Boolean()};

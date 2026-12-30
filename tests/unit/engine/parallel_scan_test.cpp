@@ -144,6 +144,52 @@ TEST_P(ParallelScanTest, IntegerSumsOverflowWhereAOneThreadScanWould)
     EXPECT_EQ(Both("SELECT sum(n) FROM t WHERE id IN (0, 1000, 2400)").substr(0, 7), "error: ");
 }
 
+// Below an aggregate, filters, projections and hash joins that probe with the scan's rows run
+// on every worker too (a copy each, probing the one hash table): the answers are a one-thread
+// scan's, groups in the same order.
+TEST_P(ParallelScanTest, AggregatesOverHashJoinsMatchAOneThreadScan)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    Load("t", seed);
+    ASSERT_EQ(Query(*parallel_session_,
+                    "CREATE TABLE dims (k BIGINT PRIMARY KEY, label TEXT);"
+                    "INSERT INTO dims VALUES (0, 'zero'), (1, 'one'), (2, 'two'), (3, 'three'),"
+                    " (5, 'five'), (-4, 'minus four')"),
+              "");
+    EXPECT_NE(Both("SELECT d.label, count(*), sum(t.n), sum(t.m), min(t.g) FROM t JOIN dims d"
+                   " ON d.k = t.n % 7 GROUP BY d.label ORDER BY d.label"),
+              "");
+    Both("SELECT d.label, count(*), sum(t.m) FROM t JOIN dims d ON d.k = t.n % 7 GROUP BY d.label");
+    Both("SELECT d.label, count(*), count(d.k) FROM t LEFT JOIN dims d ON d.k = t.id % 9"
+         " GROUP BY d.label");
+    Both("SELECT substr(t.g, 1, 7), count(*), sum(t.n) FROM t JOIN dims d ON d.k = t.id % 5"
+         " WHERE t.d > 50 AND d.label <> 'two' GROUP BY substr(t.g, 1, 7)");
+    Both("SELECT count(*), sum(n), max(m) FROM t WHERE EXISTS (SELECT 1 FROM dims WHERE"
+         " dims.k = t.id % 11)");
+    Both("SELECT count(*), sum(n) FROM t WHERE NOT EXISTS (SELECT 1 FROM dims WHERE"
+         " dims.k = t.id % 11 AND dims.label <> 'one')");
+    Both("SELECT d.label, e.label, count(*) FROM t JOIN dims d ON d.k = t.id % 6 JOIN dims e"
+         " ON e.k = t.id % 4 GROUP BY d.label, e.label ORDER BY d.label, e.label");
+    // Joins that hash the small side and hand on its rows at the end: the dims no row of t
+    // matched (a LEFT JOIN run as a RIGHT JOIN), and dims with (without) a matching row.
+    Both("SELECT d.label, count(t.id), sum(t.n) FROM dims d LEFT JOIN t ON t.n % 9 = d.k"
+         " AND t.d > 1000 GROUP BY d.label ORDER BY d.label");
+    Both("SELECT d.label, count(t.id) FROM dims d LEFT JOIN t ON t.n % 9 = d.k GROUP BY d.label");
+    Both("SELECT count(*), min(label) FROM dims WHERE EXISTS (SELECT 1 FROM t WHERE"
+         " t.n % 4 = dims.k AND t.g <> 'group 2')");
+    Both("SELECT count(*), min(label) FROM dims WHERE NOT EXISTS (SELECT 1 FROM t WHERE"
+         " t.n % 4 = dims.k)");
+    EXPECT_EQ(Query(*parallel_session_,
+                    "EXPLAIN SELECT count(*) FROM dims WHERE EXISTS (SELECT 1 FROM t WHERE"
+                    " t.n % 4 = dims.k)"),
+              "Project count(*)\n"
+              "  Aggregate count(*)\n"
+              "    SemiJoin ON ((t.n % 4) = dims.k) HASHING LEFT\n"
+              "      Scan dims [k]\n"
+              "      Scan t [n]\n");
+}
+
 // With a cache too small for the table, the workers' reads miss and evict one another's pages
 // all the time, through the one shared pool (what ThreadSanitizer checks in CI).
 TEST_P(ParallelScanTest, WorkersShareASmallCache)

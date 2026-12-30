@@ -12,9 +12,11 @@ WORK/results-DATASET.json, one entry per engine, core count and query. The drive
 mapsql_realbench (the bench preset's build, which has DuckDB and PostgreSQL).
 
 Answers are compared with SQLite's (the reference, since it is what MapSQL's tests compare
-with): rows in order, numbers equal to within a millionth of their size (or 1e-6): sums of
+with; DuckDB's where SQLite didn't finish, as on a third of TPC-H at scale 10): rows in order, numbers equal to within a millionth of their size (or 1e-6): sums of
 DECIMALs are doubles in SQLite and DuckDB, and MapSQL's avg and division of DECIMALs keep 6
 digits after the point. A query whose ORDER BY leaves ties is also compared as sorted rows.
+Each query's reference rows are kept in WORK/reference-DATASET.json, so that a later run of some
+engines alone (--engines mapsql,mapsql-column) is checked against them too.
 """
 
 import argparse
@@ -27,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-DRIVER = Path(__file__).resolve().parents[3] / "build/bench/tests/mapsql_realbench"
+DRIVER = Path(os.environ.get("MAPSQL_REALBENCH", Path(__file__).resolve().parents[3] / "build/bench/tests/mapsql_realbench"))
 ENGINES = ["mapsql", "mapsql-column", "sqlite", "duckdb", "postgres"]
 CORES = os.cpu_count() or 1
 PG_PORT = 54331
@@ -215,6 +217,8 @@ def check(result, reference):
 def query(args, work, postgres):
     out = work / f"results-{args.dataset}.json"
     results = json.loads(out.read_text()) if out.exists() else []
+    kept = work / f"reference-{args.dataset}.json"
+    references = json.loads(kept.read_text()) if kept.exists() else {}
     queries = [q for q in suite(args.dataset) if not args.only or q[0] in args.only]
     sql_dir = work / "sql"
     sql_dir.mkdir(exist_ok=True)
@@ -223,7 +227,7 @@ def query(args, work, postgres):
         sql_path.write_text(sql + "\n")
         extra = [] if values is None else ["--params", str(params(work, args.dataset, name,
                                                                    values, count))]
-        reference = None
+        reference = references.get(name)
         timed_out = set()
         for threads in args.threads:
             for engine in args.engines:
@@ -236,11 +240,15 @@ def query(args, work, postgres):
                                 database(work, args.dataset, engine, postgres),
                                 "--threads", str(threads), "--query", str(sql_path),
                                 "--repeat", str(args.repeat), *extra], args.timeout)
-                if engine == "sqlite":
-                    reference = result
+                if (engine == "sqlite" or (engine == "duckdb" and reference is None)) and \
+                        "error" not in result:
+                    reference = {**result, "engine": engine}
+                    references[name] = reference
+                    kept.write_text(json.dumps(references))
                 if "timed out" in result.get("error", ""):
                     timed_out.add(engine)
-                verdict = check(result, reference) if engine != "sqlite" else "reference"
+                verdict = ("reference" if reference is not None and reference.get("engine") ==
+                           engine and threads == args.threads[0] else check(result, reference))
                 best = min(result["times"]) if "times" in result else None
                 entry = {"dataset": args.dataset, "query": name, "engine": engine,
                          "threads": threads, "best_seconds": best,
@@ -272,8 +280,8 @@ def main():
     args.engines = args.engines.split(",")
     args.threads = [int(t) for t in args.threads.split(",")]
     args.only = [q for q in args.only.split(",") if q]
-    # SQLite first: it is the reference, and its copy gives the sampled values.
-    args.engines.sort(key=lambda e: e != "sqlite")
+    # SQLite first: it is the reference (then DuckDB), and its copy gives the sampled values.
+    args.engines.sort(key=lambda e: (e != "sqlite", e != "duckdb"))
     sys.path.insert(0, str(Path(__file__).parent))
     work = args.work.resolve()
     postgres = Postgres(work) if "postgres" in args.engines else None

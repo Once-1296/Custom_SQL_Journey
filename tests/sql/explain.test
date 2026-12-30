@@ -71,6 +71,16 @@ EXPLAIN SELECT x FROM a WHERE n = 1 OR x = 'p'
 Project x
   Scan a [x, n] WHERE ((n = 1) OR (x = 'p'))
 
+# An OR whose every branch has conditions on one table also gives that table the OR of them
+# alone, so its scan filters before the join; the OR itself still checks the pairs.
+query T
+EXPLAIN SELECT x, y FROM a, b WHERE a.id = b.id AND ((a.n = 1 AND b.y = 'p') OR (a.n = 2 AND b.y = 'q'))
+----
+Project x, y
+  InnerJoin ON ((a.id = b.id) AND (((a.n = 1) AND (b.y = 'p')) OR ((a.n = 2) AND (b.y = 'q'))))
+    Scan a [id, x, n] WHERE ((a.n = 1) OR (a.n = 2))
+    Scan b [id, y] WHERE ((b.y = 'p') OR (b.y = 'q'))
+
 # The ON condition of an inner join is split the same way.
 query T
 EXPLAIN SELECT x FROM a JOIN b ON a.id = b.id AND b.y = 'q'

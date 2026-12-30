@@ -19,6 +19,8 @@
 namespace mapsql
 {
 
+struct KeyFilter;
+
 class PhysicalOperator
 {
 public:
@@ -36,6 +38,19 @@ public:
     // not the rows (a statement without RETURNING): an INSERT, UPDATE or DELETE then hands on
     // no columns, rather than its rows copied for nothing.
     virtual void OnlyCounted() noexcept {}
+    // The input whose rows stream through this operator (a filter's or projection's child, a
+    // hash join's probe side), for building a worker thread's copy of a pipeline; null for
+    // operators that read all their input first, or none.
+    virtual PhysicalOperator *Input() noexcept { return nullptr; }
+    // Passes a hash join's key filter (executor.cpp) for its key column `binding` down to the
+    // scan that reads that column, through operators that keep the column's values as they are;
+    // false if it doesn't reach one.
+    virtual bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter)
+    {
+        (void)binding;
+        (void)filter;
+        return false;
+    }
 
     // The binding and type of each output column.
     const std::vector<ColumnBinding> &Layout() const noexcept { return layout_; }

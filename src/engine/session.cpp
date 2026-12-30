@@ -26,6 +26,20 @@ namespace mapsql
 namespace
 {
 
+// Columns hold DECIMALs of at most 18 digits; wider ones are only computed (sums and arithmetic
+// on them).
+Status CheckColumnTypeIsStorable(const LogicalType &type)
+{
+    if (type.IsWideDecimal())
+    {
+        return Status(ErrorCode::kTypeError,
+                      "a DECIMAL column holds at most 18 digits, not " +
+                          std::to_string(type.Precision()) +
+                          "; DECIMALs of up to 38 digits are for values a query computes");
+    }
+    return Status::Ok();
+}
+
 // A statement the session can't run where it is: a transaction statement in a block or routine
 // (Session::Execute runs the top-level ones), or one only a script runs.
 Status NotSupported(const SyntaxNode *statement)
@@ -349,6 +363,7 @@ Result<ColumnSchema> ReadColumn(const ast::ColumnDef &definition)
         type_name.IsQuoted() ? type_name.Value() : std::string(type_name.Syntax()->Text());
     MAPSQL_ASSIGN_OR_RETURN(column.type,
                             LogicalType::FromSql(written, definition.Type()->Arguments()));
+    MAPSQL_RETURN_IF_ERROR(CheckColumnTypeIsStorable(column.type));
     bool said_null = false;
     for (const SyntaxNode *constraint : definition.Constraints())
     {
@@ -1027,6 +1042,7 @@ Result<StatementResult> AlterTable(Database &database, const ast::AlterTableStmt
                 base->IsQuoted() ? base->Value() : std::string(base->Syntax()->Text());
             MAPSQL_ASSIGN_OR_RETURN(const LogicalType new_type,
                                     LogicalType::FromSql(written, type->Arguments()));
+            MAPSQL_RETURN_IF_ERROR(CheckColumnTypeIsStorable(new_type));
             if (!CanCast(changed.type, new_type))
             {
                 return Status(ErrorCode::kTypeError,

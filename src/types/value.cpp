@@ -48,10 +48,27 @@ Value Value::Double(double value) noexcept
     return Value(LogicalType::Double(), std::bit_cast<std::int64_t>(value));
 }
 
-Value Value::Decimal(std::int64_t unscaled, LogicalType type) noexcept
+Value Value::Decimal(std::int64_t unscaled, LogicalType type)
 {
     assert(type.Id() == TypeId::kDecimal);
+    if (type.IsWideDecimal())
+    {
+        return WideDecimal(unscaled, type);
+    }
     return Value(type, unscaled);
+}
+
+Value Value::WideDecimal(Int128 unscaled, LogicalType type)
+{
+    assert(type.IsWideDecimal());
+    Value result(type, 0);
+    result.bytes_ = unscaled.Encode();
+    return result;
+}
+
+Int128 Value::GetWideDecimal() const noexcept
+{
+    return type_.IsWideDecimal() ? Int128::Decode(bytes_) : Int128(bits_);
 }
 
 Value Value::Text(std::string value, LogicalType type)
@@ -105,7 +122,7 @@ double Value::GetDouble() const noexcept
 
 std::string_view Value::GetBytes() const noexcept
 {
-    assert(!null_ && type_.IsVariableSize());
+    assert(!null_ && (type_.IsVariableSize() || type_.IsWideDecimal()));
     return bytes_;
 }
 
@@ -130,6 +147,10 @@ std::string Value::ToString() const
     case TypeId::kDouble:
         return FormatDouble(GetDouble());
     case TypeId::kDecimal:
+        if (type_.IsWideDecimal())
+        {
+            return Int128::Decode(bytes_).ToString(type_.Scale());
+        }
         return FormatDecimal(bits_, type_.Scale());
     case TypeId::kText:
     case TypeId::kVarchar:

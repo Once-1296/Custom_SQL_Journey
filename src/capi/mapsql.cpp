@@ -619,8 +619,8 @@ extern "C"
         case mapsql::TypeId::kBigInt:
             return value->GetInteger();
         case mapsql::TypeId::kDecimal:
-            return mapsql::DecimalToInteger(value->GetInteger(), type.Scale(),
-                                            mapsql::TypeId::kBigInt)
+            return mapsql::WideDecimalToInteger(value->GetWideDecimal(), type.Scale(),
+                                                mapsql::TypeId::kBigInt)
                 .ValueOr(std::int64_t{0});
         case mapsql::TypeId::kReal:
         case mapsql::TypeId::kDouble:
@@ -648,7 +648,8 @@ extern "C"
         case mapsql::TypeId::kBigInt:
             return static_cast<double>(value->GetInteger());
         case mapsql::TypeId::kDecimal:
-            return mapsql::DecimalToFloat(value->GetInteger(), type.Scale());
+            return type.IsWideDecimal() ? value->GetWideDecimal().ToDouble(type.Scale())
+                                        : mapsql::DecimalToFloat(value->GetInteger(), type.Scale());
         case mapsql::TypeId::kReal:
         case mapsql::TypeId::kDouble:
             return value->GetDouble();

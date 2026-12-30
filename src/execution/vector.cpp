@@ -18,12 +18,13 @@ PhysicalType PhysicalOf(const LogicalType &type) noexcept
     case TypeId::kVarchar:
     case TypeId::kBlob:
         return PhysicalType::kString;
+    case TypeId::kDecimal:
+        return type.IsWideDecimal() ? PhysicalType::kString : PhysicalType::kInteger;
     case TypeId::kInvalid:
     case TypeId::kBoolean:
     case TypeId::kSmallInt:
     case TypeId::kInteger:
     case TypeId::kBigInt:
-    case TypeId::kDecimal:
     case TypeId::kDate:
     case TypeId::kTime:
     case TypeId::kTimestamp:
@@ -83,6 +84,10 @@ Value Vector::GetValue(std::size_t row) const
     case TypeId::kDouble:
         return Value::Double(floats_[row]);
     case TypeId::kDecimal:
+        if (physical_ == PhysicalType::kString)
+        {
+            return Value::WideDecimal(Int128::Decode(strings_[row]), type_);
+        }
         return Value::Decimal(integers_[row], type_);
     case TypeId::kText:
     case TypeId::kVarchar:

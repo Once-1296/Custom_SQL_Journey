@@ -36,6 +36,9 @@ TEST(ProtocolTest, EveryTypeOfValueCrossesUnchanged)
         Value::Real(1.5f),
         Value::Double(-0.1),
         Value::Decimal(-12345, LogicalType::Decimal(9, 3)),
+        Value::WideDecimal(Int128::FromWords(0x5, 0x6BC75E2D63100000), // 10^20 * 1.0
+                           LogicalType::Decimal(38, 2)),
+        Value::WideDecimal(-7, LogicalType::Decimal(20, 6)),
         Value::Text("h\xC3\xA9llo"),
         Value::Text("abc", LogicalType::Varchar(5)),
         Value::Text(std::string("a\0b", 3)),
@@ -101,6 +104,24 @@ TEST(ProtocolTest, AShortOrGarbledPayloadIsAnErrorNotACrash)
     long_bytes.U32(1000);
     MessageReader long_reader = ReaderOf(long_bytes);
     EXPECT_EQ(long_reader.Bytes().GetStatus().Code(), ErrorCode::kIoError);
+}
+
+// A wide DECIMAL's payload is its 16 bytes, of a number that fits its type.
+TEST(ProtocolTest, AWideDecimalMustBeSixteenBytesThatFitItsType)
+{
+    const auto read = [](const std::string &type, const std::string &bytes)
+    {
+        MessageWriter writer;
+        writer.Bytes(type);
+        writer.U8(0);
+        writer.Bytes(bytes);
+        MessageReader reader = ReaderOf(writer);
+        return reader.ReadValue();
+    };
+    EXPECT_EQ(read("DECIMAL(20, 0)", Int128(42).Encode())->ToString(), "42");
+    EXPECT_EQ(read("DECIMAL(20, 0)", "short").GetStatus().Message(), "a malformed message arrived");
+    EXPECT_EQ(read("DECIMAL(20, 0)", Int128::PowerOfTen(20).Encode()).GetStatus().Message(),
+              "a malformed message arrived");
 }
 
 // Found by the server fuzzer: a result that claims four billion rows of no columns took no bytes

@@ -30,7 +30,11 @@ enum class TypeId : std::uint8_t
     kTimestamp = 13,
 };
 
+// A DECIMAL column, and a DECIMAL computed from them, has at most 18 digits (a 64-bit unscaled
+// number). Sums of DECIMALs, and arithmetic on such sums, have up to 38 (a 128-bit one): a wide
+// DECIMAL, which a column can't hold.
 inline constexpr int kMaxDecimalPrecision = 18;
+inline constexpr int kMaxWideDecimalPrecision = 38;
 inline constexpr std::uint32_t kMaxVarcharLength = 10'485'760;
 
 // A type with its parameters, such as DECIMAL(10, 2) or VARCHAR(20).
@@ -51,7 +55,7 @@ public:
     static constexpr LogicalType Date() noexcept { return LogicalType(TypeId::kDate); }
     static constexpr LogicalType Time() noexcept { return LogicalType(TypeId::kTime); }
     static constexpr LogicalType Timestamp() noexcept { return LogicalType(TypeId::kTimestamp); }
-    // Needs 1 <= precision <= 18 and 0 <= scale <= precision.
+    // Needs 1 <= precision <= 38 and 0 <= scale <= precision.
     static LogicalType Decimal(int precision, int scale) noexcept;
     // Needs 1 <= max_length <= kMaxVarcharLength.
     static LogicalType Varchar(std::uint32_t max_length) noexcept;
@@ -79,6 +83,11 @@ public:
     bool IsInteger() const noexcept;
     // TEXT or VARCHAR.
     bool IsText() const noexcept { return id_ == TypeId::kText || id_ == TypeId::kVarchar; }
+    // A DECIMAL of more than 18 digits.
+    constexpr bool IsWideDecimal() const noexcept
+    {
+        return id_ == TypeId::kDecimal && precision_ > kMaxDecimalPrecision;
+    }
 
     // The type as SQL writes it: "BIGINT", "DECIMAL(10, 2)", "VARCHAR(20)".
     std::string ToString() const;

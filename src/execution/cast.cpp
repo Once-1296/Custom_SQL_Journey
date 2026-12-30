@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 namespace mapsql
 {
@@ -75,9 +76,101 @@ std::string ToText(const LogicalType &from, const Vector &input, std::size_t row
     }
 }
 
+// A cast from or to a wide DECIMAL (more than 18 digits), through its Int128 number.
+Status CastWideRow(const LogicalType &from, const Vector &input, std::size_t row,
+                   const LogicalType &to, Vector &output)
+{
+    if (from.IsWideDecimal())
+    {
+        const Int128 unscaled = Int128::Decode(input.GetString(row));
+        switch (to.Id())
+        {
+        case TypeId::kDecimal:
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const Int128 value, RescaleDecimal(unscaled, from.Scale(), to));
+            if (to.IsWideDecimal())
+            {
+                output.SetString(row, value.Encode());
+            }
+            else
+            {
+                output.SetInteger(row, value.ToInt64());
+            }
+            return Status::Ok();
+        }
+        case TypeId::kSmallInt:
+        case TypeId::kInteger:
+        case TypeId::kBigInt:
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const std::int64_t value,
+                                    WideDecimalToInteger(unscaled, from.Scale(), to.Id()));
+            output.SetInteger(row, value);
+            return Status::Ok();
+        }
+        case TypeId::kReal:
+        case TypeId::kDouble:
+        {
+            double value = unscaled.ToDouble(from.Scale());
+            if (to.Id() == TypeId::kReal)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(value, FloatToReal(value));
+            }
+            output.SetFloat(row, value);
+            return Status::Ok();
+        }
+        case TypeId::kText:
+        case TypeId::kVarchar:
+        {
+            std::string text = unscaled.ToString(from.Scale());
+            if (to.Id() == TypeId::kVarchar && text.size() > to.MaxLength())
+            {
+                return Status(ErrorCode::kDataError,
+                              TextForMessage(text) + " has " + std::to_string(text.size()) +
+                                  " characters, more than " + to.ToString() + " holds");
+            }
+            output.SetString(row, std::move(text));
+            return Status::Ok();
+        }
+        default:
+            return Status(ErrorCode::kTypeError,
+                          "can't convert " + from.ToString() + " to " + to.ToString());
+        }
+    }
+    // To a wide DECIMAL.
+    Result<Int128> value = Int128(0);
+    if (from.IsInteger() || from.Id() == TypeId::kBoolean)
+    {
+        value = RescaleDecimal(input.GetInteger(row), 0, to);
+    }
+    else if (from.Id() == TypeId::kDecimal)
+    {
+        value = RescaleDecimal(input.GetInteger(row), from.Scale(), to);
+    }
+    else if (IsFloat(from))
+    {
+        const double number = input.GetFloat(row);
+        if (!std::isfinite(number))
+        {
+            return OutOfRangeError(FormatDouble(number), to);
+        }
+        value = TextToWideDecimal(FormatDouble(number), to);
+    }
+    else
+    {
+        value = TextToWideDecimal(input.GetString(row), to);
+    }
+    MAPSQL_RETURN_IF_ERROR(value.GetStatus());
+    output.SetString(row, value->Encode());
+    return Status::Ok();
+}
+
 Status CastRow(const LogicalType &from, const Vector &input, std::size_t row, const LogicalType &to,
                Vector &output)
 {
+    if (from.IsWideDecimal() || to.IsWideDecimal())
+    {
+        return CastWideRow(from, input, row, to, output);
+    }
     const TypeId source = from.Id();
     switch (to.Id())
     {

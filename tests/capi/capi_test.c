@@ -142,6 +142,20 @@ static void TestColumns(mapsql_db *db)
     CHECK(mapsql_column_text(stmt, 99) == NULL);
     CHECK(mapsql_column_name(stmt, -1) == NULL);
     mapsql_finalize(stmt);
+    /* A sum of DECIMALs has 38 digits: text has them all, a double and an integer the nearest. */
+    CHECK_CODE(mapsql_prepare(db,
+                              "SELECT sum(x), sum(x) * 0 FROM (SELECT 9999999999999999.99 AS x "
+                              "UNION ALL SELECT 9999999999999999.99) t",
+                              &stmt),
+               MAPSQL_OK);
+    CHECK_CODE(mapsql_step(stmt), MAPSQL_ROW);
+    CHECK(mapsql_column_type(stmt, 0) == MAPSQL_TYPE_DECIMAL);
+    CHECK_TEXT(mapsql_column_decltype(stmt, 0), "DECIMAL(38, 2)");
+    CHECK_TEXT(mapsql_column_text(stmt, 0), "19999999999999999.98");
+    CHECK(fabs(mapsql_column_double(stmt, 0) - 2e16) < 4.0);
+    CHECK(mapsql_column_int64(stmt, 0) == 20000000000000000LL);
+    CHECK_TEXT(mapsql_column_text(stmt, 1), "0.00");
+    mapsql_finalize(stmt);
 }
 
 static void TestParameters(mapsql_db *db)

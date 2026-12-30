@@ -312,17 +312,26 @@ enum class JoinKind : std::uint8_t
     kRight,
     kFull,
     kCross,
+    // What EXISTS and NOT EXISTS become (planner/optimizer.h): each left row once if some right
+    // row meets the condition (semi), or if none does (anti). Only the left columns come out.
+    kSemi,
+    kAnti,
 };
 
 std::string_view JoinKindName(JoinKind kind) noexcept;
 
-// Pairs rows of its two children; its output is the left columns, then the right ones.
+// Pairs rows of its two children; its output is the left columns, then the right ones (only the
+// left ones for a semi or anti join).
 class JoinPlan final : public PlanNode<JoinPlan, PlanKind::kJoin>
 {
 public:
     JoinPlan(JoinKind join, PlanPtr left, PlanPtr right, ExprPtr condition);
     JoinKind Join() const noexcept { return join_; }
     void SetJoin(JoinKind join) noexcept { join_ = join; }
+    // Whether the executor hashes the left side rather than the right (planner/optimizer.h):
+    // for a semi or anti join, whose sides can't simply be swapped.
+    bool BuildLeft() const noexcept { return build_left_; }
+    void SetBuildLeft(bool build_left) noexcept { build_left_ = build_left; }
     // Null for a cross join.
     const BoundExpr *Condition() const noexcept { return condition_.get(); }
     ExprPtr &MutableCondition() noexcept { return condition_.Get(); }
@@ -334,6 +343,7 @@ public:
 
 private:
     JoinKind join_;
+    bool build_left_ = false;
     ExprSlot condition_;
 };
 

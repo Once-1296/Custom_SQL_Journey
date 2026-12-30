@@ -286,6 +286,14 @@ std::string RangeOf(LogicalType type)
         return std::to_string(MinOf(type.Id())) + " to " + std::to_string(MaxOf(type.Id()));
     case TypeId::kDecimal:
     {
+        if (type.IsWideDecimal())
+        {
+            Int128 largest;
+            Int128::Subtract(Int128::PowerOfTen(type.Precision()), 1, largest);
+            Int128 smallest;
+            Int128::Subtract(0, largest, smallest);
+            return smallest.ToString(type.Scale()) + " to " + largest.ToString(type.Scale());
+        }
         const std::int64_t largest = PowerOfTen(type.Precision()) - 1;
         return FormatDecimal(-largest, type.Scale()) + " to " +
                FormatDecimal(largest, type.Scale());
@@ -503,6 +511,84 @@ Result<std::int64_t> TextToDecimal(std::string_view text, LogicalType decimal_ty
         return OutOfRange(TextForMessage(text), decimal_type);
     }
     return *value;
+}
+
+Result<Int128> TextToWideDecimal(std::string_view text, LogicalType decimal_type)
+{
+    const std::optional<ExactNumber> number = ScanNumber(text, true);
+    if (!number)
+    {
+        return NotANumber(text);
+    }
+    if (number->digits.empty())
+    {
+        return Int128(0);
+    }
+    // The digits kept at the type's scale, then whether the first one dropped rounds them up.
+    const std::int64_t shift = number->exponent + decimal_type.Scale();
+    const auto length = static_cast<std::int64_t>(number->digits.size());
+    const std::int64_t kept = std::min(length, length + shift);
+    if (kept + std::max<std::int64_t>(shift, 0) > decimal_type.Precision() + 1)
+    {
+        return OutOfRange(TextForMessage(text), decimal_type);
+    }
+    Int128 value;
+    bool fits = true;
+    for (std::int64_t i = 0; i < kept; ++i)
+    {
+        fits = fits && Int128::Multiply(value, 10, value) &&
+               Int128::Add(value, number->digits[static_cast<std::size_t>(i)] - '0', value);
+    }
+    for (std::int64_t i = 0; i < shift; ++i)
+    {
+        fits = fits && Int128::Multiply(value, 10, value);
+    }
+    if (kept >= 0 && kept < length && number->digits[static_cast<std::size_t>(kept)] >= '5')
+    {
+        fits = fits && Int128::Add(value, 1, value);
+    }
+    if (!fits || !value.HasAtMostDigits(decimal_type.Precision()))
+    {
+        return OutOfRange(TextForMessage(text), decimal_type);
+    }
+    if (number->negative)
+    {
+        Int128::Subtract(0, value, value);
+    }
+    return value;
+}
+
+Result<Int128> RescaleDecimal(Int128 unscaled, int scale, LogicalType target)
+{
+    Int128 value = unscaled;
+    bool fits = true;
+    if (target.Scale() > scale)
+    {
+        fits = Int128::Multiply(value, Int128::PowerOfTen(target.Scale() - scale), value);
+    }
+    else if (target.Scale() < scale)
+    {
+        fits = Int128::DivideRounded(value, Int128::PowerOfTen(scale - target.Scale()), value);
+    }
+    if (!fits || !value.HasAtMostDigits(target.Precision()))
+    {
+        return OutOfRange(unscaled.ToString(scale), target);
+    }
+    return value;
+}
+
+Result<std::int64_t> WideDecimalToInteger(Int128 unscaled, int scale, TypeId target)
+{
+    Int128 value = unscaled;
+    if (scale > 0)
+    {
+        Int128::DivideRounded(value, Int128::PowerOfTen(scale), value);
+    }
+    if (!value.FitsIn64Bits() || value.ToInt64() < MinOf(target) || value.ToInt64() > MaxOf(target))
+    {
+        return OutOfRange(unscaled.ToString(scale), IntegerType(target));
+    }
+    return value.ToInt64();
 }
 
 Result<double> TextToFloat(std::string_view text, TypeId float_type)

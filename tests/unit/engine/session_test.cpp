@@ -161,8 +161,16 @@ TEST_F(SessionTest, IfNotExistsAndIfExists)
 TEST_F(SessionTest, MistakesInDefinitions)
 {
     EXPECT_EQ(RunStatus("CREATE TABLE t (a STRING)").Message(), "unknown type STRING");
+    EXPECT_EQ(RunStatus("CREATE TABLE t (a DECIMAL(39))").Message(),
+              "DECIMAL precision must be from 1 to 38 (18 for a column), not 39");
     EXPECT_EQ(RunStatus("CREATE TABLE t (a DECIMAL(20))").Message(),
-              "DECIMAL precision must be from 1 to 18, not 20");
+              "a DECIMAL column holds at most 18 digits, not 20; DECIMALs of up to 38 digits are "
+              "for values a query computes");
+    EXPECT_EQ(RunStatus("CREATE TABLE t (a DECIMAL(10)); ALTER TABLE t ALTER COLUMN a TYPE "
+                        "DECIMAL(30, 2)")
+                  .Message(),
+              "a DECIMAL column holds at most 18 digits, not 30; DECIMALs of up to 38 digits are "
+              "for values a query computes");
     EXPECT_EQ(RunStatus("CREATE TABLE t (a INT NULL NOT NULL)").Message(),
               "the column a can't be both NULL and NOT NULL");
     EXPECT_EQ(RunStatus("CREATE TABLE t (a INT) USING COLUMNS").Code(), ErrorCode::kNotFound);

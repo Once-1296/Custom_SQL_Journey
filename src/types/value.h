@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/int128.h"
 #include "types/type.h"
 
 #include <cstdint>
@@ -26,7 +27,9 @@ public:
     static Value Real(float value) noexcept;
     static Value Double(double value) noexcept;
     // `unscaled` is the number times 10^scale: 12.34 as DECIMAL(10, 2) is Decimal(1234, ...).
-    static Value Decimal(std::int64_t unscaled, LogicalType type) noexcept;
+    // A wide DECIMAL (more than 18 digits) keeps its number as Int128::Encode's bytes.
+    static Value Decimal(std::int64_t unscaled, LogicalType type);
+    static Value WideDecimal(Int128 unscaled, LogicalType type);
     // `type` is TEXT or VARCHAR(n). The text is UTF-8.
     static Value Text(std::string value, LogicalType type = LogicalType::Text());
     static Value Blob(std::string bytes);
@@ -44,8 +47,10 @@ public:
     std::int64_t GetInteger() const noexcept;
     // REAL and DOUBLE
     double GetDouble() const noexcept;
-    // TEXT, VARCHAR and BLOB
+    // TEXT, VARCHAR and BLOB (and a wide DECIMAL's encoded number)
     std::string_view GetBytes() const noexcept;
+    // A DECIMAL's unscaled number, wide or not.
+    Int128 GetWideDecimal() const noexcept;
 
     // The value as the shell shows it: NULL, TRUE, 42, 12.30, 2026-12-24, X'CAFE'. Text is shown
     // as it is, without quotes.

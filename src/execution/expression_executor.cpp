@@ -3,6 +3,7 @@
 #include "binder/type_rules.h"
 #include "common/casting.h"
 #include "common/checked_math.h"
+#include "common/int128.h"
 #include "common/sql_text.h"
 #include "common/uint128.h"
 #include "common/utf8.h"
@@ -478,6 +479,71 @@ Status DecimalArithmetic(BinaryOp op, const Vector &left, const Vector &right, s
     return Status::Ok();
 }
 
+// A DECIMAL operand's unscaled number, wide or not.
+Int128 WideOperand(const Vector &operand, std::size_t row)
+{
+    return operand.Physical() == PhysicalType::kString ? Int128::Decode(operand.GetString(row))
+                                                       : Int128(operand.GetInteger(row));
+}
+
+// + - * / on DECIMALs where an operand or the result is wide (more than 18 digits): the same as
+// DecimalArithmetic, in 128 bits.
+Status WideDecimalArithmetic(BinaryOp op, const Vector &left, const Vector &right, std::size_t row,
+                             Vector &out)
+{
+    const Int128 a = WideOperand(left, row);
+    const Int128 b = WideOperand(right, row);
+    const LogicalType &type = out.Type();
+    Int128 result;
+    bool fits = true;
+    switch (op)
+    {
+    case BinaryOp::kAdd:
+        fits = Int128::Add(a, b, result);
+        break;
+    case BinaryOp::kSubtract:
+        fits = Int128::Subtract(a, b, result);
+        break;
+    case BinaryOp::kMultiply:
+    {
+        fits = Int128::Multiply(a, b, result);
+        const int drop = ScaleOf(left.Type()) + ScaleOf(right.Type()) - type.Scale();
+        if (fits && drop > 0)
+        {
+            fits = Int128::DivideRounded(result, Int128::PowerOfTen(drop), result);
+        }
+        break;
+    }
+    case BinaryOp::kDivide:
+    {
+        if (b.IsZero())
+        {
+            return DivisionByZero();
+        }
+        // a / b at the result's scale: a × 10^(scale - a's scale + b's scale) / b, rounded.
+        const int shift = type.Scale() - ScaleOf(left.Type()) + ScaleOf(right.Type());
+        fits = Int128::Multiply(a, Int128::PowerOfTen(shift), result) &&
+               Int128::DivideRounded(result, b, result);
+        break;
+    }
+    default:
+        return Status(ErrorCode::kInternal, "not a DECIMAL operator");
+    }
+    if (!fits || !result.HasAtMostDigits(type.Precision()))
+    {
+        return OutOfRangeError(Operation(left, row, op, right), type);
+    }
+    if (out.Physical() == PhysicalType::kString)
+    {
+        out.SetString(row, result.Encode());
+    }
+    else
+    {
+        out.SetInteger(row, result.ToInt64());
+    }
+    return Status::Ok();
+}
+
 // + - * / on REAL or DOUBLE operands of the result's type.
 Status FloatArithmetic(BinaryOp op, const Vector &left, const Vector &right, std::size_t row,
                        Vector &out)
@@ -583,6 +649,12 @@ Status ComputeBinary(BinaryOp op, const Vector &left, const Vector &right, std::
         switch (out.Type().Id())
         {
         case TypeId::kDecimal:
+            if (out.Physical() == PhysicalType::kString ||
+                left.Physical() == PhysicalType::kString ||
+                right.Physical() == PhysicalType::kString)
+            {
+                return WideDecimalArithmetic(op, left, right, row, out);
+            }
             return DecimalArithmetic(op, left, right, row, out);
         case TypeId::kReal:
         case TypeId::kDouble:
@@ -910,6 +982,13 @@ private:
                                {
                                    const double value = in.GetFloat(row);
                                    out.SetFloat(row, value == 0 ? 0.0 : -value);
+                                   return Status::Ok();
+                               }
+                               if (out.Physical() == PhysicalType::kString) // a wide DECIMAL
+                               {
+                                   Int128 negated;
+                                   Int128::Subtract(0, Int128::Decode(in.GetString(row)), negated);
+                                   out.SetString(row, negated.Encode());
                                    return Status::Ok();
                                }
                                // A DECIMAL's range is symmetric; an integer type's minimum has no

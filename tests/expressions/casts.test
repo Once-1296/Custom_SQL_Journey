@@ -167,11 +167,11 @@ CAST(1 AS DATE)
 CAST(X'00' AS INTEGER)
 CAST(CAST('2026-12-24' AS DATE) AS TIME)
 CAST(1 AS FOO)
-CAST(1 AS DECIMAL(20, 2))
+CAST(1 AS DECIMAL(39, 2))
 ---
 error at `CAST(TRUE AS DOUBLE)`: can't cast BOOLEAN to DOUBLE
 error at `CAST(1 AS DATE)`: can't cast BIGINT to DATE
 error at `CAST(X'00' AS INTEGER)`: can't cast BLOB to INTEGER
 error at `CAST(CAST('2026-12-24' AS DATE) AS TIME)`: can't cast DATE to TIME
 error at `FOO`: unknown type foo
-error at `DECIMAL(20, 2)`: DECIMAL precision must be from 1 to 18, not 20
+error at `DECIMAL(39, 2)`: DECIMAL precision must be from 1 to 38 (18 for a column), not 39

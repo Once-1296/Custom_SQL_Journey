@@ -12,6 +12,7 @@ add_library(mapsql_objects OBJECT
     client/remote.cpp
     common/arena.cpp
     common/crc32c.cpp
+    common/int128.cpp
     common/chacha20_poly1305.cpp
     common/crypto.cpp
     common/scram.cpp

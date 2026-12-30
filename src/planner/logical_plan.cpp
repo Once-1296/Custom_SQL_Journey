@@ -323,6 +323,10 @@ std::string_view JoinKindName(JoinKind kind) noexcept
         return "FullJoin";
     case JoinKind::kCross:
         return "CrossJoin";
+    case JoinKind::kSemi:
+        return "SemiJoin";
+    case JoinKind::kAnti:
+        return "AntiJoin";
     }
     return "Join";
 }
@@ -336,6 +340,10 @@ JoinPlan::JoinPlan(JoinKind join, PlanPtr left, PlanPtr right, ExprPtr condition
 std::vector<ColumnBinding> JoinPlan::Bindings() const
 {
     std::vector<ColumnBinding> bindings = Child(0).Bindings();
+    if (join_ == JoinKind::kSemi || join_ == JoinKind::kAnti)
+    {
+        return bindings;
+    }
     for (const ColumnBinding &binding : Child(1).Bindings())
     {
         bindings.push_back(binding);
@@ -346,6 +354,10 @@ std::vector<ColumnBinding> JoinPlan::Bindings() const
 std::vector<LogicalType> JoinPlan::Types() const
 {
     std::vector<LogicalType> types = Child(0).Types();
+    if (join_ == JoinKind::kSemi || join_ == JoinKind::kAnti)
+    {
+        return types;
+    }
     for (const LogicalType &type : Child(1).Types())
     {
         types.push_back(type);
@@ -368,6 +380,10 @@ std::string JoinPlan::Describe() const
     if (condition_)
     {
         text += " ON " + condition_->ToString();
+    }
+    if (build_left_)
+    {
+        text += " HASHING LEFT";
     }
     return text;
 }

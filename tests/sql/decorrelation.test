@@ -1,0 +1,176 @@
+# Correlated subqueries the optimizer turns into joins (planner/optimizer.h, "Decorrelation"):
+# [NOT] EXISTS in a WHERE becomes a semi (anti) join, and a correlated scalar aggregate a left
+# join with the aggregate grouped by the correlation's keys. The answers must be what running
+# the subquery for every row gives, NULLs included; the expected rows are SQLite's.
+
+statement ok
+CREATE TABLE dept (id INTEGER, name TEXT)
+
+statement ok
+CREATE TABLE emp (id INTEGER, dept INTEGER, salary INTEGER)
+
+statement ok
+INSERT INTO dept VALUES (1, 'eng'), (2, 'ops'), (3, 'empty'), (NULL, 'nobody'), (1, 'eng2')
+
+statement ok
+INSERT INTO emp VALUES (10, 1, 100), (11, 1, 150), (12, 2, 90), (13, NULL, 80), (14, 2, NULL)
+
+# EXISTS: each outer row once however many rows match; a NULL key matches nothing.
+query T rowsort
+SELECT name FROM dept d WHERE EXISTS (SELECT 1 FROM emp e WHERE e.dept = d.id)
+----
+eng
+eng2
+ops
+
+query T rowsort
+SELECT name FROM dept d WHERE NOT EXISTS (SELECT 1 FROM emp e WHERE e.dept = d.id)
+----
+empty
+nobody
+
+query T
+EXPLAIN SELECT name FROM dept d WHERE EXISTS (SELECT 1 FROM emp e WHERE e.dept = d.id AND e.salary > 50)
+----
+Project name
+  SemiJoin ON (e.dept = d.id)
+    Scan dept AS d [id, name]
+    Scan emp AS e [dept, salary] WHERE (e.salary > 50)
+
+query T
+EXPLAIN SELECT name FROM dept d WHERE NOT EXISTS (SELECT 1 FROM emp e WHERE e.dept = d.id)
+----
+Project name
+  AntiJoin ON (e.dept = d.id)
+    Scan dept AS d [id, name]
+    Scan emp AS e [dept]
+
+# The rest of the correlation is checked on each pair (TPC-H's Q21).
+query I rowsort
+SELECT e.id FROM emp e WHERE EXISTS (SELECT 1 FROM emp f WHERE f.dept = e.dept AND f.id <> e.id)
+----
+10
+11
+12
+14
+
+query I rowsort
+SELECT e.id FROM emp e WHERE NOT EXISTS (SELECT 1 FROM emp f WHERE f.dept = e.dept AND f.id <> e.id)
+----
+13
+
+query T
+EXPLAIN SELECT e.id FROM emp e WHERE NOT EXISTS (SELECT 1 FROM emp f WHERE f.dept = e.dept AND f.id <> e.id)
+----
+Project e.id
+  AntiJoin ON ((f.dept = e.dept) AND (f.id <> e.id))
+    Scan emp AS e [id, dept]
+    Scan emp AS f [id, dept]
+
+# An inner EXISTS that reads both enclosing queries, and a subquery with a join of its own.
+query T rowsort
+SELECT name FROM dept d WHERE EXISTS (SELECT 1 FROM emp e WHERE e.dept = d.id AND EXISTS (SELECT 1 FROM emp f WHERE f.dept = e.dept AND f.salary > e.salary AND f.dept = d.id))
+----
+eng
+eng2
+
+query T rowsort
+SELECT name FROM dept d WHERE d.id > 1 AND EXISTS (SELECT 1 FROM emp e, dept g WHERE e.dept = g.id AND g.id = d.id AND e.salary IS NULL)
+----
+ops
+
+query TI rowsort
+SELECT d.name, e.id FROM dept d JOIN emp e ON e.dept = d.id WHERE NOT EXISTS (SELECT 1 FROM emp f WHERE f.dept = d.id AND f.salary > e.salary)
+----
+eng	11
+eng2	11
+ops	12
+ops	14
+
+# EXISTS outside a WHERE's conjuncts stays a subquery.
+query TB rowsort
+SELECT name, EXISTS (SELECT 1 FROM emp WHERE dept = d.id) FROM dept d
+----
+empty	FALSE
+eng	TRUE
+eng2	TRUE
+nobody	FALSE
+ops	TRUE
+
+# A scalar aggregate: no rows for a key give NULL, as the subquery does.
+query I rowsort
+SELECT id FROM emp e WHERE salary > (SELECT avg(salary) FROM emp f WHERE f.dept = e.dept)
+----
+11
+
+query T rowsort
+SELECT name FROM dept d WHERE (SELECT max(salary) FROM emp WHERE dept = d.id) IS NULL
+----
+empty
+nobody
+
+query TI rowsort
+SELECT name, (SELECT sum(salary) FROM emp WHERE dept = d.id) FROM dept d
+----
+empty	NULL
+eng	250
+eng2	250
+nobody	NULL
+ops	90
+
+query T
+EXPLAIN SELECT id FROM emp e WHERE salary > (SELECT avg(salary) FROM emp f WHERE f.dept = e.dept)
+----
+Project id
+  Filter (CAST(salary AS DOUBLE) > subquery)
+    LeftJoin ON (e.dept = key0)
+      Scan emp AS e [id, dept, salary]
+      Project avg(salary), key0
+        Aggregate avg(salary) BY f.dept
+          Scan emp AS f [dept, salary]
+
+# Two keys.
+query I rowsort
+SELECT id FROM emp e WHERE id = (SELECT min(f.id) FROM emp f WHERE f.dept = e.dept AND f.salary = e.salary)
+----
+10
+11
+12
+
+# count gives 0 for no rows, not NULL, so it stays a subquery.
+query T rowsort
+SELECT name FROM dept d WHERE (SELECT count(*) FROM emp WHERE dept = d.id) = 0
+----
+empty
+nobody
+
+query T
+EXPLAIN SELECT name FROM dept d WHERE (SELECT count(*) FROM emp WHERE dept = d.id) = 0
+----
+Project name
+  Scan dept AS d [id, name] WHERE ((subquery) = 0)
+
+# In changes: an EXISTS becomes a semi join under a DELETE, which needs its input's columns as
+# they are; a scalar aggregate there stays a subquery.
+statement ok
+UPDATE emp SET salary = salary + 1 WHERE salary < (SELECT max(salary) FROM emp f WHERE f.dept = emp.dept)
+
+query II rowsort
+SELECT id, salary FROM emp
+----
+10	101
+11	150
+12	90
+13	80
+14	NULL
+
+statement ok
+DELETE FROM emp WHERE NOT EXISTS (SELECT 1 FROM dept WHERE dept.id = emp.dept)
+
+query I rowsort
+SELECT id FROM emp
+----
+10
+11
+12
+14

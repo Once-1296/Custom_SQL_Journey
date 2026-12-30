@@ -56,6 +56,7 @@ add_executable(mapsql_unit_tests
     unit/common/arena_test.cpp
     unit/common/casting_test.cpp
     unit/common/checked_math_test.cpp
+    unit/common/int128_test.cpp
     unit/common/crc32c_test.cpp
     unit/common/chacha20_poly1305_test.cpp
     unit/common/crypto_test.cpp

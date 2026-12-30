@@ -176,3 +176,55 @@ query RR
 SELECT sum(column1), avg(column1) FROM (VALUES (1e16), (1e0), (-1e16)) AS v
 ----
 1.0	0.3333333333333333
+
+# A sum of DECIMALs has room for 38 digits (a wide DECIMAL), so it doesn't overflow where its
+# values' 18 would: added in 128 bits, it fails only if the total has more than 38.
+statement ok
+CREATE TABLE money (k INTEGER, amount DECIMAL(18, 2))
+
+statement ok
+INSERT INTO money VALUES (1, 9999999999999999.99), (1, 9999999999999999.99), (2, -0.01), (2, NULL), (1, 0.02), (3, 2.50), (3, 1.25)
+
+query ID
+SELECT k, sum(amount) FROM money GROUP BY k ORDER BY sum(amount) DESC
+----
+1	20000000000000000.00
+3	3.75
+2	-0.01
+
+query T
+SELECT typeof(s) FROM (SELECT sum(amount) AS s FROM money) AS t
+----
+DECIMAL(38, 2)
+
+query D
+SELECT sum(amount) * 2 - 0.5 FROM money WHERE k = 1
+----
+39999999999999999.50
+
+query I
+SELECT k FROM money GROUP BY k HAVING sum(amount) > 100
+----
+1
+
+query DD
+SELECT avg(amount), sum(amount) / count(amount) FROM money WHERE k = 3
+----
+1.875000	1.875000
+
+statement error a DECIMAL column holds at most 18 digits, not 38; DECIMALs of up to 38 digits are for values a query computes
+CREATE TABLE totals (total DECIMAL(38, 2))
+
+statement ok
+CREATE TABLE totals (total DECIMAL(18, 2))
+
+statement error 20000000000000000.00 is out of range for DECIMAL(18, 2) (-9999999999999999.99 to 9999999999999999.99)
+INSERT INTO totals SELECT sum(amount) FROM money WHERE k = 1
+
+statement ok
+INSERT INTO totals SELECT sum(amount) FROM money WHERE k = 3
+
+query D
+SELECT total FROM totals
+----
+3.75

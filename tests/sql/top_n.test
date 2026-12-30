@@ -1,0 +1,106 @@
+# ORDER BY with LIMIT keeps only the rows it needs while it reads (a top-N, execution/
+# executor.cpp's SortOperator), which must give exactly the rows a full sort gives.
+
+statement ok
+CREATE TABLE d (v INTEGER)
+
+statement ok
+INSERT INTO d VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)
+
+statement ok
+CREATE TABLE t (id INTEGER, score INTEGER, name TEXT)
+
+statement ok
+INSERT INTO t SELECT a.v * 1000 + b.v * 100 + c.v * 10 + e.v, (a.v * 7 + b.v * 3 + c.v * 5 + e.v) % 13, CASE WHEN e.v = 3 THEN NULL ELSE 'n' || CAST(a.v + b.v AS TEXT) END FROM d a, d b, d c, d e
+
+# The first rows by a key, with the ties broken by another.
+query II
+SELECT id, score FROM t ORDER BY score DESC, id LIMIT 5
+----
+17	12
+22	12
+45	12
+50	12
+68	12
+
+query II
+SELECT id, score FROM t ORDER BY score, id LIMIT 7
+----
+0	0
+18	0
+23	0
+46	0
+51	0
+69	0
+74	0
+
+# OFFSET: the rows after the skipped ones.
+query I
+SELECT id FROM t ORDER BY score DESC, id LIMIT 4 OFFSET 3
+----
+50
+68
+73
+96
+
+# NULLs sort first ascending and last descending.
+query TI
+SELECT name, id FROM t ORDER BY name, id LIMIT 3
+----
+NULL	3
+NULL	13
+NULL	23
+
+query TI
+SELECT name, id FROM t ORDER BY name DESC, id DESC LIMIT 3
+----
+n9	9099
+n9	9098
+n9	9097
+
+query II
+SELECT id, score FROM t WHERE id % 97 = 0 ORDER BY score, id DESC LIMIT 6
+----
+291	0
+194	0
+97	0
+0	0
+9312	1
+9215	1
+
+query I
+SELECT id FROM t ORDER BY id LIMIT 0
+----
+
+query II
+SELECT score, count(*) FROM t GROUP BY score ORDER BY count(*) DESC, score LIMIT 3
+----
+3	770
+4	770
+5	770
+
+# A limit beyond a batch (2,048 rows), so the kept rows are cut more than once.
+query IIII
+SELECT sum(id), count(*), min(id), max(id) FROM (SELECT id FROM t ORDER BY score DESC, id LIMIT 3000 OFFSET 2995) AS top
+----
+14744376	3000	5	9994
+
+# Ties keep the order the rows were read in, as the full sort's do (it is stable), however
+# many times the kept rows were cut.
+query I
+SELECT id FROM t ORDER BY score DESC LIMIT 6
+----
+17
+22
+45
+50
+68
+73
+
+query I
+SELECT id FROM t ORDER BY score DESC LIMIT 4 OFFSET 2500
+----
+2488
+2493
+2506
+2511

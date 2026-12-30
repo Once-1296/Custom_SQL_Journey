@@ -583,6 +583,17 @@ Result<ExprPtr> ExpressionBinder::BindCall(const ast::CallExpr &call)
         return MakeCase(std::move(children), type, span);
     }
     // A built-in function: its bind step checks the types, and may look at constant arguments.
+    // The functions take DECIMALs of up to 18 digits: a wider one (a sum) converts, failing
+    // when its value needs more.
+    for (ExprPtr &argument : arguments)
+    {
+        if (argument->Type().IsWideDecimal())
+        {
+            const int scale = std::min(argument->Type().Scale(), kMaxDecimalPrecision);
+            argument = ImplicitCast(std::move(argument),
+                                    LogicalType::Decimal(kMaxDecimalPrecision, scale));
+        }
+    }
     std::vector<LogicalType> types;
     std::vector<Value> constants;
     for (const ExprPtr &argument : arguments)

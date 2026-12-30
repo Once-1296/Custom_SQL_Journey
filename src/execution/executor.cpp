@@ -4,6 +4,7 @@
 #include "catalog/database.h"
 #include "common/casting.h"
 #include "common/checked_math.h"
+#include "common/int128.h"
 #include "execution/cast.h"
 #include "types/number.h"
 
@@ -69,6 +70,40 @@ void GatherSelected(const DataChunk &input, const Selection &rows, DataChunk &ou
     }
 }
 
+// Gives `chunk` empty columns of `types`, keeping its vectors' memory when it has those already.
+void PrepareChunk(DataChunk &chunk, std::span<const LogicalType> types)
+{
+    bool same = chunk.columns.size() == types.size();
+    for (std::size_t c = 0; same && c < types.size(); ++c)
+    {
+        same = chunk.columns[c].Type() == types[c];
+    }
+    if (same)
+    {
+        chunk.Reset();
+    }
+    else
+    {
+        chunk.Initialize(types);
+    }
+}
+
+inline constexpr std::uint32_t kNoRow = 0xFFFF'FFFF;
+
+// Appends rows `rows` of `source` to `out`; kNoRow stands for a NULL.
+void AppendRows(Vector &out, const Vector &source, std::span<const std::uint32_t> rows)
+{
+    const std::size_t at = out.Size();
+    out.Resize(at + rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        if (rows[i] != kNoRow)
+        {
+            out.CopyRow(source, rows[i], at + i);
+        }
+    }
+}
+
 // The key that puts equal rows together for DISTINCT and the set operations: NULLs equal.
 std::string RowKey(const DataChunk &chunk, std::size_t row)
 {
@@ -106,12 +141,119 @@ bool ColumnsAre(const std::vector<Vector> &columns, std::span<const LogicalType>
                       { return column.Type() == type; });
 }
 
+// ----- Hashing keys (GROUP BY's one-column table and hash joins) -----------------------------
+
+std::uint64_t MixKeyBits(std::uint64_t bits) noexcept
+{
+    bits ^= bits >> 33;
+    bits *= 0xff51afd7ed558ccdull;
+    bits ^= bits >> 33;
+    return bits | 1; // never 0, so a hash can't look like an empty slot's
+}
+
+// A hash of a string's bytes, eight at a time: group keys are mostly short, and calling the
+// standard library's hash for each row cost a sixth of a GROUP BY.
+std::uint64_t HashKeyBytes(std::string_view text) noexcept
+{
+    // Fixed-size loads only (overlapping at the ends), which compile to plain moves.
+    const auto load64 = [&](std::size_t at)
+    {
+        std::uint64_t word = 0;
+        std::memcpy(&word, text.data() + at, 8);
+        return word;
+    };
+    const auto load32 = [&](std::size_t at)
+    {
+        std::uint32_t word = 0;
+        std::memcpy(&word, text.data() + at, 4);
+        return std::uint64_t{word};
+    };
+    const std::size_t n = text.size();
+    std::uint64_t hash = n * 0x9e3779b97f4a7c15ull;
+    if (n >= 8)
+    {
+        for (std::size_t i = 0; i + 8 < n; i += 8)
+        {
+            hash = MixKeyBits(hash ^ load64(i));
+        }
+        hash ^= load64(n - 8);
+    }
+    else if (n >= 4)
+    {
+        hash ^= load32(0) | load32(n - 4) << 32;
+    }
+    else if (n > 0)
+    {
+        const auto byte = [&](std::size_t at)
+        { return std::uint64_t{static_cast<unsigned char>(text[at])}; };
+        hash ^= byte(0) | byte(n / 2) << 8 | byte(n - 1) << 16;
+    }
+    return MixKeyBits(hash);
+}
+
+bool SameKeyBytes(std::string_view a, std::string_view b) noexcept
+{
+    return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
+}
+
+// The bits two values share exactly when AppendKey makes them the same key.
+std::uint64_t KeyBits(const Vector &key, std::size_t row) noexcept
+{
+    if (key.Physical() == PhysicalType::kInteger)
+    {
+        return static_cast<std::uint64_t>(key.GetInteger(row));
+    }
+    const double value = key.GetFloat(row);
+    return std::bit_cast<std::uint64_t>(value == 0 ? 0.0 : value);
+}
+
+// The hash a hash join gives a one-column key (JoinOperator::HashOf).
+std::uint64_t OneKeyHash(const Vector &key, std::size_t row) noexcept
+{
+    return MixKeyBits(0x9e3779b97f4a7c15ull ^
+                      (key.Physical() == PhysicalType::kString ? HashKeyBytes(key.GetString(row))
+                                                               : KeyBits(key, row)));
+}
+
+// What a hash join with a one-column key tells the scans that feed its probe side, once its
+// table is built: a bit for each hash of its build rows' keys (from bits the table's buckets
+// don't use). A probe row whose key's bit is clear can't find a match, so a scan that reads it
+// drops it at once (and an aggregate or join between them has less to do: TPC-H Q2, Q17 and Q20
+// aggregate a whole table to join a few of its groups).
+} // namespace
+
+struct KeyFilter
+{
+    std::vector<std::uint64_t> bits;
+    std::uint64_t mask = 0; // the number of bits - 1
+
+    bool MayHave(std::uint64_t hash) const noexcept
+    {
+        const std::uint64_t bit = (hash >> 20) & mask;
+        return ((bits[bit >> 6] >> (bit & 63)) & 1) != 0;
+    }
+};
+
+namespace
+{
+
+// A key filter on one of a scan's columns, and how often it has passed rows.
+struct ScanKeyFilter
+{
+    std::size_t column = 0;
+    const KeyFilter *filter = nullptr;
+    std::uint64_t seen = 0;
+    std::uint64_t passed = 0;
+    bool off = false; // it passed nearly every row, so it isn't checked any more this run
+};
+
 // Reads a table one row group at a time, applying its pushed-down filters to each batch; or,
 // with an index (ScanPlan::Access), only the rows the index finds, or only the row groups a zone
 // map doesn't rule out. Either way every filter is checked on every row read.
 // Whether evaluating `expr` touches nothing but its own evaluator, its input batch and the
-// statement's parameters, so that a worker thread may evaluate it: no subquery, no function
-// (scalar functions may be nondeterministic or call routines), no routine call.
+// statement's parameters, so that a worker thread may evaluate it: no subquery and no routine
+// call. The built-in scalar functions (execution/functions.h) are kernels of their arguments
+// alone, so they may.
 bool RunsOnAnyThread(const BoundExpr &expr)
 {
     switch (expr.Kind())
@@ -124,6 +266,7 @@ bool RunsOnAnyThread(const BoundExpr &expr)
     case BoundExprKind::kCase:
     case BoundExprKind::kInList:
     case BoundExprKind::kLike:
+    case BoundExprKind::kFunction:
         break;
     case BoundExprKind::kColumnRef:
         if (cast<BoundColumnRef>(&expr)->Depth() != 0)
@@ -131,7 +274,6 @@ bool RunsOnAnyThread(const BoundExpr &expr)
             return false; // an enclosing query's value
         }
         break;
-    case BoundExprKind::kFunction:
     case BoundExprKind::kAggregate:
     case BoundExprKind::kSubquery:
     case BoundExprKind::kUserCall:
@@ -153,6 +295,12 @@ public:
     Status Init() override
     {
         group_ = 0;
+        skip_rest_ = false;
+        for (ScanKeyFilter &key : key_filters_)
+        {
+            key.seen = key.passed = 0;
+            key.off = false;
+        }
         if (found_)
         {
             spare_ids_ = std::move(*found_); // its memory serves the next run
@@ -201,6 +349,7 @@ public:
         DataChunk batch;
         std::vector<Vector *> targets;
         std::vector<RowId> row_ids;
+        std::vector<ScanKeyFilter> keys; // the scan's key filters, counted apart
     };
 
     // Whether this scan, initialized, may be split among threads: a full scan (no index to
@@ -238,6 +387,7 @@ public:
         auto worker = std::make_unique<Worker>();
         MAPSQL_ASSIGN_OR_RETURN(worker->filters,
                                 MakeEvaluators(plan_.Filters().Get(), Layout(), context_));
+        worker->keys = key_filters_;
         worker->batch.Initialize(Types());
         return worker;
     }
@@ -281,13 +431,32 @@ public:
             }
         }
         out.size = count;
-        return KeepMatching(out, worker.filters, worker.selection);
+        return KeepMatching(out, worker.filters, worker.selection, worker.keys);
     }
 
     bool Reusable() const noexcept override { return true; }
 
+    // Makes Next find no more rows: worker threads read them (RunInChunks).
+    void SkipRest() noexcept { skip_rest_ = true; }
+
+    bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter) override
+    {
+        const std::vector<ColumnBinding> &layout = Layout();
+        const auto found = std::find(layout.begin(), layout.end(), binding);
+        if (found == layout.end())
+        {
+            return false;
+        }
+        key_filters_.push_back({static_cast<std::size_t>(found - layout.begin()), filter});
+        return true;
+    }
+
     Result<bool> Next(DataChunk &out) override
     {
+        if (skip_rest_)
+        {
+            return false;
+        }
         TableStore &store = plan_.GetTable().Store();
         if (found_)
         {
@@ -422,11 +591,16 @@ private:
     };
 
     // Applies the filters to `out`, keeping the rows that meet them all; false if none does.
-    Result<bool> KeepMatching(DataChunk &out) { return KeepMatching(out, filters_, selection_); }
-    static Result<bool> KeepMatching(DataChunk &out, std::vector<ExpressionEvaluator> &filters,
-                                     Selection &rows)
+    Result<bool> KeepMatching(DataChunk &out)
     {
-        if (filters.empty())
+        return KeepMatching(out, filters_, selection_, key_filters_);
+    }
+    // The scan's filters, then its key filters (whose counts only the connection's thread
+    // keeps: workers read them as they were when the run started).
+    static Result<bool> KeepMatching(DataChunk &out, std::vector<ExpressionEvaluator> &filters,
+                                     Selection &rows, std::span<ScanKeyFilter> keys)
+    {
+        if (filters.empty() && keys.empty())
         {
             return true;
         }
@@ -435,6 +609,22 @@ private:
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, filter.Evaluate(out, rows));
             KeepTrue(*condition, rows);
+        }
+        for (ScanKeyFilter &key : keys)
+        {
+            if (key.off)
+            {
+                continue;
+            }
+            const Vector &values = out.columns[key.column];
+            const std::size_t before = rows.Count();
+            rows.KeepIf(
+                [&](std::size_t row)
+                { return !values.IsNull(row) && key.filter->MayHave(OneKeyHash(values, row)); });
+            key.seen += before;
+            key.passed += rows.Count();
+            // A filter that passes nine rows in ten costs more than it saves.
+            key.off = key.seen >= 65536 && key.passed * 10 > key.seen * 9;
         }
         if (rows.Count() == 0)
         {
@@ -587,7 +777,9 @@ private:
     std::vector<ExpressionEvaluator> filters_;
     Selection selection_ = Selection::All(0); // what the filters keep, its memory kept
     std::uint32_t group_ = 0;
-    std::vector<Vector *> targets_; // the batch's vectors of the stored columns
+    bool skip_rest_ = false;
+    std::vector<ScanKeyFilter> key_filters_; // from the hash joins this scan's rows probe
+    std::vector<Vector *> targets_;          // the batch's vectors of the stored columns
     std::vector<RowId> row_ids_;
     CoveredGroups covered_;
     bool prepared_ = false;                   // stored_columns_ and filters_ are made
@@ -722,6 +914,11 @@ public:
     }
 
     bool Reusable() const noexcept override { return child_->Reusable(); }
+    PhysicalOperator *Input() noexcept override { return child_.get(); }
+    bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter) override
+    {
+        return child_->AddKeyFilter(binding, filter);
+    }
 
     Status Init() override
     {
@@ -778,6 +975,20 @@ public:
     }
 
     bool Reusable() const noexcept override { return child_->Reusable(); }
+    PhysicalOperator *Input() noexcept override { return child_.get(); }
+    // On through a column that is its input's column as it is.
+    bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter) override
+    {
+        const std::vector<ColumnBinding> &layout = Layout();
+        const auto found = std::find(layout.begin(), layout.end(), binding);
+        if (found == layout.end())
+        {
+            return false;
+        }
+        const auto *ref = dyn_cast<BoundColumnRef>(
+            &plan_.Exprs()[static_cast<std::size_t>(found - layout.begin())]);
+        return ref != nullptr && ref->Depth() == 0 && child_->AddKeyFilter(ref->Binding(), filter);
+    }
 
     Status Init() override
     {
@@ -1063,11 +1274,13 @@ public:
 
     bool Reusable() const noexcept override { return child_->Reusable(); }
 
+    // Under a LIMIT: only the first `count` rows (the limit and the offset) are wanted, so the
+    // sort keeps that many as it reads (a top-N) instead of sorting everything.
+    void SetTopN(std::uint64_t count) noexcept { top_n_ = count; }
+
     Status Init() override
     {
         MAPSQL_RETURN_IF_ERROR(child_->Init());
-        MAPSQL_ASSIGN_OR_RETURN(DataChunk all, Drain(*child_));
-        std::vector<const Vector *> keys;
         if (!prepared_)
         {
             for (const SortKey &key : plan_.Keys())
@@ -1083,37 +1296,20 @@ public:
         {
             evaluator.Reset();
         }
+        if (top_n_)
+        {
+            return InitTopN(static_cast<std::size_t>(std::min<std::uint64_t>(*top_n_, 1u << 20)));
+        }
+        MAPSQL_ASSIGN_OR_RETURN(DataChunk all, Drain(*child_));
+        std::vector<const Vector *> keys;
         for (ExpressionEvaluator &evaluator : evaluators_)
         {
             MAPSQL_ASSIGN_OR_RETURN(const Vector *values, evaluator.Evaluate(all));
             keys.push_back(values);
         }
         std::vector<std::uint32_t> order = Identity(all.size);
-        std::stable_sort(order.begin(), order.end(),
-                         [&](std::uint32_t a, std::uint32_t b)
-                         {
-                             for (std::size_t k = 0; k < keys.size(); ++k)
-                             {
-                                 const Vector &values = *keys[k];
-                                 const SortKey &key = plan_.Keys()[k];
-                                 const bool a_null = values.IsNull(a);
-                                 const bool b_null = values.IsNull(b);
-                                 if (a_null || b_null)
-                                 {
-                                     if (a_null && b_null)
-                                     {
-                                         continue;
-                                     }
-                                     return a_null == key.nulls_first;
-                                 }
-                                 const int order_ab = CompareRows(values, a, values, b);
-                                 if (order_ab != 0)
-                                 {
-                                     return key.descending ? order_ab > 0 : order_ab < 0;
-                                 }
-                             }
-                             return false;
-                         });
+        std::stable_sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b)
+                         { return Before(keys, a, keys, b) < 0; });
         emitter_.Reset(std::move(all), std::move(order));
         return Status::Ok();
     }
@@ -1121,13 +1317,214 @@ public:
     Result<bool> Next(DataChunk &out) override { return emitter_.Next(out); }
 
 private:
+    // Orders row `a` of keys `x` against row `b` of keys `y`: negative if it comes first.
+    int Before(const std::vector<const Vector *> &x, std::size_t a,
+               const std::vector<const Vector *> &y, std::size_t b) const noexcept
+    {
+        for (std::size_t k = 0; k < x.size(); ++k)
+        {
+            const SortKey &key = plan_.Keys()[k];
+            const bool a_null = x[k]->IsNull(a);
+            const bool b_null = y[k]->IsNull(b);
+            if (a_null || b_null)
+            {
+                if (a_null && b_null)
+                {
+                    continue;
+                }
+                return a_null == key.nulls_first ? -1 : 1;
+            }
+            const int order = CompareRows(*x[k], a, *y[k], b);
+            if (order != 0)
+            {
+                return key.descending ? -order : order;
+            }
+        }
+        return 0;
+    }
+
+    // Keeps the first `count` rows in the sort's order (ties in input order, as the full sort
+    // has them) while reading: a batch's row that doesn't come before the last of those kept is
+    // dropped at once; when twice `count` are kept, the kept rows are sorted and cut to `count`.
+    Status InitTopN(std::size_t count)
+    {
+        PrepareChunk(kept_, child_->Types());
+        kept_keys_.clear();
+        for (const SortKey &key : plan_.Keys())
+        {
+            kept_keys_.emplace_back(key.expr->Type());
+        }
+        kept_order_.clear();
+        std::vector<const Vector *> kept_keys;
+        for (const Vector &column : kept_keys_)
+        {
+            kept_keys.push_back(&column);
+        }
+        std::optional<std::size_t> last; // the last row kept, once `count` are
+        std::vector<const Vector *> keys;
+        std::vector<std::uint32_t> taken;
+        while (count > 0)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const bool more, child_->Next(batch_));
+            if (!more)
+            {
+                break;
+            }
+            keys.clear();
+            for (ExpressionEvaluator &evaluator : evaluators_)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(const Vector *values, evaluator.Evaluate(batch_));
+                keys.push_back(values);
+            }
+            taken.clear();
+            for (std::size_t row = 0; row < batch_.size; ++row)
+            {
+                if (!last || Before(keys, row, kept_keys, *last) < 0)
+                {
+                    taken.push_back(static_cast<std::uint32_t>(row));
+                }
+            }
+            if (taken.empty())
+            {
+                continue;
+            }
+            for (std::size_t c = 0; c < kept_.columns.size(); ++c)
+            {
+                AppendRows(kept_.columns[c], batch_.columns[c], taken);
+            }
+            for (std::size_t k = 0; k < kept_keys_.size(); ++k)
+            {
+                AppendRows(kept_keys_[k], *keys[k], taken);
+            }
+            kept_.size += taken.size();
+            if (kept_.size >= 2 * count || (!last && kept_.size >= count))
+            {
+                Cut(count, kept_keys);
+                last = kept_.size - 1;
+            }
+        }
+        Cut(count, kept_keys);
+        emitter_.SwapIn(kept_);
+        return Status::Ok();
+    }
+
+    // Sorts the kept rows (stably: they are in input order) and keeps the first `count`.
+    void Cut(std::size_t count, const std::vector<const Vector *> &kept_keys)
+    {
+        std::vector<std::uint32_t> &order = kept_order_;
+        order = Identity(kept_.size);
+        const auto first = [&](std::uint32_t a, std::uint32_t b)
+        {
+            const int by_keys = Before(kept_keys, a, kept_keys, b);
+            return by_keys != 0 ? by_keys < 0 : a < b;
+        };
+        const std::size_t keep = std::min(count, order.size());
+        std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(keep),
+                          order.end(), first);
+        order.resize(keep);
+        DataChunk rows;
+        Gather(kept_, order, rows);
+        std::swap(kept_, rows);
+        for (Vector &column : kept_keys_)
+        {
+            Vector cut(column.Type(), keep);
+            for (std::size_t i = 0; i < keep; ++i)
+            {
+                cut.CopyRow(column, order[i], i);
+            }
+            column = std::move(cut);
+        }
+    }
+
     const SortPlan &plan_;
     OperatorPtr child_;
     ExecutionContext &context_;
     std::vector<ExpressionEvaluator> evaluators_;
     bool prepared_ = false;
     RowEmitter emitter_;
+    std::optional<std::uint64_t> top_n_;
+    // A top-N's kept rows, their keys, and its batches.
+    DataChunk kept_;
+    std::vector<Vector> kept_keys_;
+    std::vector<std::uint32_t> kept_order_;
+    DataChunk batch_;
 };
+
+// ----- Pipelines on worker threads (AggregateOperator's parallel runs) ------------------------
+
+// Reads given row groups of a scan, for one worker thread: the leaf of its copy of a pipeline.
+class GroupSource final : public PhysicalOperator
+{
+public:
+    GroupSource(const ScanOperator &scan, ScanOperator::Worker &worker)
+        : PhysicalOperator(scan.Layout(), scan.Types()), scan_(scan), worker_(worker)
+    {
+    }
+
+    // The row groups the next run reads: `begin` to `end` (not included).
+    void SetGroups(std::size_t begin, std::size_t end) noexcept
+    {
+        begin_ = begin;
+        end_ = end;
+    }
+
+    Status Init() override
+    {
+        next_ = begin_;
+        return Status::Ok();
+    }
+
+    Result<bool> Next(DataChunk &out) override
+    {
+        while (next_ < end_)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(const bool any,
+                                    scan_.ReadGroup(static_cast<std::uint32_t>(next_++), worker_));
+            if (any)
+            {
+                std::swap(out, worker_.batch);
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    const ScanOperator &scan_;
+    ScanOperator::Worker &worker_;
+    std::size_t begin_ = 0;
+    std::size_t end_ = 0;
+    std::size_t next_ = 0;
+};
+
+// Whether a JoinOperator, initialized, can probe its table from several threads at once, and
+// a worker thread's copy of a pipeline of filters, projections and such joins (`plan`, run by
+// the operators `main`) that reads its scan's rows from `source`. Defined after JoinOperator.
+bool ProbesInParallel(PhysicalOperator &join);
+Result<OperatorPtr> WorkerPipeline(const LogicalPlan &plan, PhysicalOperator &main,
+                                   ScanOperator::Worker &worker, GroupSource *&source,
+                                   ExecutionContext &context);
+bool JoinBuildsLeft(const PhysicalOperator &join);
+
+// Row groups go to worker threads this many at a time: a chunk.
+inline constexpr std::size_t kChunkGroups = 8;
+
+// The scan at the bottom of a pipeline (`plan`, run by the initialized operators `op`) that
+// worker threads can split: a full scan of many row groups, outside a writing transaction, of a
+// table whose layout gains from threads, below filters, projections and hash joins probing with
+// its rows whose expressions all run on any thread. Null if there is none.
+ScanOperator *ParallelLeaf(const LogicalPlan &plan, PhysicalOperator &op,
+                           ExecutionContext &context);
+
+// Runs a copy of the pipeline on each of several threads, each copy reading the leaf scan's
+// row groups a chunk at a time: consume(chunk, batch) gets each batch a copy hands on, on the
+// thread that ran it. False if a worker met an error: the caller then does the work on one
+// thread, which reports it as a one-thread run always has.
+Result<bool> RunInChunks(const LogicalPlan &plan, PhysicalOperator &op, ScanOperator &scan,
+                         ExecutionContext &context,
+                         const std::function<Status(std::size_t, DataChunk &)> &consume);
+std::size_t ChunkCount(const ScanOperator &scan);
+std::size_t ChunkSlots(const ScanOperator &scan);
 
 // GROUP BY and aggregates, with a hash table of groups.
 class AggregateOperator final : public PhysicalOperator
@@ -1141,6 +1538,23 @@ public:
 
     // Another run starts from no groups, with the evaluators built for the first.
     bool Reusable() const noexcept override { return child_->Reusable(); }
+
+    // A filter on a group column that is an input column filters the input: a group's rows all
+    // have its value.
+    bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter) override
+    {
+        const std::vector<ColumnBinding> &layout = Layout();
+        const std::size_t groups = plan_.Groups().size();
+        const auto found =
+            std::find(layout.begin(), layout.begin() + static_cast<long>(groups), binding);
+        if (found == layout.begin() + static_cast<long>(groups))
+        {
+            return false;
+        }
+        const auto *ref = dyn_cast<BoundColumnRef>(
+            &plan_.Groups()[static_cast<std::size_t>(found - layout.begin())]);
+        return ref != nullptr && ref->Depth() == 0 && child_->AddKeyFilter(ref->Binding(), filter);
+    }
 
     Status Init() override
     {
@@ -1200,6 +1614,9 @@ private:
             {
                 MAPSQL_ASSIGN_OR_RETURN(state.argument, ExpressionEvaluator::Create(
                                                             aggregate.Child(0), layout, context_));
+                state.wide = (aggregate.Aggregate() == AggregateKind::kSum ||
+                              aggregate.Aggregate() == AggregateKind::kAvg) &&
+                             aggregate.Child(0).Type().Id() == TypeId::kDecimal;
             }
             states_.push_back(std::move(state));
         }
@@ -1236,6 +1653,7 @@ private:
             state.compensation.clear();
             state.lows.clear();
             state.highs.clear();
+            state.sum_highs.clear();
             state.distinct.clear();
         }
         // The group columns too keep their vectors from run to run (Finish swaps them out).
@@ -1271,7 +1689,49 @@ private:
         // sum, so that merging finds where a one-thread scan's sum would overflow.
         std::vector<std::int64_t> lows;
         std::vector<std::int64_t> highs;
+        // DECIMAL sums and averages are added in 128 bits, which no sum of 64-bit values can
+        // overflow: sums holds the low word, sum_highs the high one.
+        bool wide = false;
+        std::vector<std::int64_t> sum_highs;
     };
+
+    static Int128 WideSum(const State &state, std::size_t group) noexcept
+    {
+        return Int128::FromWords(static_cast<std::uint64_t>(state.sum_highs[group]),
+                                 static_cast<std::uint64_t>(state.sums[group]));
+    }
+
+    static void SetWideSum(State &state, std::size_t group, Int128 sum) noexcept
+    {
+        state.sum_highs[group] = static_cast<std::int64_t>(sum.High());
+        state.sums[group] = static_cast<std::int64_t>(sum.Low());
+    }
+
+    // Adds a 64-bit value to a 128-bit sum: fewer than 2^63 of them can't overflow it.
+    static void AddToWideSum(State &state, std::size_t group, std::int64_t value) noexcept
+    {
+        const auto low = static_cast<std::uint64_t>(state.sums[group]);
+        const std::uint64_t sum = low + static_cast<std::uint64_t>(value);
+        state.sum_highs[group] += (value < 0 ? -1 : 0) + (sum < low ? 1 : 0);
+        state.sums[group] = static_cast<std::int64_t>(sum);
+    }
+
+    // Adds a wide DECIMAL's value, which can overflow.
+    Status AddWideValue(State &state, std::size_t group, const Vector &values, std::size_t row)
+    {
+        if (values.Physical() != PhysicalType::kString)
+        {
+            AddToWideSum(state, group, values.GetInteger(row));
+            return Status::Ok();
+        }
+        Int128 sum;
+        if (!Int128::Add(WideSum(state, group), Int128::Decode(values.GetString(row)), sum))
+        {
+            return OutOfRangeError(state.aggregate->ToString(), state.aggregate->Type());
+        }
+        SetWideSum(state, group, sum);
+        return Status::Ok();
+    }
 
     // ----- Parallel scans -----
     //
@@ -1285,22 +1745,15 @@ private:
     // one-thread scan's in the last bits. A worker that meets an error gives the scan back to
     // this thread, which runs it as before. The workers read through the connection's pager,
     // its pool shared for the while (BufferPool::SetShared).
-    static constexpr std::size_t kChunkGroups = 8;
-
     ScanOperator *SplittableScan()
     {
         // The cheapest tests first: most aggregates, counts through an index among them, stop at
         // the first or second.
-        Database *database = context_.GetDatabase();
-        if (database == nullptr || !isa<ScanPlan>(plan_.Children()[0].get()) ||
-            !totals_arguments_.empty()) // whole row groups come from their totals instead
+        if (!totals_arguments_.empty()) // whole row groups come from their totals instead
         {
             return nullptr;
         }
-        auto &scan = static_cast<ScanOperator &>(*child_);
-        if (scan.RowGroupCount() < 2 * kChunkGroups || !scan.Splittable() ||
-            scan.ThreadsWorthIt(database->ScanThreads()) < 2 || database->GetPager().Writing() ||
-            !std::all_of(plan_.Groups().Get().begin(), plan_.Groups().Get().end(),
+        if (!std::all_of(plan_.Groups().Get().begin(), plan_.Groups().Get().end(),
                          [](const ExprPtr &group) { return RunsOnAnyThread(*group); }))
         {
             return nullptr;
@@ -1315,24 +1768,13 @@ private:
                 return nullptr;
             }
         }
-        return &scan;
+        return ParallelLeaf(*plan_.Children()[0], *child_, context_);
     }
 
     // True when the workers' partials are merged in; false when one met an error.
     Result<bool> RunParallel(ScanOperator &scan)
     {
-        const std::size_t count = scan.RowGroupCount();
-        const std::size_t chunks = (count + kChunkGroups - 1) / kChunkGroups;
-        const std::size_t threads =
-            std::min(scan.ThreadsWorthIt(context_.GetDatabase()->ScanThreads()), chunks);
-        // Everything the workers use is made here, on the connection's thread.
-        std::vector<std::unique_ptr<ScanOperator::Worker>> workers;
-        for (std::size_t t = 0; t < threads; ++t)
-        {
-            MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<ScanOperator::Worker> worker,
-                                    scan.MakeWorker());
-            workers.push_back(std::move(worker));
-        }
+        const std::size_t chunks = ChunkSlots(scan);
         std::vector<std::unique_ptr<AggregateOperator>> partials;
         for (std::size_t c = 0; c < chunks; ++c)
         {
@@ -1342,46 +1784,13 @@ private:
             partial->track_prefixes_ = true;
             partials.push_back(std::move(partial));
         }
-        std::atomic<std::size_t> next{0};
-        std::atomic<bool> failed{false};
-        const auto work = [&](ScanOperator::Worker &worker)
-        {
-            for (std::size_t c = next++; c < chunks && !failed; c = next++)
-            {
-                AggregateOperator &partial = *partials[c];
-                const std::size_t end = std::min(count, (c + 1) * kChunkGroups);
-                for (std::size_t g = c * kChunkGroups; g < end; ++g)
-                {
-                    Result<bool> any = scan.ReadGroup(static_cast<std::uint32_t>(g), worker);
-                    Status status = any.IsOk() && *any
-                                        ? partial.Consume(worker.batch, partial.group_exprs_)
-                                        : any.GetStatus();
-                    if (!status.IsOk())
-                    {
-                        failed = true;
-                        return;
-                    }
-                }
-            }
-        };
-        Pager &pager = context_.GetDatabase()->GetPager();
-        MAPSQL_RETURN_IF_ERROR(pager.StartReading());
-        BufferPool &pool = pager.Cache();
-        pool.SetShared(true);
-        {
-            std::vector<std::thread> running;
-            for (std::size_t t = 1; t < threads; ++t)
-            {
-                running.emplace_back(work, std::ref(*workers[t]));
-            }
-            work(*workers[0]);
-            for (std::thread &thread : running)
-            {
-                thread.join();
-            }
-        }
-        pool.SetShared(false);
-        if (failed)
+        MAPSQL_ASSIGN_OR_RETURN(
+            const bool done,
+            RunInChunks(
+                *plan_.Children()[0], *child_, scan, context_,
+                [&](std::size_t chunk, DataChunk &batch)
+                { return partials[chunk]->Consume(batch, partials[chunk]->group_exprs_); }));
+        if (!done)
         {
             return false;
         }
@@ -1462,6 +1871,16 @@ private:
                     {
                         into.extreme.CopyRow(from.extreme, g, to);
                     }
+                    continue;
+                }
+                if (into.wide)
+                {
+                    Int128 sum;
+                    if (!Int128::Add(WideSum(into, to), WideSum(from, g), sum))
+                    {
+                        return false;
+                    }
+                    SetWideSum(into, to, sum);
                     continue;
                 }
                 if (kind == AggregateKind::kSum || kind == AggregateKind::kAvg)
@@ -1680,6 +2099,15 @@ private:
             case AggregateKind::kSum:
             case AggregateKind::kAvg:
             {
+                if (state.wide)
+                {
+                    if (t.values > 0)
+                    {
+                        AddToWideSum(state, 0, t.sum);
+                    }
+                    state.counts[0] += static_cast<std::int64_t>(t.values);
+                    break;
+                }
                 std::int64_t check = 0;
                 if (t.values > 0 && (!CheckedAdd(state.sums[0], t.low, check) ||
                                      !CheckedAdd(state.sums[0], t.high, check) ||
@@ -1722,6 +2150,10 @@ private:
             state.sums.push_back(0);
             state.float_sums.push_back(0);
             state.compensation.push_back(0);
+            if (state.wide)
+            {
+                state.sum_highs.push_back(0);
+            }
             if (track_prefixes_)
             {
                 state.lows.push_back(0);
@@ -1821,71 +2253,6 @@ private:
         std::uint32_t group = 0; // + 1; 0 for an empty slot
     };
 
-    static std::uint64_t MixBits(std::uint64_t bits) noexcept
-    {
-        bits ^= bits >> 33;
-        bits *= 0xff51afd7ed558ccdull;
-        bits ^= bits >> 33;
-        return bits | 1; // never 0, so a hash can't look like an empty slot's
-    }
-
-    // A hash of a string's bytes, eight at a time: group keys are mostly short, and calling the
-    // standard library's hash for each row cost a sixth of a GROUP BY.
-    static std::uint64_t HashBytes(std::string_view text) noexcept
-    {
-        // Fixed-size loads only (overlapping at the ends), which compile to plain moves.
-        const auto load64 = [&](std::size_t at)
-        {
-            std::uint64_t word = 0;
-            std::memcpy(&word, text.data() + at, 8);
-            return word;
-        };
-        const auto load32 = [&](std::size_t at)
-        {
-            std::uint32_t word = 0;
-            std::memcpy(&word, text.data() + at, 4);
-            return std::uint64_t{word};
-        };
-        const std::size_t n = text.size();
-        std::uint64_t hash = n * 0x9e3779b97f4a7c15ull;
-        if (n >= 8)
-        {
-            for (std::size_t i = 0; i + 8 < n; i += 8)
-            {
-                hash = MixBits(hash ^ load64(i));
-            }
-            hash ^= load64(n - 8);
-        }
-        else if (n >= 4)
-        {
-            hash ^= load32(0) | load32(n - 4) << 32;
-        }
-        else if (n > 0)
-        {
-            const auto byte = [&](std::size_t at)
-            { return std::uint64_t{static_cast<unsigned char>(text[at])}; };
-            hash ^= byte(0) | byte(n / 2) << 8 | byte(n - 1) << 16;
-        }
-        return MixBits(hash);
-    }
-
-    static bool SameBytes(std::string_view a, std::string_view b) noexcept
-    {
-        return a.size() == b.size() &&
-               (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
-    }
-
-    // The bits two values share exactly when AppendKey makes them the same key.
-    static std::uint64_t KeyBits(const Vector &key, std::size_t row) noexcept
-    {
-        if (key.Physical() == PhysicalType::kInteger)
-        {
-            return static_cast<std::uint64_t>(key.GetInteger(row));
-        }
-        const double value = key.GetFloat(row);
-        return std::bit_cast<std::uint64_t>(value == 0 ? 0.0 : value);
-    }
-
     // Sets row_groups_ for rows 0 to `rows` - 1, adding groups as new values appear.
     void FindGroups(const Vector &key, std::size_t rows)
     {
@@ -1902,7 +2269,8 @@ private:
                 continue;
             }
             const std::uint64_t bits = strings ? 0 : KeyBits(key, row);
-            const std::uint64_t hash = strings ? HashBytes(key.GetString(row)) : MixBits(bits);
+            const std::uint64_t hash =
+                strings ? HashKeyBytes(key.GetString(row)) : MixKeyBits(bits);
             if (2 * (one_key_count_ + 1) > one_key_.size())
             {
                 GrowOneKey();
@@ -1920,8 +2288,8 @@ private:
                     break;
                 }
                 if (slot.hash == hash &&
-                    (strings ? SameBytes(groups_.columns[0].GetString(slot.group - 1),
-                                         key.GetString(row))
+                    (strings ? SameKeyBytes(groups_.columns[0].GetString(slot.group - 1),
+                                            key.GetString(row))
                              : !groups_.columns[0].IsNull(slot.group - 1) &&
                                    KeyBits(groups_.columns[0], slot.group - 1) == bits))
                 {
@@ -2011,7 +2379,11 @@ private:
             }
             const std::size_t group = group_of(row);
             ++state.counts[group];
-            if (floats)
+            if (state.wide)
+            {
+                MAPSQL_RETURN_IF_ERROR(AddWideValue(state, group, *values, row));
+            }
+            else if (floats)
             {
                 AddFloat(state, group, values->GetFloat(row));
             }
@@ -2079,6 +2451,10 @@ private:
             return Status::Ok();
         case AggregateKind::kSum:
         case AggregateKind::kAvg:
+            if (state.wide)
+            {
+                return AddWideValue(state, group, *values, row);
+            }
             if (values->Physical() == PhysicalType::kFloat)
             {
                 AddFloat(state, group, values->GetFloat(row));
@@ -2161,14 +2537,17 @@ private:
                         }
                         column.SetFloat(g, sum == 0 ? 0.0 : sum);
                     }
-                    else
+                    else if (state.wide)
                     {
-                        if (type.Id() == TypeId::kDecimal &&
-                            (state.sums[g] <= -PowerOfTen(type.Precision()) ||
-                             state.sums[g] >= PowerOfTen(type.Precision())))
+                        const Int128 sum = WideSum(state, g);
+                        if (!sum.HasAtMostDigits(type.Precision()))
                         {
                             return OutOfRangeError(aggregate.ToString(), type);
                         }
+                        column.SetString(g, sum.Encode());
+                    }
+                    else
+                    {
                         column.SetInteger(g, state.sums[g]);
                     }
                     break;
@@ -2179,13 +2558,24 @@ private:
                     }
                     if (type.Id() == TypeId::kDecimal)
                     {
-                        std::int64_t average = 0;
-                        if (!DivideDecimal(state.sums[g], aggregate.Child(0).Type().Scale(), count,
-                                           0, type, average))
+                        // sum × 10^(scale - the values' scale) / count, rounded.
+                        const int shift = type.Scale() - aggregate.Child(0).Type().Scale();
+                        Int128 average;
+                        if (!Int128::Multiply(WideSum(state, g), Int128::PowerOfTen(shift),
+                                              average) ||
+                            !Int128::DivideRounded(average, count, average) ||
+                            !average.HasAtMostDigits(type.Precision()))
                         {
                             return OutOfRangeError(aggregate.ToString(), type);
                         }
-                        column.SetInteger(g, average);
+                        if (column.Physical() == PhysicalType::kString)
+                        {
+                            column.SetString(g, average.Encode());
+                        }
+                        else
+                        {
+                            column.SetInteger(g, average.ToInt64());
+                        }
                     }
                     else
                     {
@@ -2258,283 +2648,879 @@ bool ReadsOnly(const BoundExpr &expr, const std::vector<ColumnBinding> &bindings
                { return std::find(bindings.begin(), bindings.end(), binding) != bindings.end(); });
 }
 
-// Joins two inputs; the right one is read into memory first. When the condition has equalities
-// between an expression of each side, the right rows are put in a hash table on those keys and
-// each left row is paired only with the rows of its key (a hash join); otherwise it is paired
-// with every right row (a nested-loop join). Either way the whole condition decides which pairs
-// match, so NULL keys and the other parts of the condition work alike.
+// Joins two inputs. One side, the build side (the right one, unless the plan says to hash the
+// left), is read into memory first. When the condition has equalities between an expression of
+// each side, its rows go into a hash table on those keys and each row of the other side, the
+// probe side, is paired only with the rows of its key (a hash join); otherwise with every build
+// row (a nested-loop join). The rest of the condition then decides which pairs match, so NULL
+// keys (which match nothing) and the other parts of the condition work alike.
+//
+// The probe rows are joined a batch at a time: their candidate pairs are listed, up to a batch
+// of them, then the condition runs once over all the pairs and the matches are copied out
+// column by column. A semi join hands on each left row that matched once, an anti join each one
+// that didn't, and outer joins the rows of their kept side that didn't match, padded with NULLs;
+// what is decided for build rows comes out once the probe side is done.
 class JoinOperator final : public PhysicalOperator
 {
 public:
     JoinOperator(const JoinPlan &plan, OperatorPtr left, OperatorPtr right,
                  ExecutionContext &context)
-        : PhysicalOperator(plan.Bindings(), plan.Types()), plan_(plan), left_(std::move(left)),
-          right_(std::move(right)), context_(context)
+        : PhysicalOperator(plan.Bindings(), plan.Types()), plan_(plan), context_(context),
+          build_left_(plan.BuildLeft())
     {
+        left_width_ = left->Types().size();
+        probe_ = std::move(build_left_ ? right : left);
+        build_ = std::move(build_left_ ? left : right);
+        const JoinKind kind = plan.Join();
+        const bool keeps_left = kind == JoinKind::kLeft || kind == JoinKind::kFull;
+        const bool keeps_right = kind == JoinKind::kRight || kind == JoinKind::kFull;
+        keep_probe_ = build_left_ ? keeps_right : keeps_left;
+        keep_build_ = build_left_ ? keeps_left : keeps_right;
+        const bool semi = kind == JoinKind::kSemi;
+        const bool anti = kind == JoinKind::kAnti;
+        pairs_out_ = !semi && !anti;
+        semi_probe_ = semi && !build_left_;
+        anti_probe_ = anti && !build_left_;
+        semi_build_ = semi && build_left_;
+        anti_build_ = anti && build_left_;
+        pair_layout_ = probe_->Layout();
+        pair_types_ = probe_->Types();
+        for (std::size_t c = 0; c < build_->Layout().size(); ++c)
+        {
+            pair_layout_.push_back(build_->Layout()[c]);
+            pair_types_.push_back(build_->Types()[c]);
+        }
+    }
+
+    // A worker thread's copy, for AggregateOperator's parallel runs: it probes `main`'s table
+    // (built, and only read now) with the rows of `probe`, a copy of main's probe side that
+    // reads part of its input.
+    JoinOperator(const JoinOperator &main, OperatorPtr probe)
+        : PhysicalOperator(main.Layout(), main.Types()), plan_(main.plan_), context_(main.context_),
+          build_left_(main.build_left_), left_width_(main.left_width_), probe_(std::move(probe)),
+          pairs_out_(main.pairs_out_), keep_probe_(main.keep_probe_), keep_build_(main.keep_build_),
+          semi_probe_(main.semi_probe_), anti_probe_(main.anti_probe_),
+          semi_build_(main.semi_build_), anti_build_(main.anti_build_),
+          pair_layout_(main.pair_layout_), pair_types_(main.pair_types_), table_(&main)
+    {
+    }
+
+    // Each run reads the build side again and makes its table anew.
+    bool Reusable() const noexcept override
+    {
+        return table_ == this && probe_->Reusable() && build_->Reusable();
+    }
+    PhysicalOperator *Input() noexcept override { return probe_.get(); }
+    bool BuildsLeft() const noexcept { return build_left_; }
+
+    // On to the side the column comes from. Removing rows there early removes the rows the
+    // filter would remove from this join's output, and at most turns a match of an outer join
+    // into a row padded with NULLs, which the filter (a NULL key matches nothing) removes too.
+    bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter) override
+    {
+        const auto has = [&](const PhysicalOperator &side)
+        {
+            return std::find(side.Layout().begin(), side.Layout().end(), binding) !=
+                   side.Layout().end();
+        };
+        const std::vector<ColumnBinding> &layout = Layout();
+        if (table_ != this || std::find(layout.begin(), layout.end(), binding) == layout.end())
+        {
+            return false;
+        }
+        return has(*probe_) ? probe_->AddKeyFilter(binding, filter)
+                            : build_->AddKeyFilter(binding, filter);
+    }
+
+    // Whether worker copies can probe this table at once: what each copy evaluates runs on
+    // any thread. The copies record the build rows that match in this operator's marks; what
+    // that decides (outer joins of the build side, semi and anti joins hashing the left) this
+    // operator hands on once they are done (RunInChunks).
+    bool ProbesInParallel() const
+    {
+        return table_ == this && (residual_ == nullptr || RunsOnAnyThread(*residual_)) &&
+               std::all_of(probe_key_exprs_.begin(), probe_key_exprs_.end(),
+                           [](const BoundExpr *key) { return RunsOnAnyThread(*key); });
     }
 
     Status Init() override
     {
-        MAPSQL_RETURN_IF_ERROR(left_->Init());
-        MAPSQL_RETURN_IF_ERROR(right_->Init());
-        MAPSQL_ASSIGN_OR_RETURN(right_rows_, Drain(*right_));
-        right_matched_.assign(right_rows_.size, 0);
-        if (plan_.Condition() == nullptr)
+        if (table_ != this)
         {
-            all_rows_ = Identity(right_rows_.size);
-            return Status::Ok();
+            return InitWorker();
         }
-        MAPSQL_ASSIGN_OR_RETURN(
-            ExpressionEvaluator evaluator,
-            ExpressionEvaluator::Create(*plan_.Condition(), Layout(), context_));
-        condition_ = std::make_unique<ExpressionEvaluator>(std::move(evaluator));
-        MAPSQL_RETURN_IF_ERROR(BuildHashTable());
-        if (left_keys_.empty())
+        // The build side first, so that its keys can filter what the probe side reads.
+        MAPSQL_RETURN_IF_ERROR(build_->Init());
+        MAPSQL_ASSIGN_OR_RETURN(const bool drained, DrainInParallel());
+        if (!drained)
         {
-            all_rows_ = Identity(right_rows_.size);
+            MAPSQL_RETURN_IF_ERROR(DrainInto(*build_, build_rows_, build_batch_));
         }
-        return Status::Ok();
+        build_matched_.assign(build_rows_.size, 0);
+        probe_batch_.size = 0;
+        probe_row_ = 0;
+        decided_ = 0;
+        row_started_ = false;
+        probe_done_ = false;
+        unmatched_ = 0;
+        condition_.reset();
+        residual_.reset();
+        key_exprs_.clear();
+        probe_key_exprs_.clear();
+        probe_keys_.clear();
+        build_keys_.clear();
+        build_key_values_.clear();
+        if (plan_.Condition() != nullptr)
+        {
+            MAPSQL_RETURN_IF_ERROR(BuildHashTable());
+            FilterProbeSide();
+        }
+        return probe_->Init();
     }
 
     Result<bool> Next(DataChunk &out) override
     {
-        out.Initialize(Types());
-        const JoinKind kind = plan_.Join();
-        const bool keep_left = kind == JoinKind::kLeft || kind == JoinKind::kFull;
-        const bool keep_right = kind == JoinKind::kRight || kind == JoinKind::kFull;
-        const std::size_t left_width = left_->Types().size();
+        PrepareChunk(out, Types());
+        const bool build_rows_out = table_ == this && (keep_build_ || semi_build_ || anti_build_);
         while (out.size < kBatchSize)
         {
-            if (left_done_)
+            if (probe_done_)
             {
-                // The right rows no left row matched, with NULLs for the left side.
-                for (; keep_right && unmatched_ < right_rows_.size && out.size < kBatchSize;
+                // What is decided for the build rows: the unmatched ones padded with NULLs
+                // (outer joins), or the (un)matched ones by themselves (semi and anti joins).
+                emit_probe_.clear();
+                emit_build_.clear();
+                for (; build_rows_out && unmatched_ < build_rows_.size &&
+                       emit_build_.size() + out.size < kBatchSize;
                      ++unmatched_)
                 {
-                    if (right_matched_[unmatched_] == 0)
+                    if ((build_matched_[unmatched_] != 0) == semi_build_)
                     {
-                        for (std::size_t c = 0; c < left_width; ++c)
-                        {
-                            out.columns[c].Resize(out.size + 1);
-                        }
-                        for (std::size_t c = 0; c < right_rows_.columns.size(); ++c)
-                        {
-                            out.columns[left_width + c].AppendRow(right_rows_.columns[c],
-                                                                  unmatched_);
-                        }
-                        ++out.size;
+                        emit_probe_.push_back(kNoRow);
+                        emit_build_.push_back(static_cast<std::uint32_t>(unmatched_));
                     }
                 }
-                break;
+                Emit(out);
+                if (!build_rows_out || unmatched_ >= build_rows_.size)
+                {
+                    break;
+                }
+                continue;
             }
-            if (left_row_ >= left_batch_.size)
+            if (decided_ >= probe_batch_.size)
             {
-                MAPSQL_ASSIGN_OR_RETURN(const bool more, left_->Next(left_batch_));
-                left_done_ = !more;
+                MAPSQL_ASSIGN_OR_RETURN(const bool more, probe_->Next(probe_batch_));
+                probe_done_ = !more;
                 if (more)
                 {
-                    MAPSQL_RETURN_IF_ERROR(StartLeftBatch());
+                    MAPSQL_RETURN_IF_ERROR(StartProbeBatch());
                 }
                 continue;
             }
-            if (candidate_ < candidates_->size())
-            {
-                MAPSQL_RETURN_IF_ERROR(JoinSlice(out));
-                continue;
-            }
-            if (!left_matched_ && keep_left)
-            {
-                for (std::size_t c = 0; c < left_width; ++c)
-                {
-                    out.columns[c].AppendRow(left_batch_.columns[c], left_row_);
-                }
-                for (std::size_t c = left_width; c < out.columns.size(); ++c)
-                {
-                    out.columns[c].Resize(out.size + 1);
-                }
-                ++out.size;
-            }
-            ++left_row_;
-            StartLeftRow();
+            CollectPairs(kBatchSize - out.size);
+            MAPSQL_RETURN_IF_ERROR(MatchPairs());
+            Emit(out);
         }
         return out.size > 0;
     }
 
 private:
-    // Finds the condition's equalities between the two sides and hashes the right rows by them.
+    // Reads the build side on several threads when it is a pipeline they can split
+    // (ParallelLeaf), each chunk's rows kept apart and then put together in order: the rows a
+    // one-thread run gives, in its order. False if it can't, or a worker met an error.
+    Result<bool> DrainInParallel()
+    {
+        const LogicalPlan &build_plan = plan_.Child(build_left_ ? 0 : 1);
+        ScanOperator *scan = ParallelLeaf(build_plan, *build_, context_);
+        if (scan == nullptr)
+        {
+            return false;
+        }
+        std::vector<std::vector<DataChunk>> parts(ChunkSlots(*scan));
+        MAPSQL_ASSIGN_OR_RETURN(const bool done,
+                                RunInChunks(build_plan, *build_, *scan, context_,
+                                            [&](std::size_t chunk, DataChunk &batch)
+                                            {
+                                                parts[chunk].push_back(std::move(batch));
+                                                batch = DataChunk();
+                                                return Status::Ok();
+                                            }));
+        if (!done)
+        {
+            return false;
+        }
+        PrepareChunk(build_rows_, build_->Types());
+        std::size_t rows = 0;
+        for (const std::vector<DataChunk> &part : parts)
+        {
+            for (const DataChunk &batch : part)
+            {
+                rows += batch.size;
+            }
+        }
+        for (std::size_t c = 0; c < build_rows_.columns.size(); ++c)
+        {
+            Vector &column = build_rows_.columns[c];
+            column.Resize(rows);
+            std::size_t at = 0;
+            for (const std::vector<DataChunk> &part : parts)
+            {
+                for (const DataChunk &batch : part)
+                {
+                    for (std::size_t i = 0; i < batch.size; ++i)
+                    {
+                        column.CopyRow(batch.columns[c], i, at++);
+                    }
+                }
+            }
+        }
+        build_rows_.size = rows;
+        return true;
+    }
+
+    // Gives the scan feeding the probe side a filter of the build rows' keys (KeyFilter), when
+    // the key is one probe column and a probe row without a match comes to nothing: the first
+    // run finds the scan; each run fills the filter from its table.
+    void FilterProbeSide()
+    {
+        if (!filter_tried_)
+        {
+            filter_tried_ = true;
+            const auto *ref = probe_key_exprs_.size() == 1
+                                  ? dyn_cast<BoundColumnRef>(probe_key_exprs_[0])
+                                  : nullptr;
+            filtering_ = ref != nullptr && ref->Depth() == 0 && !keep_probe_ && !anti_probe_ &&
+                         probe_->AddKeyFilter(ref->Binding(), &key_filter_);
+        }
+        if (!filtering_)
+        {
+            return;
+        }
+        std::size_t keyed = 0;
+        for (const std::uint64_t hash : build_hash_)
+        {
+            keyed += hash != 0 ? 1u : 0u;
+        }
+        // About 16 bits a key (one in 16 rows without a match gets through), at most 2^27 bits.
+        const std::size_t bits =
+            std::bit_ceil(std::clamp<std::size_t>(keyed * 16, 64, std::size_t{1} << 27));
+        key_filter_.mask = bits - 1;
+        key_filter_.bits.assign(bits / 64, 0);
+        for (const std::uint64_t hash : build_hash_)
+        {
+            if (hash != 0)
+            {
+                const std::uint64_t bit = (hash >> 20) & key_filter_.mask;
+                key_filter_.bits[bit >> 6] |= std::uint64_t{1} << (bit & 63);
+            }
+        }
+    }
+
+    // A worker copy's start: its own evaluators of the probe keys and of the rest of the
+    // condition (made on the first run, which is on the connection's thread), its probe side's.
+    Status InitWorker()
+    {
+        MAPSQL_RETURN_IF_ERROR(probe_->Init());
+        probe_batch_.size = 0;
+        probe_row_ = 0;
+        decided_ = 0;
+        row_started_ = false;
+        probe_done_ = false;
+        if (worker_ready_)
+        {
+            for (ExpressionEvaluator &key : probe_keys_)
+            {
+                key.Reset();
+            }
+            if (condition_ != nullptr)
+            {
+                condition_->Reset();
+            }
+            return Status::Ok();
+        }
+        for (const BoundExpr *key : table_->probe_key_exprs_)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator evaluator,
+                                    ExpressionEvaluator::Create(*key, probe_->Layout(), context_));
+            probe_keys_.push_back(std::move(evaluator));
+        }
+        if (table_->residual_ != nullptr)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(
+                ExpressionEvaluator evaluator,
+                ExpressionEvaluator::Create(*table_->residual_, pair_layout_, context_));
+            condition_ = std::make_unique<ExpressionEvaluator>(std::move(evaluator));
+        }
+        worker_ready_ = true;
+        return Status::Ok();
+    }
+
+    // Finds the condition's equalities between the two sides and hashes the build rows by them.
+    // What isn't a key is the condition the pairs must still meet.
     Status BuildHashTable()
     {
         std::vector<ExprPtr> parts;
         SplitConjunction(plan_.Condition()->Clone(), parts);
-        const std::vector<ColumnBinding> &left_layout = left_->Layout();
-        const std::vector<ColumnBinding> &right_layout = right_->Layout();
+        const std::vector<ColumnBinding> &probe_layout = probe_->Layout();
+        const std::vector<ColumnBinding> &build_layout = build_->Layout();
+        std::vector<ExprPtr> rest;
         for (ExprPtr &part : parts)
         {
             const auto *equal = dyn_cast<BoundBinary>(part.get());
             if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
             {
+                rest.push_back(std::move(part));
                 continue;
             }
             const BoundExpr *a = &equal->Child(0);
             const BoundExpr *b = &equal->Child(1);
-            if (ReadsOnly(*b, left_layout) && ReadsOnly(*a, right_layout))
+            if (ReadsOnly(*b, probe_layout) && ReadsOnly(*a, build_layout))
             {
                 std::swap(a, b);
             }
-            if (!ReadsOnly(*a, left_layout) || !ReadsOnly(*b, right_layout) ||
+            if (!ReadsOnly(*a, probe_layout) || !ReadsOnly(*b, build_layout) ||
                 !SameKeyEncoding(a->Type(), b->Type()))
             {
+                rest.push_back(std::move(part));
                 continue;
             }
-            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator left_key,
-                                    ExpressionEvaluator::Create(*a, left_layout, context_));
-            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator right_key,
-                                    ExpressionEvaluator::Create(*b, right_layout, context_));
-            left_keys_.push_back(std::move(left_key));
-            right_keys_.push_back(std::move(right_key));
+            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator probe_key,
+                                    ExpressionEvaluator::Create(*a, probe_layout, context_));
+            MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator build_key,
+                                    ExpressionEvaluator::Create(*b, build_layout, context_));
+            probe_keys_.push_back(std::move(probe_key));
+            build_keys_.push_back(std::move(build_key));
+            probe_key_exprs_.push_back(a);
+            // Equal keys are equal values, except for floating point (NaN), where `=` decides.
+            if (PhysicalOf(a->Type()) == PhysicalType::kFloat)
+            {
+                rest.push_back(part->Clone());
+            }
             key_exprs_.push_back(std::move(part)); // keeps a and b alive
         }
-        if (left_keys_.empty())
+        if (!rest.empty())
+        {
+            residual_ = JoinConjunction(std::move(rest));
+            MAPSQL_ASSIGN_OR_RETURN(
+                ExpressionEvaluator evaluator,
+                ExpressionEvaluator::Create(*residual_, pair_layout_, context_));
+            condition_ = std::make_unique<ExpressionEvaluator>(std::move(evaluator));
+        }
+        if (probe_keys_.empty())
         {
             return Status::Ok();
         }
-        std::vector<const Vector *> keys;
-        for (ExpressionEvaluator &key : right_keys_)
+        for (ExpressionEvaluator &key : build_keys_)
         {
-            MAPSQL_ASSIGN_OR_RETURN(const Vector *values, key.Evaluate(right_rows_));
-            keys.push_back(values);
+            MAPSQL_ASSIGN_OR_RETURN(const Vector *values, key.Evaluate(build_rows_));
+            build_key_values_.push_back(values);
         }
-        for (std::size_t row = 0; row < right_rows_.size; ++row)
+        const std::size_t rows = build_rows_.size;
+        build_hash_.assign(rows, 0);
+        next_.assign(rows, kNoRow);
+        std::size_t keyed = 0;
+        for (std::size_t row = 0; row < rows; ++row)
         {
-            std::string key;
-            if (MakeKey(keys, row, key))
+            build_hash_[row] = HashOf(build_key_values_, row);
+            keyed += build_hash_[row] != 0 ? 1u : 0u;
+        }
+        heads_.assign(std::bit_ceil(std::max<std::size_t>(16, 2 * keyed)), kNoRow);
+        const std::size_t mask = heads_.size() - 1;
+        for (std::size_t row = rows; row-- > 0;)
+        {
+            if (build_hash_[row] != 0)
             {
-                table_[key].push_back(static_cast<std::uint32_t>(row));
+                std::uint32_t &head = heads_[build_hash_[row] & mask];
+                next_[row] = head;
+                head = static_cast<std::uint32_t>(row);
             }
         }
         return Status::Ok();
     }
 
-    // The hash key of a row, or false if a part of it is NULL (which matches nothing).
-    static bool MakeKey(const std::vector<const Vector *> &keys, std::size_t row, std::string &key)
+    // The hash of a row's keys, or 0 if one of them is NULL (which matches nothing).
+    static std::uint64_t HashOf(const std::vector<const Vector *> &keys, std::size_t row) noexcept
     {
+        std::uint64_t hash = 0x9e3779b97f4a7c15ull;
         for (const Vector *values : keys)
         {
             if (values->IsNull(row))
             {
+                return 0;
+            }
+            hash = MixKeyBits(hash ^ (values->Physical() == PhysicalType::kString
+                                          ? HashKeyBytes(values->GetString(row))
+                                          : KeyBits(*values, row)));
+        }
+        return hash;
+    }
+
+    bool SameKeys(std::size_t probe_row, std::size_t build_row) const noexcept
+    {
+        for (std::size_t k = 0; k < probe_key_values_.size(); ++k)
+        {
+            const Vector &p = *probe_key_values_[k];
+            const Vector &b = *table_->build_key_values_[k];
+            if (p.Physical() == PhysicalType::kString
+                    ? !SameKeyBytes(p.GetString(probe_row), b.GetString(build_row))
+                    : KeyBits(p, probe_row) != KeyBits(b, build_row))
+            {
                 return false;
             }
-            AppendKey(*values, row, key);
         }
         return true;
     }
 
-    Status StartLeftBatch()
+    Status StartProbeBatch()
     {
-        left_row_ = 0;
-        left_key_values_.clear();
-        for (ExpressionEvaluator &key : left_keys_)
+        probe_row_ = 0;
+        decided_ = 0;
+        row_started_ = false;
+        probe_key_values_.clear();
+        for (ExpressionEvaluator &key : probe_keys_)
         {
-            MAPSQL_ASSIGN_OR_RETURN(const Vector *values, key.Evaluate(left_batch_));
-            left_key_values_.push_back(values);
+            MAPSQL_ASSIGN_OR_RETURN(const Vector *values, key.Evaluate(probe_batch_));
+            probe_key_values_.push_back(values);
         }
-        StartLeftRow();
+        probe_matched_.assign(probe_batch_.size, 0);
         return Status::Ok();
     }
 
-    void StartLeftRow()
+    // The first candidate of the current probe row: the first on its key's chain with its keys,
+    // or the first build row when there are no keys.
+    std::uint32_t FirstCandidate()
     {
-        candidate_ = 0;
-        left_matched_ = false;
-        candidates_ = &all_rows_;
-        if (left_keys_.empty() || left_row_ >= left_batch_.size)
+        if (probe_keys_.empty())
+        {
+            return table_->build_rows_.size > 0 ? 0 : kNoRow;
+        }
+        probe_hash_ = HashOf(probe_key_values_, probe_row_);
+        if (probe_hash_ == 0)
+        {
+            return kNoRow;
+        }
+        return NextCandidate(table_->heads_[probe_hash_ & (table_->heads_.size() - 1)]);
+    }
+
+    // `row` or the first build row after it on its chain with the probe row's keys.
+    std::uint32_t NextCandidate(std::uint32_t row) const noexcept
+    {
+        if (probe_keys_.empty())
+        {
+            return row < table_->build_rows_.size ? row : kNoRow;
+        }
+        while (row != kNoRow &&
+               (table_->build_hash_[row] != probe_hash_ || !SameKeys(probe_row_, row)))
+        {
+            row = table_->next_[row];
+        }
+        return row;
+    }
+
+    std::uint32_t After(std::uint32_t row) const noexcept
+    {
+        return NextCandidate(probe_keys_.empty() ? row + 1 : table_->next_[row]);
+    }
+
+    // Lists the next pairs of probe and build rows to try: no more, with the probe rows whose
+    // candidates are all listed and which may come out by themselves, than `limit`.
+    void CollectPairs(std::size_t limit)
+    {
+        pair_probe_.clear();
+        pair_build_.clear();
+        // A semi or anti join without more to check only needs to know whether a row has one.
+        const bool any_will_do = (semi_probe_ || anti_probe_) && condition_ == nullptr;
+        std::size_t used = 0;
+        while (probe_row_ < probe_batch_.size && used < limit)
+        {
+            if (!row_started_)
+            {
+                cursor_ = FirstCandidate();
+                row_started_ = true;
+                row_pairs_ = 0;
+            }
+            if (any_will_do)
+            {
+                probe_matched_[probe_row_] = cursor_ != kNoRow ? 1 : 0;
+                cursor_ = kNoRow;
+            }
+            while (cursor_ != kNoRow && used < limit)
+            {
+                pair_probe_.push_back(static_cast<std::uint32_t>(probe_row_));
+                pair_build_.push_back(cursor_);
+                ++used;
+                ++row_pairs_;
+                cursor_ = After(cursor_);
+            }
+            if (cursor_ != kNoRow)
+            {
+                break; // the batch is full in the middle of this row's candidates
+            }
+            if (row_pairs_ == 0)
+            {
+                ++used; // the row may come out by itself
+            }
+            ++probe_row_;
+            row_started_ = false;
+        }
+    }
+
+    // Runs the condition over the listed pairs, marks the rows that matched, and lists what to
+    // hand on: the matching pairs, then the probe rows decided now.
+    Status MatchPairs()
+    {
+        emit_probe_.clear();
+        emit_build_.clear();
+        if (!pair_probe_.empty())
+        {
+            matches_.SelectAll(pair_probe_.size());
+            if (condition_ != nullptr)
+            {
+                PrepareChunk(pairs_, pair_types_);
+                const std::size_t probe_width = probe_batch_.columns.size();
+                for (std::size_t c = 0; c < probe_width; ++c)
+                {
+                    AppendRows(pairs_.columns[c], probe_batch_.columns[c], pair_probe_);
+                }
+                for (std::size_t c = 0; c < table_->build_rows_.columns.size(); ++c)
+                {
+                    AppendRows(pairs_.columns[probe_width + c], table_->build_rows_.columns[c],
+                               pair_build_);
+                }
+                pairs_.size = pair_probe_.size();
+                MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, condition_->Evaluate(pairs_));
+                KeepTrue(*condition, matches_);
+            }
+            const bool mark_build = keep_build_ || semi_build_ || anti_build_;
+            matches_.ForEach(
+                [&](std::size_t i)
+                {
+                    probe_matched_[pair_probe_[i]] = 1;
+                    if (mark_build)
+                    {
+                        // Worker copies mark at once (each only ever sets a mark).
+                        std::atomic_ref<std::uint8_t>(table_->build_matched_[pair_build_[i]])
+                            .store(1, std::memory_order_relaxed);
+                    }
+                    if (pairs_out_)
+                    {
+                        emit_probe_.push_back(pair_probe_[i]);
+                        emit_build_.push_back(pair_build_[i]);
+                    }
+                });
+        }
+        for (; decided_ < probe_row_; ++decided_)
+        {
+            const bool matched = probe_matched_[decided_] != 0;
+            if ((keep_probe_ && !matched) || (semi_probe_ && matched) || (anti_probe_ && !matched))
+            {
+                emit_probe_.push_back(static_cast<std::uint32_t>(decided_));
+                emit_build_.push_back(kNoRow);
+            }
+        }
+        return Status::Ok();
+    }
+
+    // Appends the listed rows to `out`: the left side's columns, then the right side's (only
+    // the left's for a semi or anti join).
+    void Emit(DataChunk &out)
+    {
+        if (emit_probe_.empty())
         {
             return;
         }
-        static const std::vector<std::uint32_t> kNone;
-        candidates_ = &kNone;
-        std::string key;
-        if (MakeKey(left_key_values_, left_row_, key))
+        const std::size_t count = emit_probe_.size();
+        const bool probe_out = pairs_out_ || !build_left_;
+        const bool build_out = pairs_out_ || build_left_;
+        if (probe_out)
         {
-            if (const auto found = table_.find(key); found != table_.end())
+            const std::size_t at = build_left_ ? left_width_ : 0;
+            for (std::size_t c = 0; c < probe_->Types().size(); ++c)
             {
-                candidates_ = &found->second;
-            }
-        }
-    }
-
-    // Pairs the current left row with the next slice of its candidate right rows and keeps the
-    // pairs that meet the condition.
-    Status JoinSlice(DataChunk &out)
-    {
-        const std::size_t end = std::min(candidates_->size(), candidate_ + kBatchSize);
-        const std::span<const std::uint32_t> rows =
-            std::span(*candidates_).subspan(candidate_, end - candidate_);
-        pairs_.columns.clear();
-        for (const Vector &column : left_batch_.columns)
-        {
-            Vector repeated(column.Type(), rows.size());
-            for (std::size_t i = 0; i < rows.size(); ++i)
-            {
-                repeated.CopyRow(column, left_row_, i);
-            }
-            pairs_.columns.push_back(std::move(repeated));
-        }
-        for (const Vector &column : right_rows_.columns)
-        {
-            Vector slice(column.Type(), rows.size());
-            for (std::size_t i = 0; i < rows.size(); ++i)
-            {
-                slice.CopyRow(column, rows[i], i);
-            }
-            pairs_.columns.push_back(std::move(slice));
-        }
-        pairs_.size = rows.size();
-        matches_.SelectAll(rows.size());
-        if (condition_ != nullptr)
-        {
-            MAPSQL_ASSIGN_OR_RETURN(const Vector *condition, condition_->Evaluate(pairs_));
-            KeepTrue(*condition, matches_);
-        }
-        matches_.ForEach(
-            [&](std::size_t i)
-            {
-                for (std::size_t c = 0; c < pairs_.columns.size(); ++c)
+                if (probe_done_)
                 {
-                    out.columns[c].AppendRow(pairs_.columns[c], i);
+                    out.columns[at + c].Resize(out.size + count);
                 }
-                ++out.size;
-                right_matched_[rows[i]] = 1;
-                left_matched_ = true;
-            });
-        candidate_ = end;
-        return Status::Ok();
+                else
+                {
+                    AppendRows(out.columns[at + c], probe_batch_.columns[c], emit_probe_);
+                }
+            }
+        }
+        if (build_out)
+        {
+            const std::size_t at = build_left_ ? 0 : left_width_;
+            for (std::size_t c = 0; c < table_->build_rows_.columns.size(); ++c)
+            {
+                AppendRows(out.columns[at + c], table_->build_rows_.columns[c], emit_build_);
+            }
+        }
+        out.size += count;
     }
 
     const JoinPlan &plan_;
-    OperatorPtr left_;
-    OperatorPtr right_;
     ExecutionContext &context_;
+    bool build_left_;
+    std::size_t left_width_ = 0;
+    OperatorPtr probe_;
+    OperatorPtr build_;
+    // What comes out besides matching pairs.
+    bool pairs_out_ = true;                  // not a semi or anti join
+    bool keep_probe_ = false;                // unmatched probe rows, padded (an outer join)
+    bool keep_build_ = false;                // unmatched build rows, padded
+    bool semi_probe_ = false;                // probe rows that matched, by themselves
+    bool anti_probe_ = false;                // probe rows that didn't
+    bool semi_build_ = false;                // build rows that matched
+    bool anti_build_ = false;                // build rows that didn't
+    std::vector<ColumnBinding> pair_layout_; // a pair's columns: the probe's, then the build's
+    std::vector<LogicalType> pair_types_;
+    ExprPtr residual_; // what the keys don't check, if anything, and its evaluator
     std::unique_ptr<ExpressionEvaluator> condition_;
-    DataChunk right_rows_;
-    std::vector<std::uint8_t> right_matched_;
-    // The hash join's keys: an evaluator per side for each equality, and the right rows by key.
+    DataChunk build_rows_;
+    DataChunk build_batch_;
+    mutable std::vector<std::uint8_t> build_matched_; // also marked by worker copies
+    // The hash join's keys: an evaluator per side for each equality, and the build rows by key:
+    // each row's hash (0 for a NULL key), chained from heads_ by next_.
     std::vector<ExprPtr> key_exprs_;
-    std::vector<ExpressionEvaluator> left_keys_;
-    std::vector<ExpressionEvaluator> right_keys_;
-    std::unordered_map<std::string, std::vector<std::uint32_t>> table_;
-    std::vector<std::uint32_t> all_rows_;   // the candidates without keys: every right row
-    Selection matches_ = Selection::All(0); // the pairs the condition keeps, its memory kept
-    DataChunk left_batch_;
-    std::vector<const Vector *> left_key_values_;
-    std::size_t left_row_ = 0;
-    const std::vector<std::uint32_t> *candidates_ = &all_rows_;
-    std::size_t candidate_ = 0;
-    bool left_matched_ = false;
-    bool left_done_ = false;
-    std::size_t unmatched_ = 0;
+    std::vector<ExpressionEvaluator> probe_keys_;
+    std::vector<ExpressionEvaluator> build_keys_;
+    std::vector<const Vector *> build_key_values_;
+    std::vector<std::uint64_t> build_hash_;
+    std::vector<std::uint32_t> heads_;
+    std::vector<std::uint32_t> next_;
+    // The probe batch being joined: rows before decided_ are done with; probe_row_ is the one
+    // whose candidates are being listed (from cursor_ on, once row_started_).
+    DataChunk probe_batch_;
+    std::vector<const Vector *> probe_key_values_;
+    std::vector<std::uint8_t> probe_matched_;
+    std::size_t probe_row_ = 0;
+    std::size_t decided_ = 0;
+    bool row_started_ = false;
+    std::uint64_t probe_hash_ = 0;
+    std::uint32_t cursor_ = kNoRow;
+    std::size_t row_pairs_ = 0; // the pairs listed for probe_row_ so far
+    bool probe_done_ = false;
+    std::size_t unmatched_ = 0; // the next build row to decide once the probe side is done
+    // The pairs listed, those that matched, and the rows to hand on.
+    std::vector<std::uint32_t> pair_probe_;
+    std::vector<std::uint32_t> pair_build_;
     DataChunk pairs_;
+    Selection matches_ = Selection::All(0);
+    std::vector<std::uint32_t> emit_probe_;
+    std::vector<std::uint32_t> emit_build_;
+    // The operator whose table this one probes: itself, or for a worker's copy the one it was
+    // copied from.
+    const JoinOperator *table_ = this;
+    std::vector<const BoundExpr *> probe_key_exprs_; // the probe side of each key, for copies
+    bool worker_ready_ = false;
+    KeyFilter key_filter_; // given to the probe side's scan, if filtering_
+    bool filter_tried_ = false;
+    bool filtering_ = false;
 };
+
+bool ProbesInParallel(PhysicalOperator &join)
+{
+    return static_cast<const JoinOperator &>(join).ProbesInParallel();
+}
+
+bool JoinBuildsLeft(const PhysicalOperator &join)
+{
+    return static_cast<const JoinOperator &>(join).BuildsLeft();
+}
+
+Result<OperatorPtr> WorkerPipeline(const LogicalPlan &plan, PhysicalOperator &main,
+                                   ScanOperator::Worker &worker, GroupSource *&source,
+                                   ExecutionContext &context)
+{
+    switch (plan.Kind())
+    {
+    case PlanKind::kScan:
+    {
+        auto leaf = std::make_unique<GroupSource>(static_cast<const ScanOperator &>(main), worker);
+        source = leaf.get();
+        return OperatorPtr(std::move(leaf));
+    }
+    case PlanKind::kFilter:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(OperatorPtr child, WorkerPipeline(plan.Child(0), *main.Input(),
+                                                                  worker, source, context));
+        return OperatorPtr(
+            std::make_unique<FilterOperator>(*cast<FilterPlan>(&plan), std::move(child), context));
+    }
+    case PlanKind::kProject:
+    {
+        MAPSQL_ASSIGN_OR_RETURN(OperatorPtr child, WorkerPipeline(plan.Child(0), *main.Input(),
+                                                                  worker, source, context));
+        return OperatorPtr(std::make_unique<ProjectOperator>(*cast<ProjectPlan>(&plan),
+                                                             std::move(child), context));
+    }
+    case PlanKind::kJoin:
+    {
+        const auto &join = static_cast<const JoinOperator &>(main);
+        MAPSQL_ASSIGN_OR_RETURN(OperatorPtr child,
+                                WorkerPipeline(plan.Child(join.BuildsLeft() ? 1 : 0), *main.Input(),
+                                               worker, source, context));
+        return OperatorPtr(std::make_unique<JoinOperator>(join, std::move(child)));
+    }
+    default:
+        return Status(ErrorCode::kInternal, "a pipeline a worker can't copy");
+    }
+}
+
+ScanOperator *ParallelLeaf(const LogicalPlan &plan, PhysicalOperator &op, ExecutionContext &context)
+{
+    Database *database = context.GetDatabase();
+    if (database == nullptr)
+    {
+        return nullptr;
+    }
+    const LogicalPlan *below = &plan;
+    PhysicalOperator *at = &op;
+    while (below->Kind() != PlanKind::kScan)
+    {
+        switch (below->Kind())
+        {
+        case PlanKind::kFilter:
+            if (!RunsOnAnyThread(cast<FilterPlan>(below)->Condition()))
+            {
+                return nullptr;
+            }
+            below = &below->Child(0);
+            break;
+        case PlanKind::kProject:
+            for (const ExprPtr &expr : cast<ProjectPlan>(below)->Exprs().Get())
+            {
+                if (!RunsOnAnyThread(*expr))
+                {
+                    return nullptr;
+                }
+            }
+            below = &below->Child(0);
+            break;
+        case PlanKind::kJoin:
+            if (!ProbesInParallel(*at))
+            {
+                return nullptr;
+            }
+            below = &below->Child(JoinBuildsLeft(*at) ? 1 : 0);
+            break;
+        default:
+            return nullptr;
+        }
+        at = at->Input();
+        if (at == nullptr)
+        {
+            return nullptr;
+        }
+    }
+    auto &scan = static_cast<ScanOperator &>(*at);
+    if (scan.RowGroupCount() < 2 * kChunkGroups || !scan.Splittable() ||
+        scan.ThreadsWorthIt(database->ScanThreads()) < 2 || database->GetPager().Writing())
+    {
+        return nullptr;
+    }
+    return &scan;
+}
+
+std::size_t ChunkCount(const ScanOperator &scan)
+{
+    return (scan.RowGroupCount() + kChunkGroups - 1) / kChunkGroups;
+}
+
+// The chunks RunInChunks hands on, with the last one: what the joins decide at the end.
+std::size_t ChunkSlots(const ScanOperator &scan)
+{
+    return ChunkCount(scan) + 1;
+}
+
+Result<bool> RunInChunks(const LogicalPlan &plan, PhysicalOperator &op, ScanOperator &scan,
+                         ExecutionContext &context,
+                         const std::function<Status(std::size_t, DataChunk &)> &consume)
+{
+    const std::size_t count = scan.RowGroupCount();
+    const std::size_t chunks = ChunkCount(scan);
+    const std::size_t threads =
+        std::min(scan.ThreadsWorthIt(context.GetDatabase()->ScanThreads()), chunks);
+    // Everything the workers use is made here, on the connection's thread: a worker's copy of
+    // the pipeline is initialized here, so that a run on the worker only starts it over.
+    std::vector<std::unique_ptr<ScanOperator::Worker>> workers;
+    std::vector<OperatorPtr> pipelines;
+    std::vector<GroupSource *> sources;
+    std::vector<DataChunk> batches(threads);
+    for (std::size_t t = 0; t < threads; ++t)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(std::unique_ptr<ScanOperator::Worker> worker, scan.MakeWorker());
+        GroupSource *source = nullptr;
+        MAPSQL_ASSIGN_OR_RETURN(OperatorPtr pipeline,
+                                WorkerPipeline(plan, op, *worker, source, context));
+        MAPSQL_RETURN_IF_ERROR(pipeline->Init());
+        pipelines.push_back(std::move(pipeline));
+        sources.push_back(source);
+        workers.push_back(std::move(worker));
+    }
+    std::atomic<std::size_t> next{0};
+    std::atomic<bool> failed{false};
+    const auto work = [&](std::size_t t)
+    {
+        for (std::size_t c = next++; c < chunks && !failed; c = next++)
+        {
+            sources[t]->SetGroups(c * kChunkGroups, std::min(count, (c + 1) * kChunkGroups));
+            Status status = pipelines[t]->Init();
+            while (status.IsOk())
+            {
+                Result<bool> more = pipelines[t]->Next(batches[t]);
+                if (!more.IsOk() || !*more)
+                {
+                    status = more.GetStatus();
+                    break;
+                }
+                status = consume(c, batches[t]);
+            }
+            if (!status.IsOk())
+            {
+                failed = true;
+                return;
+            }
+        }
+    };
+    Pager &pager = context.GetDatabase()->GetPager();
+    MAPSQL_RETURN_IF_ERROR(pager.StartReading());
+    BufferPool &pool = pager.Cache();
+    pool.SetShared(true);
+    {
+        std::vector<std::thread> running;
+        for (std::size_t t = 1; t < threads; ++t)
+        {
+            running.emplace_back(work, t);
+        }
+        work(0);
+        for (std::thread &thread : running)
+        {
+            thread.join();
+        }
+    }
+    pool.SetShared(false);
+    if (failed)
+    {
+        return false;
+    }
+    // The pipeline's own operators, with their scan read already, then hand on what the joins
+    // decide only now: the build rows of RIGHT and FULL joins that no row matched, the matched
+    // (or unmatched) left rows of semi (anti) joins hashing the left; through the operators
+    // above them, as chunk number ChunkCount().
+    scan.SkipRest();
+    DataChunk batch;
+    while (true)
+    {
+        MAPSQL_ASSIGN_OR_RETURN(const bool more, op.Next(batch));
+        if (!more)
+        {
+            break;
+        }
+        MAPSQL_RETURN_IF_ERROR(consume(chunks, batch));
+    }
+    return true;
+}
 
 // UNION, INTERSECT and EXCEPT, with or without ALL. Both inputs have the same column types.
 class SetOperationOperator final : public PhysicalOperator
@@ -2855,8 +3841,23 @@ BuildOperator(const LogicalPlan &plan, ExecutionContext &context, const ChangeHa
         return OperatorPtr(std::make_unique<SortOperator>(*cast<SortPlan>(&plan),
                                                           std::move(children[0]), context));
     case PlanKind::kLimit:
-        return OperatorPtr(
-            std::make_unique<LimitOperator>(*cast<LimitPlan>(&plan), std::move(children[0])));
+    {
+        // A sort below it (through projections, which keep rows and their order) only needs
+        // the rows the limit hands on.
+        const auto &limit = *cast<LimitPlan>(&plan);
+        const LogicalPlan *below = &plan.Child(0);
+        PhysicalOperator *op = children[0].get();
+        while (below->Kind() == PlanKind::kProject)
+        {
+            below = &below->Child(0);
+            op = op->Input();
+        }
+        if (limit.Limit() && below->Kind() == PlanKind::kSort)
+        {
+            static_cast<SortOperator &>(*op).SetTopN(*limit.Limit() + limit.Offset());
+        }
+        return OperatorPtr(std::make_unique<LimitOperator>(limit, std::move(children[0])));
+    }
     case PlanKind::kDistinct:
         return OperatorPtr(
             std::make_unique<DistinctOperator>(*cast<DistinctPlan>(&plan), std::move(children[0])));
