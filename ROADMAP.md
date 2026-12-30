@@ -548,7 +548,7 @@ part; Linux-specific paths where they pay, Windows and macOS kept working.
   18-digit DECIMAL sums), and those that do run 5–200× behind DuckDB: the work of Part 9.5.
   Against Part 6 (the last push): a median of 1.14 over 74 timed workloads; instructions level
   with Part 8.
-- **v3 Part 9.5: done, gate in progress** (branch `v3/part_9_5`, 2026-12-30). The planner and
+- **v3 Part 9.5: done** (branch `v3/part_9_5`, 2026-12-30). The planner and
   joins TPC-H needed: correlated EXISTS, NOT EXISTS and scalar aggregates become semi, anti and
   left joins; joins are ordered from row counts and unique keys, the smaller side hashed; a new
   hash join (a chained table probed a batch at a time) that also runs in parallel under
@@ -557,7 +557,9 @@ part; Linux-specific paths where they pay, Windows and macOS kept working.
   have 38 digits (128-bit, `common/int128.h`). At scale 1 every TPC-H query finishes, every
   answer matches SQLite's (DuckDB's where SQLite times out), and each is within 2× of the best of
   SQLite and PostgreSQL at the same core count, most of them ahead (Q9 3× faster than both at 1
-  and 16 cores; Q2 the closest, 1.8× SQLite at one core).
+  and 16 cores; Q2 the closest, 1.8× SQLite at one core). At scale 10 all 22 finish and match;
+  21 are within 2× (most 2–15× ahead of PostgreSQL at 16 cores), Q19 isn't (2.9× and 12×: for
+  session B, with the column layout's Q9 and Q19, which scale 100× from scale 1).
 - **v3 Part 9.6: begun** (on `v3/part_9_5` for now). The social suite (`social.py`: Super User's
   users, posts and comments with a made-up follow graph, likes, tags and notifications; 18
   reads and writes in `run.py social`), and index joins: a join whose other side is small looks

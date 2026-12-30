@@ -567,6 +567,10 @@ SQLite ~5; to measure again, quietly).
 
 **Left for session B** (in this order):
 
+0. TPC-H Q19 (12× PostgreSQL at 16 cores) and the column layout's Q9 and Q19 at scale 10 (see
+   "Gate at scale 10" below): v3.0's goal 2 needs Q19 within 2×. Check with `run.py query tpch
+   /mnt/test_bench/mapsql-v3 --engines mapsql,mapsql-column --only Q9,Q19` (the reference rows
+   are kept).
 1. Run ASan, release and `omit` builds' tests and `tools/verify.sh`; GCC 14 instruction counts
    (`tools/perf/ci14/run.sh check v3/part_9_6`, ~25 min): CI fails at +3% per workload, and
    9.5 changed `SplittableScan`, the join and aggregate code. Fix regressions or update
@@ -595,7 +599,22 @@ row); parallel joins only for column-layout probe scans; correlated `count` subq
 run per row (the social suite's "a post's likes" uses one; it is fast through its index).
 
 **Gate at scale 10** (`/mnt/test_bench/mapsql-v3/query-tpch-p95.log`; rivals' numbers from
-Part 9's run in `results-tpch-p9-sf10.json`): GATE_RESULTS
+Part 9's run in `results-tpch-p9-sf10.json`): **21 of 22 within 2× of the best of SQLite and PostgreSQL at the
+same core count, all 22 finishing, every answer matching DuckDB's** (the reference here; SQLite
+wasn't rerun). MapSQL's better layout against that best, at 1 core / 16 cores: Q1 0.32/0.33,
+Q2 1.69/0.07, Q3 0.20/0.26, Q4 0.22/0.07, Q5 0.33/0.40, Q6 0.35/0.38, Q7 0.33/0.38, Q8
+0.35/0.18, Q9 0.48 (PostgreSQL didn't finish), Q10 0.57/0.57, Q11 0.30/0.49, Q12 0.55/0.41,
+Q13 0.93/0.21, Q14 0.43/0.51, Q15 0.58/0.73, Q16 1.18/1.67, Q17, Q20 (neither rival finishes;
+MapSQL 1.3 s / 0.44 s and 9.7 s / 8.9 s), Q18 0.49/0.38, Q21 0.33/0.25, Q22 0.12/0.32; **Q19
+2.89/12.2** (row 14.4 s at 1 and 16 cores, column 65 s; PostgreSQL 4.97 s / 1.19 s). Part 9
+failed 11 of these. DuckDB stays 5–20× faster (conceded, v3.0 goal 3). Also wrong: the column
+layout's **Q9 (55 s) and Q19 (65 s) are ~100× their scale 1 times** (0.55 s, 0.50 s), where
+10× is expected, and slower than the row layout (22 s, 14 s); their scale 10 plans are in
+`/mnt/test_bench/mapsql-v3/plans-q9-q19-sf10.txt`. Look at those first in session B (Callgrind
+or timing prints on scale 10, v3.10: Callgrind works, `perf` is not permitted here): a join's
+build side, the OR residual per pair, or the 4 GiB cache against an 18 GB file. A first gate
+run (`query-tpch-p95-lookups8.log`) found index joins chosen for 570k orders (Q3/Q8/Q9/Q10
+20× slower), fixed in `f0dfa1df`.
 
 **Disk**: the test bench had 24 GB free after scale 10's text files were deleted. Scale 10's
 databases (MapSQL 2 × ~17 GB, DuckDB ~3 GB) can go before the social load if space runs short;
