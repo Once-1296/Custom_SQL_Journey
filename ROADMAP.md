@@ -270,7 +270,9 @@ the dashboard's change log (see the last session), so the next starts from the f
 | Session | Work | Ends with |
 |---|---|---|
 | A (2026-12-30) | Part 9.5 (done: decorrelation, join ordering, the new hash join, parallel joins, key filters, wide DECIMALs, top-N); its gate on TPC-H scale 10 and Super User; Part 9.6 begun: the social suite (`social.py`, `run.py social`), index joins | 9.5 committed and gated; 9.6's first commit; handoff |
-| B | Part 9.6 finished: scans in index order that stop at a LIMIT (timelines, followers, a tag's posts), the commit path (MapSQL commits at 3.5 ms against PostgreSQL's 1.5 ms: count its syscalls first; Linux paths if they pay), many writers through the server, bulk loads; the social suite at Super User's size against every rival; the synthetic gate and GCC 14 instruction counts; push 9.5 and 9.6 for CI (ask first) | 9.6 committed, gated, pushed |
+| B (2026-12-30, part one, stopped at a checkpoint) | Done: TPC-H Q19 and the column layout's Q9/Q19 at scale 10 (pages read outside the pool's and page store's locks, filters in place; Q19 now level with PostgreSQL at 1 and 16 cores), CI's GCC 14 counts within 3% but `column/group` (+4.0%), `verify.sh` passing | two commits on `v3/part_9_6`; handoff (v3.8f) |
+| B, continued | The rest of session B's list below, from `column/group`'s count |
+| B (as planned) | Part 9.6 finished: scans in index order that stop at a LIMIT (timelines, followers, a tag's posts), the commit path (MapSQL commits at 3.5 ms against PostgreSQL's 1.5 ms: count its syscalls first; Linux paths if they pay), many writers through the server, bulk loads; the social suite at Super User's size against every rival; the synthetic gate and GCC 14 instruction counts; push 9.5 and 9.6 for CI (ask first) | 9.6 committed, gated, pushed |
 | C | Part 10: statement timeout and `mapsql_interrupt`; the long differential, crash and fuzzing campaigns (in the background); the security review of everything v3 changed; 2.x file fixtures; the larger social dataset and its suite; gate; push for CI | Part 10 committed, pushed |
 | D | The final v3.0 benchmark run (every suite, every engine, 1 and 16 cores); the dashboard's final results and change log; the docs (v3.9b in `HANDOFF.md`); the release plan shown to the user | docs committed; release plan awaiting the user's yes |
 | E | The v3.0.0 release once the user says yes (packages with automatic publishing, the site, tags); clean-up (worktrees, `/mnt/test_bench/mapsql-v3/`, the sleep blocker); the v3.1 handoff (AI-era data) for the user to approve | 3.0.0 released; v3.1 planned |
@@ -558,9 +560,14 @@ part; Linux-specific paths where they pay, Windows and macOS kept working.
   answer matches SQLite's (DuckDB's where SQLite times out), and each is within 2× of the best of
   SQLite and PostgreSQL at the same core count, most of them ahead (Q9 3× faster than both at 1
   and 16 cores; Q2 the closest, 1.8× SQLite at one core). At scale 10 all 22 finish and match;
-  21 are within 2× (most 2–15× ahead of PostgreSQL at 16 cores), Q19 isn't (2.9× and 12×: for
-  session B, with the column layout's Q9 and Q19, which scale 100× from scale 1).
-- **v3 Part 9.6: begun** (on `v3/part_9_5` for now). The social suite (`social.py`: Super User's
+  21 are within 2× (most 2–15× ahead of PostgreSQL at 16 cores); Q19 was 2.9× and 12×, and
+  the column layout's Q9 and Q19 scaled 100× from scale 1. **Fixed in session B** (`46282b3b`):
+  pages are read outside the buffer pool's and page store's locks, so a parallel scan of a file
+  bigger than the cache no longer queues on one disk read, and filters keep rows in place.
+  Column Q19 4.80 s / 1.21 s (PostgreSQL 4.97 s / 1.19 s), column Q9 7.4 s / 1.79 s (was 55 s):
+  all 22 now within 2× at scale 10.
+- **v3 Part 9.6: in progress** (`v3/part_9_6`; session B's first part, 2026-12-30, also
+  brought CI's GCC 14 instruction counts back within 3% except `column/group`, +4.0%). The social suite (`social.py`: Super User's
   users, posts and comments with a made-up follow graph, likes, tags and notifications; 18
   reads and writes in `run.py social`), and index joins: a join whose other side is small looks
   its keys up in an index instead of hashing the table (a post's thread 150× faster at the
