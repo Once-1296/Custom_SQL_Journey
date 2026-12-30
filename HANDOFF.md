@@ -1750,15 +1750,17 @@ HANDOFF.md section "v3. Where the work stands" first: v3.0 "The goals", v3.1 (th
 order), then v3.8e (what session A did and the list for session B), v3.8c, v3.3, then
 sections 1, 5 and 11.
 
-State: Part 9.5 is done and gated (TPC-H: all 22 queries finish and match, each within 2x of
-the best of SQLite and PostgreSQL at the same core count) and Part 9.6 is begun (index joins,
-the social suite in tools/perf/realdata/social.py and run.py social), committed locally on
-v3/part_9_5 and v3/part_9_6, not pushed. The full social dataset is generated in
-/mnt/test_bench/mapsql-v3/social/ but not loaded.
+State: Part 9.5 is done and gated at TPC-H scale 10 (all 22 queries finish and match; 21
+within 2x of the best of SQLite and PostgreSQL at the same core count, but Q19 is 2.9x at one
+core and 12x at 16, and the column layout's Q9 and Q19 scale 100x from scale 1). Part 9.6 is
+begun (index joins, the social suite in tools/perf/realdata/social.py and run.py social). All
+committed locally on v3/part_9_5 and v3/part_9_6 (908bf978), not pushed. The full social
+dataset is generated in /mnt/test_bench/mapsql-v3/social/ but not loaded.
 
-Session B's work: finish Part 9.6 so MapSQL beats every rival (SQLite, DuckDB and PostgreSQL
-at 1 and 16 cores) on the social suite: first the ASan/release/omit tests, verify.sh and GCC
-14 instruction counts for 9.5; then home feeds and followers (index-order scans that stop at a
+Session B's work: first fix Q19 and the column layout's Q9/Q19 at scale 10 (v3.8e item 0);
+then the ASan/release/omit tests, verify.sh and GCC 14 instruction counts for 9.5; then
+finish Part 9.6 so MapSQL beats every rival (SQLite, DuckDB and PostgreSQL at 1 and 16
+cores) on the social suite: home feeds and followers (index-order scans that stop at a
 LIMIT, cheaper lookups), the commit path and many writers through mapsqld, the full social
 load and run against every rival, the synthetic gate and Super User (nothing slower), the
 dashboard and tools/perf/dashboard/changes.json. Then ask me before pushing v3/part_9_5 and
