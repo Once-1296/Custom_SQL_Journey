@@ -1,11 +1,14 @@
 #include "catalog/database.h"
 
 #include "common/crypto.h"
+#include "common/endian.h"
 #include "common/sql_text.h"
 #include "common/utf8.h"
+#include "index/key.h"
 #include "storage/value_codec.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <charconv>
 #include <cstring>
@@ -2396,28 +2399,105 @@ Result<std::unique_ptr<TableIndex>> Database::BuildIndex(const std::string &tabl
     MAPSQL_ASSIGN_OR_RETURN(
         std::unique_ptr<TableIndex> index,
         TableIndex::Create(*pager_, schema, store.Types(), store.GetLayout().row_group_size));
+    // Only the key's columns are read, into a row as wide as the table's.
+    std::vector<std::uint32_t> read = schema.columns;
+    std::sort(read.begin(), read.end());
+    read.erase(std::unique(read.begin(), read.end()), read.end());
+    std::vector<Value> row(columns.size());
+    // A B+tree's entries go in sorted, a slice of the table at a time: in key order each one
+    // is appended to the last leaf without a search (BTree::Insert), and the leaves end three
+    // quarters full; in the table's order they would land anywhere in the tree.
+    auto *const tree = dyn_cast<BTreeIndex>(index.get());
+    constexpr std::size_t kSliceBytes = std::size_t{512} << 20;
+    std::string entries;
+    // Each entry's first bytes as a number (most comparisons stop there), where it starts and
+    // its size.
+    struct Entry
+    {
+        std::uint64_t prefix;
+        std::size_t at;
+        std::uint32_t size;
+    };
+    std::vector<Entry> slice;
+    std::string entry;
+    const auto add_slice = [&]() -> Status
+    {
+        const auto view = [&](const Entry &at)
+        { return std::string_view(entries).substr(at.at, at.size); };
+        std::sort(slice.begin(), slice.end(), [&](const Entry &a, const Entry &b)
+                  { return a.prefix != b.prefix ? a.prefix < b.prefix : view(a) < view(b); });
+        for (const Entry &at : slice)
+        {
+            const std::string_view sorted = view(at);
+            MAPSQL_RETURN_IF_ERROR(tree->AddEntry(
+                sorted,
+                RowId(LoadBe<std::uint64_t>(reinterpret_cast<const std::byte *>(sorted.data()) +
+                                            sorted.size() - 8))));
+        }
+        entries.clear();
+        slice.clear();
+        return Status::Ok();
+    };
     std::set<std::string> keys;
-    const Status built =
-        store.Scan(AllColumns(columns.size()),
-                   [&](RowId id, std::span<const Value> row) -> Status
-                   {
-                       MAPSQL_RETURN_IF_ERROR(index->CheckKey(row));
-                       if (check_unique && schema.unique)
-                       {
-                           // NULLs never collide, as in a UNIQUE constraint.
-                           const bool has_null = std::any_of(
-                               schema.columns.begin(), schema.columns.end(),
-                               [&](std::uint32_t column) { return row[column].IsNull(); });
-                           if (!has_null && !keys.insert(index->KeyOf(row)).second)
-                           {
-                               return Status(ErrorCode::kConstraintViolation,
-                                             "the UNIQUE index " + schema.name +
-                                                 " can't be made: two rows of " + table + " have " +
-                                                 DescribeIndexKey(columns, schema, row));
-                           }
-                       }
-                       return index->Add(row, id);
-                   });
+    const Status built = [&]() -> Status
+    {
+        const Status scanned = store.Scan(
+            read,
+            [&](RowId id, std::span<const Value> values) -> Status
+            {
+                for (std::size_t k = 0; k < read.size(); ++k)
+                {
+                    row[read[k]] = values[k];
+                }
+                if (tree == nullptr)
+                {
+                    MAPSQL_RETURN_IF_ERROR(index->CheckKey(row));
+                }
+                else
+                {
+                    entry.clear();
+                    index->AppendKeyOf(row, entry);
+                    if (entry.size() > index->MaxKeySize())
+                    {
+                        return index->CheckKey(row); // the error that says so
+                    }
+                }
+                if (check_unique && schema.unique)
+                {
+                    // NULLs never collide, as in a UNIQUE constraint.
+                    const bool has_null =
+                        std::any_of(schema.columns.begin(), schema.columns.end(),
+                                    [&](std::uint32_t column) { return row[column].IsNull(); });
+                    if (!has_null && !keys.insert(index->KeyOf(row)).second)
+                    {
+                        return Status(ErrorCode::kConstraintViolation,
+                                      "the UNIQUE index " + schema.name +
+                                          " can't be made: two rows of " + table + " have " +
+                                          DescribeIndexKey(columns, schema, row));
+                    }
+                }
+                if (tree == nullptr)
+                {
+                    return index->Add(row, id);
+                }
+                AppendKeyRowId(entry, id.Value());
+                std::array<std::byte, 8> first{};
+                std::memcpy(first.data(), entry.data(), std::min(entry.size(), first.size()));
+                slice.push_back({LoadBe<std::uint64_t>(first.data()), entries.size(),
+                                 static_cast<std::uint32_t>(entry.size())});
+                entries += entry;
+                if (entries.size() + slice.size() * sizeof(slice[0]) >= kSliceBytes)
+                {
+                    return add_slice();
+                }
+                return Status::Ok();
+            });
+        if (!scanned.IsOk() || tree == nullptr)
+        {
+            return scanned;
+        }
+        return add_slice();
+    }();
     if (!built.IsOk())
     {
         static_cast<void>(index->Drop());

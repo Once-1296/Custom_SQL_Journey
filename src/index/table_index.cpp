@@ -150,12 +150,17 @@ Result<std::unique_ptr<TableIndex>> TableIndex::Open(Pager &pager, IndexSchema s
 std::string TableIndex::KeyOf(std::span<const Value> row) const
 {
     std::string key;
+    AppendKeyOf(row, key);
+    return key;
+}
+
+void TableIndex::AppendKeyOf(std::span<const Value> row, std::string &key) const
+{
     for (std::size_t i = 0; i < schema_.columns.size(); ++i)
     {
         const bool descending = i < schema_.descending.size() && schema_.descending[i];
         AppendKeyPart(key, row[schema_.columns[i]], descending);
     }
-    return key;
 }
 
 Status TableIndex::CheckKey(std::span<const Value> row) const

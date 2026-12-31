@@ -85,6 +85,8 @@ public:
     Status CheckKey(std::span<const Value> row) const;
     // The key columns' encoding for a whole row of the table.
     std::string KeyOf(std::span<const Value> row) const;
+    // The same, appended to `key`.
+    void AppendKeyOf(std::span<const Value> row, std::string &key) const;
 
     // Keeps the index up to date: the row was stored as `id`, or is going.
     virtual Status Add(std::span<const Value> row, RowId id) = 0;
@@ -122,6 +124,12 @@ public:
 
     PageId Root() const noexcept override { return tree_.Root(); }
     Status Add(std::span<const Value> row, RowId id) override;
+    // Add's entry made already: a row's KeyOf with its ID after it (AppendKeyRowId). Entries
+    // added in key order go fastest (BTree::Insert appends them to the last leaf).
+    Status AddEntry(std::string_view entry, RowId id)
+    {
+        return tree_.Insert(entry, id.Value()).GetStatus();
+    }
     Status Remove(std::span<const Value> row, RowId id) override;
     Status Clear() override { return tree_.Clear(); }
     Status Drop() override { return tree_.Drop(); }

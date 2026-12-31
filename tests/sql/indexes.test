@@ -163,6 +163,21 @@ SELECT count(*) FROM notes
 ----
 1
 
+# Making an index over a row whose key is too long fails the same way, and leaves no index.
+statement ok
+CREATE TABLE long_notes (body TEXT)
+
+statement ok
+INSERT INTO long_notes VALUES ('short'), (replace('                                                                                                                          ', ' ', 'abcd') || 'x')
+
+statement error the key of the index long_notes_by_body would be 492 bytes; with this database's page size a key can be at most 491 bytes
+CREATE INDEX long_notes_by_body ON long_notes (body)
+
+query I
+SELECT count(*) FROM long_notes WHERE body = 'short'
+----
+1
+
 # EXPLAIN shows when a scan reads through an index, and what it asks the index for. The scan
 # still checks its conditions on every row the index finds.
 statement ok
