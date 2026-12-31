@@ -76,6 +76,7 @@ add_executable(mapsql_unit_tests
     unit/common/version_test.cpp
     unit/differential/sqlite_differential_test.cpp
     unit/engine/crash_recovery_test.cpp
+    unit/engine/format_compat_test.cpp
     unit/engine/parallel_scan_test.cpp
     unit/engine/parameters_test.cpp
     unit/engine/plan_cache_test.cpp

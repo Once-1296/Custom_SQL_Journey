@@ -93,6 +93,9 @@ public:
     virtual Status Remove(std::span<const Value> row, RowId id) = 0;
     virtual Status Clear() = 0;
     virtual Status Drop() = 0;
+    // Checks the index's own pages (a B+tree's order, depth and links; a hash index's buckets):
+    // kCorruption with what is wrong. A zone map has nothing to check beyond its rows.
+    virtual Status CheckStructure() { return Status::Ok(); }
     // Another connection committed, changing pages `changed` (sorted): reads again what this
     // object keeps of them. A B+tree keeps nothing it doesn't check before use.
     virtual Status Refresh(std::span<const PageId> changed)
@@ -133,6 +136,7 @@ public:
     Status Remove(std::span<const Value> row, RowId id) override;
     Status Clear() override { return tree_.Clear(); }
     Status Drop() override { return tree_.Drop(); }
+    Status CheckStructure() override { return tree_.Check().GetStatus(); }
 
     // The rows whose first `equal.size()` key columns equal `equal` and whose next column (if a
     // bound is given) is within the bounds, in key order. Values must have the columns' types.
@@ -173,6 +177,7 @@ public:
     Status Remove(std::span<const Value> row, RowId id) override;
     Status Clear() override { return hash_.Clear(); }
     Status Drop() override { return hash_.Drop(); }
+    Status CheckStructure() override { return hash_.Check().GetStatus(); }
     // Its header (the root, which every insert writes) and directory, when the root changed.
     Status Refresh(std::span<const PageId> changed) override;
 
