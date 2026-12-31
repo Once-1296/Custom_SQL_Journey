@@ -1,8 +1,9 @@
 // Differential testing against SQLite: random schemas, rows and queries, run on both, and the
 // results compared. The queries stay in the part of SQL where the two agree, steering around the
-// known differences (HANDOFF.md, Part 4 step 11): no division or `%` by zero (guarded with
-// nullif), no overflow (small numbers), no DECIMAL literals (SQLite's are REAL), no chains of set
-// operations (SQLite gives them all one precedence), and LIKE made case-sensitive in SQLite.
+// known differences (HANDOFF.md at the v3.0.0 tag, Part 4 step 11): no division or `%` by zero
+// (guarded with nullif), no overflow (small numbers), no DECIMAL literals (SQLite's are REAL), no
+// chains of set operations (SQLite gives them all one precedence), and LIKE made case-sensitive in
+// SQLite.
 //
 // Each query also gets a metamorphic check on MapSQL alone, ternary logic partitioning (TLP): the
 // rows of a query equal the rows where a predicate p is TRUE, plus those where NOT p is, plus
