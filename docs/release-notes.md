@@ -1,5 +1,85 @@
 # Release notes
 
+## 3.0.0 (2027-01-01)
+
+v3: speed and footprint. Files, SQL and the protocol keep 2.2's design; nearly everything that
+runs per row was profiled and made faster, and MapSQL now measures itself against DuckDB and
+PostgreSQL as well as SQLite, on real data. [The 3.0.0 results](results/benchmark-3.0.0.md) have
+every number.
+
+**Faster than 2.2 everywhere.** Of the 74 synthetic workloads at a million rows, 73 are faster by
+more than 5% and none is slower; the median is 1.70×. Lookups through an index 7.5–12.9×, column
+aggregates 6.8–9.4×, updates by key 3.2–5.7×, ranges of keys 3.7–7.3×. MapSQL is now level with
+SQLite on lookups at a million rows (916 k against 897 k a second through an index) and 46× ahead
+on a column GROUP BY. In-place updates, batched index fetches, a one-pointer `Status`, kept
+buffers instead of allocations, a faster CRC-32C and B+tree nodes searched by key length did most
+of it.
+
+**Parallel queries.** `?threads=N` (one per core by default) splits a scan of the column layout
+under an aggregate, a GROUP BY or an `ORDER BY ... LIMIT` among threads, and since this release
+the filters, functions and hash-join probes above the scan run on every thread too. Results are
+exactly a one-thread run's (row order, counts, integer and DECIMAL sums).
+
+**A planner for real queries.** Correlated `EXISTS`, `NOT EXISTS` and scalar aggregates become
+joins; inner joins are ordered by table size and hash their smaller side; `(a AND b) OR (a AND
+c)` is factored so join keys hash; a small join looks rows up through an index; and `ORDER BY
+... LIMIT` reads in an index's order and stops early. All 22 TPC-H queries now finish (half
+didn't in 2.2) and answer as SQLite does, within 2× of the best of SQLite and PostgreSQL at the
+same core count at scale 1. See [Query planner](internals/planner.md).
+
+**Social-network workloads.** On a social network of 4.7M users and 35M follows, MapSQL is the
+fastest of five engines on the home feed (7× PostgreSQL, 10× SQLite), timelines, who to follow,
+trending tags and most reads at 16 cores. It is still behind on the smallest single-row reads at
+one core (by 10–30%) and on writes against PostgreSQL.
+
+**Wide DECIMAL sums.** `sum` of a `DECIMAL(p, s)` is `DECIMAL(38, s)`, added in 128 bits, and
+arithmetic with such a value is wide too; columns still hold up to 18 digits
+([Types](reference/types.md)).
+
+**Statement time limits and interrupts.** `mapsql_statement_timeout(db, ms)` or
+`?statement_timeout=MS` stops a statement that runs longer, and `mapsql_interrupt(db)` stops one
+from another thread, both with the new code `MAPSQL_INTERRUPTED` (16; Python's
+`OperationalError`). `mapsqld` limits each statement to 60 s by default
+(`--statement-timeout MS`).
+
+**A faster server.** `mapsqld` syncs the log on a thread of its own while it keeps answering,
+each answer still waiting for the sync that covers what it saw: 16 clients 6.0 k → 8.8 k synced
+commits a second. Each transaction now finds the pages other connections changed by binary
+search instead of walking every remembered commit.
+
+**Loads and indexes.** A batch whose rows hold NULLs shares one plan (it ran a statement per row);
+`CREATE INDEX` reads only the key's columns and inserts its entries in key order. Loading the
+social network: 124 → 74 s.
+
+**Smaller.** Index entries keep their row ID once (27 → 19 bytes: a 1M-row table with three
+indexes 204 → 183 MB); the shared library is linked with `--gc-sections` (−5%), and
+`MAPSQL_OMIT_NETWORK` builds it without the server, the protocol and the crypto (−12%).
+
+**Security.** A statement can no longer hold `mapsqld` forever (the time limit). On Windows the
+server listens with `SO_EXCLUSIVEADDRUSE`, so no other program can bind its port and take its
+connections. Hash joins and GROUP BY seed their key hashes per process, so keys can't be chosen to
+make them quadratic. [The review of everything v3 changed](results/testing.md#security-review-30)
+is with the testing campaigns; what is left open is in [`plans/v4.0.md`](https://github.com/Once-1296/Custom_SQL_Journey/blob/main/plans/v4.0.md).
+
+**Fixed.** Inside an `AND` or `OR`, a constant could read NULL on a batch that followed a smaller
+one which hadn't needed it: wrong answers on PAX tables with very small row groups, in 2.x too
+(found by the differential test against SQLite, 12M queries since without a difference).
+
+**Tested.** About 1,080 tests on every push, now with ThreadSanitizer and a Cachegrind job that
+fails on 3% more instructions; before the release, 12M differential queries, the crash and model
+campaigns at scale, four fuzzers for an hour each, and 2.2.0's own files opened, read, changed and
+checked ([Testing campaigns](results/testing.md#the-30-campaign)).
+
+**Upgrading from 2.2.** SQL, the C API and the protocol are unchanged; a 2.2 client talks to a
+3.0 server and the other way round. **Files**: 3.0 opens 2.2's files and marks them as catalog
+version 4 (B+tree key-length hints), after which 2.2 refuses them; keep a copy if you need to go
+back. **Go**: the module path ends in `/v3` (`go get
+github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3`); change the import. The shared
+library is `libmapsql.so.3` (`libmapsql.3.dylib` on macOS) as the major version changed; its C
+API is 2.2's plus the new calls, so a program built against 2.2 builds against 3.0 unchanged. A
+server's statements now stop after 60 s unless `--statement-timeout` says otherwise. `avg` of a `DECIMAL`
+is still `DECIMAL(18, s)`-sized, so an average of 10¹² or more is out of range (planned for v4).
+
 ## 2.2.0 (2026-12-27)
 
 Part 13, the roadmap's last: MapSQL in every language's package registry, on every platform,

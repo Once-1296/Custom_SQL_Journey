@@ -1,10 +1,12 @@
 # Benchmarks
 
-The master benchmark runs the same workloads on MapSQL (in its row, column and PAX layouts) and on
-SQLite 3.55.0, each through its C API, at 10,000, 100,000 and 1,000,000 rows, and checks that every
-engine computes the same answers (they did, at every size). Both engines sync every commit:
-MapSQL syncs its write-ahead log, and SQLite runs in WAL mode with `synchronous = FULL`, which does
-the same.
+The master benchmark runs the same workloads on MapSQL (in its row, column and PAX layouts), on
+SQLite 3.55.0 and, since 3.0, on DuckDB 2.0.1 and PostgreSQL 18.7 at 1 core and at 16, each
+through its C API, and checks that every engine computes the same answers (they did, at every
+size). Every engine syncs every commit: MapSQL syncs its write-ahead log, and SQLite runs in WAL
+mode with `synchronous = FULL`, which does the same. 3.0 also measured real data (a social
+network, Super User's dump, TPC-H) and each binding against its language's SQLite: see
+**[the 3.0.0 results](benchmark-3.0.0.md)**.
 
 **Machine**: an Intel Core i5-13450HX (16 threads), files on a Samsung NVMe SSD (ext4), Linux;
 nothing else running. **Build**: `cmake --preset release` (GCC, `-O2`). **The table**: `sales`,
@@ -20,13 +22,15 @@ wherever MapSQL gets a zone map.
 ```bash
 cmake --preset release && cmake --build --preset release
 build/release/tests/mapsql_bench --scales 10000,100000,1000000 --json results.json
+# with DuckDB and PostgreSQL too (DuckDB's library and libpq installed):
+cmake --preset bench && cmake --build --preset bench && build/bench/tests/mapsql_bench
 build/release/tests/mapsql_bench --suite wide --scales 100000,1000000
 build/release/tests/mapsql_bench --suite timeseries --scales 1000000
 ```
 
-These are the numbers for 2.1.0 (measured on 2026-12-27, after Part 12; 2.2 changed nothing they
-measure), with 2.2's server benchmark ([through a server](#through-a-server)); 2.0.0's are at the
-end. [Case studies](case-studies.md) turns them into advice for each kind of application.
+These are the numbers for 3.0.0 (measured on 2026-12-31 on an idle machine, at 100,000 and
+1,000,000 rows, the wide suite at 100,000), with 2.2's server benchmark
+([through a server](#through-a-server)); 2.1.0's and 2.0.0's are at the end. [Case studies](case-studies.md) turns them into advice for each kind of application.
 
 ## At a glance
 
@@ -38,11 +42,11 @@ query's filters, `count`, `min`, `max` and the sums of integers and DECIMALs com
 for the group, without reading its rows. Deletes mark a row group's rows with one bitmap write,
 and a commit waits for one `fdatasync` of the log.
 
-SQLite is twenty years old and very well tuned. Its lead is on single rows, and it grows with the
-table: both engines find a key in an index and then fetch the row, and MapSQL's fetch goes through
-its row group's list of pages, which costs more page reads once the table is several times the
-cache (64 MiB). On a small table a lookup by key is close: 422 k against 616 k a second at 10,000
-rows.
+SQLite is twenty years old and very well tuned. In 3.0 MapSQL is level with it on single rows at a
+million (lookups through an index 916 k against 897 k a second, by key 413 k against 440 k with
+SQLite's `INTEGER PRIMARY KEY`), and ahead on commits. SQLite's lead is now on loading: 1.2M rows
+a second in one transaction against MapSQL's 310 k (601 k in batches), and on a range of keys
+(1.6×). Against DuckDB and PostgreSQL, see [the 3.0.0 results](benchmark-3.0.0.md#against-every-rival).
 
 ## What layouts, zone maps, indexes and transactions buy
 
@@ -84,11 +88,22 @@ is the ceiling, with no network or encryption in the way.
 
 <!-- chart server-loading -->
 
-## What changed since 2.0.0
+## What changed in 3.0
 
 <!-- chart progress -->
 
-The same workloads at 1,000,000 rows, MapSQL's best layout, on the same machine:
+v3 was a speed and footprint version: profiling first (instruction counts under Cachegrind, in CI
+since), then in-place updates, batched index fetches, a one-pointer `Status`, parallel scans,
+joins, aggregates and top-N, B+tree entries that keep their row ID once (27 → 19 bytes),
+allocations out of the hot paths, a planner that decorrelates subqueries and orders joins, and
+faster commits through a server. Against 2.2.0, at 1,000,000 rows (wide: 100,000): **73 of 74
+workloads faster by more than 5%, none slower, median 1.70×**; lookups through an index 7.5–12.9×,
+column aggregates 6.8–9.4×, updates by key 3.2–5.7×. [The 3.0.0 results](benchmark-3.0.0.md#against-220)
+have every workload.
+
+## What changed in 2.1
+
+From 2.0.0 to 2.1.0, the same workloads at 1,000,000 rows, MapSQL's best layout, on the same machine:
 
 | | 2.0.0 | Now | |
 |---|---:|---:|---:|
@@ -104,7 +119,7 @@ The same workloads at 1,000,000 rows, MapSQL's best layout, on the same machine:
 SQLite's lead on bulk loading went from 18× to 2.5×, on lookups by key from 6.8× to 3.6×, and on
 filtered aggregates (2.4× in 2.0) to MapSQL's favour.
 
-## How it got here
+## How 2.x got there
 
 The benchmark was written for 2.0 and profiled with callgrind. In Part 12 the work aimed at
 SQLite's leads and at what MapSQL's design is for:
@@ -132,8 +147,9 @@ Before 2.0, at 20,000 rows unless noted:
 
 ## Every number
 
-The tables for 2.1.0 (and [benchmark-2.1.0.json](benchmark-2.1.0.json), with seconds and
-counts). At 10,000 rows the loads and "delete a tenth" are single operations of tens of
+3.0.0's tables, with the rivals and the real data, are on [their own page](benchmark-3.0.0.md)
+(and [benchmark-3.0.0.json](benchmark-3.0.0.json)). Below, the tables for 2.1.0 (and
+[benchmark-2.1.0.json](benchmark-2.1.0.json), with seconds and counts). At 10,000 rows the loads and "delete a tenth" are single operations of tens of
 milliseconds, mostly one sync, and vary between runs for both engines; the bigger tables and the
 repeated queries are steady.
 

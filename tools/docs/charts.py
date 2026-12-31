@@ -17,8 +17,8 @@ import pathlib
 from dataclasses import dataclass
 
 RESULTS = pathlib.Path(__file__).resolve().parents[2] / "docs/results"
-CURRENT = "2.1.0"
-PREVIOUS = "2.0.0"
+CURRENT = "3.0.0"
+PREVIOUS = "2.2.0"
 MILLION = 1_000_000
 
 SUITES = {
@@ -90,6 +90,11 @@ class Results:
     def best(self, suite: str, rows: int, workload: str) -> Measure | None:
         candidates = self.mapsql(suite, rows, workload)
         return max(candidates, key=lambda m: m.rate) if candidates else None
+
+    def size(self, suite: str, wanted: int = MILLION) -> int:
+        """`wanted` rows if the suite ran at that size, else its largest (3.0 ran wide at 100k)."""
+        sizes = {m.rows for m in self.measures if m.suite == suite}
+        return wanted if wanted in sizes or not sizes else max(sizes)
 
     def layouts(self, suite: str) -> list[str]:
         seen: dict[str, None] = {}
@@ -236,13 +241,14 @@ def table(headers: list[str], rows: list[list[str]], numeric_from: int = 1) -> s
 # ----- The charts --------------------------------------------------------------------------
 
 
-def versus_sqlite(results: Results, suites=("main", "wide", "timeseries"), rows: int = MILLION,
+def versus_sqlite(results: Results, suites=("main", "wide", "timeseries"), wanted: int = MILLION,
                   only: list[str] | None = None, title: str | None = None) -> str:
     """Diverging bars: MapSQL's best layout against SQLite, per workload, on a log scale
     centred on 1× (blue to the right: MapSQL faster; red to the left: SQLite faster)."""
     entries = []
     for suite in suites:
         group = []
+        rows = results.size(suite, wanted)
         for workload in results.workloads(suite):
             if only is not None and workload not in only:
                 continue
@@ -290,7 +296,9 @@ def versus_sqlite(results: Results, suites=("main", "wide", "timeseries"), rows:
                                rate_text(sqlite.rate), best.unit, versus(ratio)])
     legend = key("good", "MapSQL faster") + key("bad", "SQLite faster")
     body = f'<div class="viz-rows viz-rows--diverging">{"".join(rows_html)}</div>'
-    subtitle = (f"{rows:,} rows · MapSQL's best layout (named on the right) against "
+    sizes = ", ".join(f"{SUITES[suite].split(':')[0].removesuffix(' suite').lower()} "
+                      f"{results.size(suite, wanted):,}" for suite in suites)
+    subtitle = (f"rows: {sizes} · MapSQL's best layout (named on the right) against "
                 f"{esc(sqlite_name)}, both syncing every commit · log scale")
     return figure("versus", title or "Where each engine is faster", subtitle, body,
                   table(["Workload", "MapSQL (layout)", sqlite_name, "Unit", "MapSQL"],
@@ -298,8 +306,9 @@ def versus_sqlite(results: Results, suites=("main", "wide", "timeseries"), rows:
                   legend)
 
 
-def layouts(results: Results, suite: str, rows: int = MILLION) -> str:
+def layouts(results: Results, suite: str, wanted: int = MILLION) -> str:
     """A dot plot: each layout's rate as a multiple of SQLite's, per workload."""
+    rows = results.size(suite, wanted)
     names = results.layouts(suite)
     sqlite_name = results.sqlite_name()
     data = []
@@ -349,7 +358,8 @@ def layouts(results: Results, suite: str, rows: int = MILLION) -> str:
 def feature_gains(results: Results) -> str:
     """Grouped bars: what each feature buys at each table size, the same engine with and without
     it (log scale)."""
-    sizes = [10_000, 100_000, MILLION]
+    sizes = [size for size in (10_000, 100_000, MILLION)
+             if any(m.rows == size for m in results.measures)]
 
     def ratio(suite, rows, workload_a, engine_a, workload_b, engine_b):
         a = results.find(suite, rows, workload_a, engine_a)
@@ -544,7 +554,8 @@ def headlines(results: Results) -> str:
     ]
     tiles = []
     for suite, workload, label in picks:
-        best, sqlite = results.best(suite, MILLION, workload), results.sqlite(suite, MILLION, workload)
+        rows = results.size(suite)
+        best, sqlite = results.best(suite, rows, workload), results.sqlite(suite, rows, workload)
         if best is None or sqlite is None:
             continue
         layout = best.engine.removeprefix("MapSQL ")
@@ -552,7 +563,7 @@ def headlines(results: Results) -> str:
             f'<div class="kpi" {tip(label, [(f"{rate_text(best.rate)} {best.unit}", f"MapSQL ({layout})"), (f"{rate_text(sqlite.rate)} {sqlite.unit}", results.sqlite_name())])} tabindex="0">'
             f'<span class="kpi-value">{times(best.rate / sqlite.rate)}</span>'
             f'<span class="kpi-label">faster at {esc(label)}</span>'
-            f'<span class="kpi-note">{esc(layout)} layout, {MILLION:,} rows</span></div>')
+            f'<span class="kpi-note">{esc(layout)} layout, {rows:,} rows</span></div>')
     return f'<div class="kpi-row">{"".join(tiles)}</div>'
 
 

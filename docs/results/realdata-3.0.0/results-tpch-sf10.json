@@ -1,0 +1,2903 @@
+[
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 43.188017,
+  "times": [
+   45.031825,
+   43.188017
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 25.041975,
+  "times": [
+   25.345266,
+   25.041975
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 3.655658,
+  "times": [
+   3.993089,
+   3.655658
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.211417,
+  "times": [
+   0.628541,
+   0.211417
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 1.823925,
+  "times": [
+   3.243022,
+   1.823925
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.650883,
+  "times": [
+   1.75414,
+   1.650883
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 25.623218,
+  "times": [
+   31.567487,
+   25.623218
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 9.826518,
+  "times": [
+   9.826518,
+   10.182992
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.928805,
+  "times": [
+   4.907495,
+   1.928805
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 22.084708,
+  "times": [
+   47.169334,
+   22.084708
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 7.034326,
+  "times": [
+   8.580756,
+   7.034326
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 4.318336,
+  "times": [
+   4.394227,
+   4.318336
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 57.849128,
+  "times": [
+   62.255865,
+   57.849128
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 8.419506,
+  "times": [
+   13.942661,
+   8.419506
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.566773,
+  "times": [
+   3.152934,
+   1.566773
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 14.068472,
+  "times": [
+   15.534136,
+   14.068472
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 3.256024,
+  "times": [
+   3.580692,
+   3.256024
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.770798,
+  "times": [
+   2.060853,
+   0.770798
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": "reference",
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 5.635534,
+  "times": [
+   6.412734,
+   5.635534
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": null,
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.444428,
+  "times": [
+   3.627389,
+   1.444428
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": null,
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": "reference",
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 5.544452,
+  "times": [
+   11.947478,
+   5.544452
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": null,
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 3.256023,
+  "times": [
+   3.305843,
+   3.256023
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": null,
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 46.834509,
+  "times": [
+   57.170611,
+   46.834509
+  ],
+  "executions": 1,
+  "row_count": 175,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": null,
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 27.380131,
+  "times": [
+   32.963883,
+   27.380131
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 6.818472,
+  "times": [
+   10.536062,
+   6.818472
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 2.14234,
+  "times": [
+   5.474608,
+   2.14234
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 5.490639,
+  "times": [
+   7.445619,
+   5.490639
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 1.297199,
+  "times": [
+   2.071516,
+   1.297199
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.394126,
+  "times": [
+   1.357976,
+   0.394126
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 27.071498,
+  "times": [
+   28.674369,
+   27.071498
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 5.959055,
+  "times": [
+   9.98739,
+   5.959055
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.149187,
+  "times": [
+   3.045247,
+   1.149187
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 62.091183,
+  "times": [
+   66.984677,
+   62.091183
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 7.557885,
+  "times": [
+   8.552613,
+   7.557885
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 8.606385,
+  "times": [
+   8.606385,
+   8.953707
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 18.6702,
+  "times": [
+   25.046054,
+   18.6702
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 3.087013,
+  "times": [
+   6.304281,
+   3.087013
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.945323,
+  "times": [
+   4.546219,
+   0.945323
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 18.671762,
+  "times": [
+   18.671762,
+   21.830107
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 3.802982,
+  "times": [
+   6.083408,
+   3.802982
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.068636,
+  "times": [
+   3.354073,
+   1.068636
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 1.152546,
+  "times": [
+   5.430204,
+   1.152546
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 2.56544,
+  "times": [
+   3.006649,
+   2.56544
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.710532,
+  "times": [
+   0.733666,
+   0.710532
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": "reference",
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": null,
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 13.541409,
+  "times": [
+   13.541409,
+   16.050168
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 34.260857,
+  "times": [
+   36.305111,
+   34.260857
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 16.021692,
+  "times": [
+   17.419118,
+   16.021692
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 17.429134,
+  "times": [
+   20.073822,
+   17.429134
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 4.965461,
+  "times": [
+   5.529547,
+   4.965461
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.192391,
+  "times": [
+   1.464636,
+   1.192391
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": "reference",
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": null,
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 34.160476,
+  "times": [
+   34.160476,
+   36.192324
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 17.300146,
+  "times": [
+   41.114557,
+   17.300146
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 4.889661,
+  "times": [
+   6.01611,
+   4.889661
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": null,
+  "times": null,
+  "executions": null,
+  "row_count": null,
+  "answer": "reference",
+  "error": "timed out after 300 s"
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 3.885785,
+  "times": [
+   4.204132,
+   3.885785
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": null,
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.606578,
+  "times": [
+   0.61536,
+   0.606578
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": null,
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.841712,
+  "times": [
+   2.148273,
+   0.841712
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.098555,
+  "times": [
+   0.304482,
+   0.098555
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.050617,
+  "times": [
+   0.175749,
+   0.050617
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.023647,
+  "times": [
+   0.038166,
+   0.023647
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.473484,
+  "times": [
+   2.15209,
+   0.473484
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.09439,
+  "times": [
+   0.398482,
+   0.09439
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.384259,
+  "times": [
+   1.454861,
+   0.384259
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.077191,
+  "times": [
+   0.281319,
+   0.077191
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.453946,
+  "times": [
+   1.940238,
+   0.453946
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.091381,
+  "times": [
+   0.403053,
+   0.091381
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.229545,
+  "times": [
+   1.507749,
+   0.229545
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.02987,
+  "times": [
+   0.293469,
+   0.02987
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.476889,
+  "times": [
+   2.548297,
+   0.476889
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.088432,
+  "times": [
+   0.462518,
+   0.088432
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.407071,
+  "times": [
+   2.531908,
+   0.407071
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.101258,
+  "times": [
+   0.509934,
+   0.101258
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 1.936109,
+  "times": [
+   4.342077,
+   1.936109
+  ],
+  "executions": 1,
+  "row_count": 175,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.246381,
+  "times": [
+   0.611892,
+   0.246381
+  ],
+  "executions": 1,
+  "row_count": 175,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.816161,
+  "times": [
+   2.467244,
+   0.816161
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.17361,
+  "times": [
+   0.420359,
+   0.17361
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.066865,
+  "times": [
+   0.189547,
+   0.066865
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.016435,
+  "times": [
+   0.022449,
+   0.016435
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.466163,
+  "times": [
+   1.879055,
+   0.466163
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.074507,
+  "times": [
+   0.30388,
+   0.074507
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 1.756637,
+  "times": [
+   2.324212,
+   1.756637
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.245531,
+  "times": [
+   0.264134,
+   0.245531
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.380838,
+  "times": [
+   2.238056,
+   0.380838
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.089189,
+  "times": [
+   0.477155,
+   0.089189
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.270822,
+  "times": [
+   1.769012,
+   0.270822
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.057289,
+  "times": [
+   0.355235,
+   0.057289
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.262227,
+  "times": [
+   0.345906,
+   0.262227
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.085562,
+  "times": [
+   0.113307,
+   0.085562
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.411384,
+  "times": [
+   2.071303,
+   0.411384
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.060018,
+  "times": [
+   0.502008,
+   0.060018
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 2.19368,
+  "times": [
+   3.327242,
+   2.19368
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.27752,
+  "times": [
+   0.403935,
+   0.27752
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.290882,
+  "times": [
+   2.1838,
+   0.290882
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.063908,
+  "times": [
+   0.451809,
+   0.063908
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.525355,
+  "times": [
+   2.495063,
+   0.525355
+  ],
+  "executions": 1,
+  "row_count": 1804,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.101728,
+  "times": [
+   0.540373,
+   0.101728
+  ],
+  "executions": 1,
+  "row_count": 1804,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 1.17935,
+  "times": [
+   2.65189,
+   1.17935
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.1781,
+  "times": [
+   0.445077,
+   0.1781
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.329509,
+  "times": [
+   0.62212,
+   0.329509
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.070392,
+  "times": [
+   0.070522,
+   0.070392
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 20.151874,
+  "times": [
+   20.151874,
+   21.62335
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 7.210654,
+  "times": [
+   93.007031,
+   7.210654
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 21.113327,
+  "times": [
+   22.11035,
+   21.113327
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q1",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.943344,
+  "times": [
+   5.650534,
+   0.943344
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 1.272207,
+  "times": [
+   3.435939,
+   1.272207
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.278093,
+  "times": [
+   8.476926,
+   0.278093
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 1.241835,
+  "times": [
+   1.861742,
+   1.241835
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q2",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.124599,
+  "times": [
+   0.747091,
+   0.124599
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 19.230983,
+  "times": [
+   20.232063,
+   19.230983
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.70312,
+  "times": [
+   63.633689,
+   1.70312
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 19.208545,
+  "times": [
+   19.720446,
+   19.208545
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q3",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.3081,
+  "times": [
+   8.417079,
+   0.3081
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 18.594456,
+  "times": [
+   18.812039,
+   18.594456
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.440273,
+  "times": [
+   30.284786,
+   1.440273
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 18.624428,
+  "times": [
+   18.939881,
+   18.624428
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q4",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.264996,
+  "times": [
+   4.60809,
+   0.264996
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 19.639108,
+  "times": [
+   20.240465,
+   19.639108
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 2.355589,
+  "times": [
+   18.654988,
+   2.355589
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 19.528119,
+  "times": [
+   20.182351,
+   19.528119
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q5",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.405344,
+  "times": [
+   8.536107,
+   0.405344
+  ],
+  "executions": 1,
+  "row_count": 5,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 14.888286,
+  "times": [
+   15.508541,
+   14.888286
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.088387,
+  "times": [
+   16.494506,
+   1.088387
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 14.995088,
+  "times": [
+   15.430539,
+   14.995088
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q6",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.156283,
+  "times": [
+   7.818925,
+   0.156283
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 19.180183,
+  "times": [
+   19.726007,
+   19.180183
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.76723,
+  "times": [
+   3.473094,
+   1.76723
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 19.096733,
+  "times": [
+   19.393556,
+   19.096733
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q7",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.302105,
+  "times": [
+   9.168017,
+   0.302105
+  ],
+  "executions": 1,
+  "row_count": 4,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 18.187929,
+  "times": [
+   18.187929,
+   19.222066
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.687741,
+  "times": [
+   18.116705,
+   1.687741
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 19.316862,
+  "times": [
+   19.489708,
+   19.316862
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q8",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.32266,
+  "times": [
+   10.22309,
+   0.32266
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 24.970425,
+  "times": [
+   25.242284,
+   24.970425
+  ],
+  "executions": 1,
+  "row_count": 175,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 6.885926,
+  "times": [
+   10.834021,
+   6.885926
+  ],
+  "executions": 1,
+  "row_count": 175,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 24.587073,
+  "times": [
+   25.326588,
+   24.587073
+  ],
+  "executions": 1,
+  "row_count": 175,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q9",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 5.680773,
+  "times": [
+   13.759758,
+   5.680773
+  ],
+  "executions": 1,
+  "row_count": 175,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 18.165952,
+  "times": [
+   18.165952,
+   19.473732
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 2.518223,
+  "times": [
+   20.380041,
+   2.518223
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 19.446817,
+  "times": [
+   19.737022,
+   19.446817
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q10",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.939461,
+  "times": [
+   9.101272,
+   0.939461
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 1.269896,
+  "times": [
+   2.980453,
+   1.269896
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.381194,
+  "times": [
+   2.571665,
+   0.381194
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 1.272693,
+  "times": [
+   1.797897,
+   1.272693
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q11",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.14323,
+  "times": [
+   1.042347,
+   0.14323
+  ],
+  "executions": 1,
+  "row_count": 0,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 18.624727,
+  "times": [
+   19.338323,
+   18.624727
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 2.960935,
+  "times": [
+   24.897881,
+   2.960935
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 18.932106,
+  "times": [
+   19.281087,
+   18.932106
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q12",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.543687,
+  "times": [
+   8.393568,
+   0.543687
+  ],
+  "executions": 1,
+  "row_count": 2,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 6.693184,
+  "times": [
+   7.879434,
+   6.693184
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 5.595681,
+  "times": [
+   18.433747,
+   5.595681
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 6.693362,
+  "times": [
+   7.37404,
+   6.693362
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q13",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 1.646331,
+  "times": [
+   2.465735,
+   1.646331
+  ],
+  "executions": 1,
+  "row_count": 46,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 15.300859,
+  "times": [
+   15.762787,
+   15.300859
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.216687,
+  "times": [
+   2.39607,
+   1.216687
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 15.052538,
+  "times": [
+   15.482061,
+   15.052538
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q14",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.240691,
+  "times": [
+   7.113307,
+   0.240691
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 29.029359,
+  "times": [
+   29.835923,
+   29.029359
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 2.141235,
+  "times": [
+   3.205179,
+   2.141235
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 28.670267,
+  "times": [
+   29.061742,
+   28.670267
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q15",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.443972,
+  "times": [
+   6.922486,
+   0.443972
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 1.650311,
+  "times": [
+   3.593502,
+   1.650311
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.160605,
+  "times": [
+   2.389944,
+   1.160605
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 1.615912,
+  "times": [
+   2.210569,
+   1.615912
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q16",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 1.065464,
+  "times": [
+   1.313089,
+   1.065464
+  ],
+  "executions": 1,
+  "row_count": 27840,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 28.611721,
+  "times": [
+   28.611721,
+   28.658253
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 1.258791,
+  "times": [
+   3.159521,
+   1.258791
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 29.115149,
+  "times": [
+   29.266101,
+   29.115149
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q17",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.198259,
+  "times": [
+   5.953999,
+   0.198259
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 34.889348,
+  "times": [
+   36.000535,
+   34.889348
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 6.011446,
+  "times": [
+   10.518871,
+   6.011446
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 34.907844,
+  "times": [
+   35.671558,
+   34.907844
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q18",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 4.670818,
+  "times": [
+   7.176492,
+   4.670818
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 16.971505,
+  "times": [
+   17.355851,
+   16.971505
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 4.589373,
+  "times": [
+   37.133207,
+   4.589373
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 17.139107,
+  "times": [
+   17.658753,
+   17.139107
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q19",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 6.714874,
+  "times": [
+   12.726783,
+   6.714874
+  ],
+  "executions": 1,
+  "row_count": 1,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 21.946182,
+  "times": [
+   23.391438,
+   21.946182
+  ],
+  "executions": 1,
+  "row_count": 1804,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 7.596101,
+  "times": [
+   9.943201,
+   7.596101
+  ],
+  "executions": 1,
+  "row_count": 1804,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 21.896893,
+  "times": [
+   23.864731,
+   21.896893
+  ],
+  "executions": 1,
+  "row_count": 1804,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q20",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 7.059873,
+  "times": [
+   13.981627,
+   7.059873
+  ],
+  "executions": 1,
+  "row_count": 1804,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 47.653109,
+  "times": [
+   49.417965,
+   47.653109
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 4.944767,
+  "times": [
+   9.948867,
+   4.944767
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 47.782203,
+  "times": [
+   48.66097,
+   47.782203
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q21",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.894928,
+  "times": [
+   6.860856,
+   0.894928
+  ],
+  "executions": 1,
+  "row_count": 100,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 1.104673,
+  "times": [
+   4.11342,
+   1.104673
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.457959,
+  "times": [
+   0.805047,
+   0.457959
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 1.158325,
+  "times": [
+   3.991492,
+   1.158325
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "tpch",
+  "query": "Q22",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.177063,
+  "times": [
+   0.568187,
+   0.177063
+  ],
+  "executions": 1,
+  "row_count": 7,
+  "answer": "same",
+  "error": null
+ }
+]

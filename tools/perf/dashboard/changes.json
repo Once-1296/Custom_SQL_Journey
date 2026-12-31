@@ -252,6 +252,76 @@
    "what": "An index scan's row loop kept as it was; the lazy state behind a pointer",
    "effect": "index lookups 954k → 998k ops/s at equal instructions",
    "commit": "39417c64"
+  },
+  {
+   "part": "10",
+   "kind": "change",
+   "what": "The server syncs the log on a thread of its own; answers wait for the sync that covers them",
+   "effect": "16 clients 6.0k → 8.8k commits/s (PostgreSQL 13.2k)",
+   "commit": "aead18a9"
+  },
+  {
+   "part": "10",
+   "kind": "fix",
+   "what": "Changed pages found by binary search; the header read again only when page 0 changed",
+   "effect": "16 clients on tmpfs 20.7k → 60.2k commits/s",
+   "commit": "9e3b57f7"
+  },
+  {
+   "part": "10",
+   "kind": "fix",
+   "what": "A batch's NULLs fit any type, so a batch with NULLs shares one plan",
+   "effect": "notifications load 0.81 → 0.20 s on the sample (8.2 → 2 µs a row)",
+   "commit": "0436fead"
+  },
+  {
+   "part": "10",
+   "kind": "change",
+   "what": "CREATE INDEX reads only the key's columns and inserts the entries sorted",
+   "effect": "follows' index 0.279 → 0.179 s on the sample; social load 124 → 74 s",
+   "commit": "68c63ae6"
+  },
+  {
+   "part": "10",
+   "kind": "change",
+   "what": "Parallel top-N: each chunk's first rows kept on a worker, merged in order",
+   "effect": "most followed (column) 37 → 14 ms at 16 threads",
+   "commit": "7bc0c4cc"
+  },
+  {
+   "part": "10",
+   "kind": "change",
+   "what": "Statement time limit and mapsql_interrupt; mapsqld --statement-timeout (60 s)",
+   "effect": "an endless statement no longer stalls the server (security 13)",
+   "commit": "4e63cbfb"
+  },
+  {
+   "part": "10",
+   "kind": "fix",
+   "what": "SO_EXCLUSIVEADDRUSE on Windows: no other program can bind mapsqld's port",
+   "effect": "security 14",
+   "commit": "9c422b48"
+  },
+  {
+   "part": "10",
+   "kind": "fix",
+   "what": "A constant inside AND/OR keeps its fill when a smaller batch skipped it",
+   "effect": "11 wrong answers on PAX tables in the differential (in 2.2.0 too) → 0 in 12M queries",
+   "commit": "70392889"
+  },
+  {
+   "part": "10",
+   "kind": "change",
+   "what": "2.2.0's files as a fixture: every layout opens, answers and checks in 3.0",
+   "effect": "—",
+   "commit": "40bf5ddb"
+  },
+  {
+   "part": "3.0",
+   "kind": "fix",
+   "what": "Join and GROUP BY key hashes seeded per process from the OS's random source",
+   "effect": "chosen keys can't make a join quadratic (security 15); instructions within 3% (GCC 14)",
+   "commit": "10b28390"
   }
  ]
 }

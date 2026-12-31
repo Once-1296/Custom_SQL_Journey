@@ -1,16 +1,18 @@
 # Testing campaigns
 
 MapSQL is tested by its spec (golden files and sqllogictest files a person reviewed), by about
-920 unit and integration tests run on five platforms for every push, and by the long campaigns on
-this page, run for the 2.0 release in a release build (and the fuzzers under ASan and UBSan).
-Most of the campaign ran while the last performance work was going on; a final round on the
-released code repeated each kind of run.
+1,080 unit and integration tests run on five platforms for every push, and by the long campaigns on
+this page, run in a release build (and the fuzzers under ASan and UBSan). The 2.0 release had the
+first campaign; [3.0's](#the-30-campaign) repeated every kind of run after v3's speed work, which
+changed most of the engine's hot paths.
 
 ## The test suite, on every push
 
 | Where | What |
 |---|---|
-| Linux GCC, Linux GCC + ASan + UBSan, Linux Clang + ASan + UBSan, macOS Clang, Windows MSVC | the whole suite, about 970 tests, warnings as errors |
+| Linux GCC, Linux GCC + ASan + UBSan, Linux Clang + ASan + UBSan, Linux Clang + TSan, macOS Clang, Windows MSVC | the whole suite, about 1,080 tests, warnings as errors |
+| Linux GCC without the network code (`MAPSQL_OMIT_NETWORK`) | the suite that applies, about 920 tests |
+| Instruction counts (Cachegrind, GCC 14) | 18 workloads; the job fails if one executes 3% more than `tests/bench/instructions.json` says (3.0) |
 | `tests/sql/*.test` (18 files) | what statements do, in sqllogictest format, each run under the row, column and PAX layouts |
 | `tests/expressions/*.test`, `tests/parser/*.test`, `tests/lexer/*.test` | what expressions compute, how statements parse, how text splits into tokens |
 | `tests/capi/capi_test.c` | the C API, four ways: the library and the amalgamation, embedded and through a server |
@@ -109,3 +111,54 @@ second open of a file in the same process was refused (a relative path's registr
 race with a connection that was closing), now fixed and tested; and the slow paths the
 [benchmarks page](benchmarks.md) describes. Part 10's privilege tests had found, just before, a
 read snapshot left open after a rollback.
+
+## The 3.0 campaign
+
+v3 rewrote much of what runs per row: in-place updates, batched index fetches, parallel scans,
+joins, aggregates and top-N, a new B+tree entry format, wide DECIMAL sums, the planner's
+decorrelation and join ordering. So before 3.0 every kind of campaign ran again, in release
+builds, on the code as released (the last runs on the final commit).
+
+| Run | Size | Result |
+|---|---:|---|
+| Differential against SQLite, 4 seeds | 12,000,000 queries | **11 wrong answers**, all on PAX tables with 3-row groups, and in 2.2.0 too: fixed (below) |
+| The same 4 seeds after the fix | 12,000,000 queries | 0 differences |
+| Final round, on the released code, 2 new seeds | 6,000,000 queries | 0 differences |
+| Crash, model, equivalence, batch, parallel-scan, time-limit and file-format suites at `MAPSQL_TEST_SCALE=100`, 3 seeds | | passed, but for one new test that assumed a 64M-row join outlasts 1 s (fixed) |
+| The same suites on the released code, 1 new seed | | {{D_SCALED}} |
+| `mapsql_parser_fuzzer`, 60 minutes, 2 workers | 3,528,719 inputs | 0 problems |
+| `mapsql_json_fuzzer`, 60 minutes, 2 workers | 94,448,690 inputs | 0 problems |
+| `mapsql_statement_fuzzer`, 60 minutes, 2 workers | 965,508 inputs | 0 problems |
+| `mapsql_server_fuzzer`, 60 minutes, 2 workers | 341,866 inputs | 0 problems |
+| ThreadSanitizer on the parallel, join, top-N, time-limit and server tests (CI) | every push | clean |
+
+**What the differential found.** Inside an `AND` or `OR`, a constant that the evaluator skipped on
+one batch (because no row needed it) kept the shorter fill of that batch, and a later, larger
+batch read NULL past it. Only PAX tables with tiny row groups made batches of different sizes
+in one scan, which is why no test had met it and 2.2.0 has it too. Fixed in 3.0, with
+`ExpressionEvaluatorTest.AConstantSkippedOnASmallerBatchFillsTheRowsABiggerOneBringsBack`.
+
+**Files from 2.2.0.** `tests/data/v2_2_0_layouts.db` was made by the `v2.2.0` tag's shell: every
+layout, B+tree entries in 2.x's format, hash and zone-map indexes, a view, routines and an
+overflow chain. `FormatCompatTest` opens it in 3.0, checks 2.2.0's own answers before and after
+changes, and runs `Check()` on every table and index.
+
+## Security review (3.0)
+
+Everything v3 changed was reviewed for what it exposes, in the style of 2.0's review (the
+[server reference](../reference/server.md) has that one). Severity is for a server reachable from
+a network.
+
+| Change | Finding | Severity | Status |
+|---|---|---|---|
+| Statements had no end | An endless statement stalled `mapsqld` | High | **Fixed**: a 60 s limit by default, `mapsql_interrupt` embedded. A logged-in user can still keep the server busy for the limit per statement; per-connection execution would end that (v4.0) |
+| `Socket::Listen` (since 2.0, found in 3.0) | On Windows `SO_REUSEADDR` let another program bind `mapsqld`'s port and take its connections | Medium | **Fixed**: `SO_EXCLUSIVEADDRUSE` |
+| Hash joins and GROUP BY | Keys hashed with a fixed function could be chosen to share buckets and make a join quadratic | Low | **Fixed**: a seed per process from the OS's random source |
+| `CREATE INDEX` in key order | Holds up to 512 MB of entries while it sorts | Low | By design: one statement at a time on a server, and the time limit stops a huge build |
+| The server's sync thread | An answer must not leave before the sync that covers what it saw, and a failed sync must not answer | — | Reviewed and tested (a held log sync), ThreadSanitizer clean |
+| Pages read without the store's lock, the log synced without it | A checkpoint or a log restart racing a reader or a sync | — | Reviewed: a checkpoint writes only pages no snapshot can need; the crash and model campaigns ran at scale |
+| Parallel scans, joins, aggregates, top-N | Data races between workers sharing the cache | — | Reviewed; ThreadSanitizer on every push; only outside writing transactions |
+| B+tree keyed values, key-length hints | A damaged file | Low | Tested as damage, and with 2.2.0's files. Database files are trusted input: no fuzzer reads them yet (v4.0) |
+| Wide DECIMALs, in-place UPDATE, batched log frames | Wrong answers or lost commits | — | The differential, crash and model campaigns above |
+| `mapsql_interrupt` | Called while the connection closes | Low | Documented: as with SQLite's, the caller must not close the connection meanwhile |
+| The expression evaluator (since 2.x) | A constant inside AND/OR could read NULL: wrong answers | — | **Fixed** (found by the differential) |

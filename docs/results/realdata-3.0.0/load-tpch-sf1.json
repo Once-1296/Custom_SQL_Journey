@@ -1,0 +1,202 @@
+{
+ "sqlite": {
+  "engine": "sqlite",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.002
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.002
+   },
+   "part": {
+    "rows": 200000,
+    "seconds": 0.299
+   },
+   "supplier": {
+    "rows": 10000,
+    "seconds": 0.014
+   },
+   "partsupp": {
+    "rows": 800000,
+    "seconds": 1.531
+   },
+   "customer": {
+    "rows": 150000,
+    "seconds": 0.238
+   },
+   "orders": {
+    "rows": 1500000,
+    "seconds": 3.122
+   },
+   "lineitem": {
+    "rows": 6001215,
+    "seconds": 16.427
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 0.413,
+  "seconds": 22.072
+ },
+ "duckdb": {
+  "engine": "duckdb",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.006
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.003
+   },
+   "part": {
+    "rows": 200000,
+    "seconds": 0.525
+   },
+   "supplier": {
+    "rows": 10000,
+    "seconds": 0.04
+   },
+   "partsupp": {
+    "rows": 800000,
+    "seconds": 2.008
+   },
+   "customer": {
+    "rows": 150000,
+    "seconds": 0.502
+   },
+   "orders": {
+    "rows": 1500000,
+    "seconds": 3.23
+   },
+   "lineitem": {
+    "rows": 6001215,
+    "seconds": 16.183
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 0.0,
+  "seconds": 22.517
+ },
+ "mapsql": {
+  "engine": "mapsql",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.002
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.002
+   },
+   "part": {
+    "rows": 200000,
+    "seconds": 0.506
+   },
+   "supplier": {
+    "rows": 10000,
+    "seconds": 0.043
+   },
+   "partsupp": {
+    "rows": 800000,
+    "seconds": 1.992
+   },
+   "customer": {
+    "rows": 150000,
+    "seconds": 0.438
+   },
+   "orders": {
+    "rows": 1500000,
+    "seconds": 4.209
+   },
+   "lineitem": {
+    "rows": 6001215,
+    "seconds": 28.326
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 0.0,
+  "seconds": 35.529
+ },
+ "mapsql-column": {
+  "engine": "mapsql-column",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.003
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.003
+   },
+   "part": {
+    "rows": 200000,
+    "seconds": 0.797
+   },
+   "supplier": {
+    "rows": 10000,
+    "seconds": 0.039
+   },
+   "partsupp": {
+    "rows": 800000,
+    "seconds": 2.442
+   },
+   "customer": {
+    "rows": 150000,
+    "seconds": 0.652
+   },
+   "orders": {
+    "rows": 1500000,
+    "seconds": 6.365
+   },
+   "lineitem": {
+    "rows": 6001215,
+    "seconds": 43.123
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 0.0,
+  "seconds": 53.438
+ },
+ "postgres": {
+  "engine": "postgres",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.002
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.002
+   },
+   "part": {
+    "rows": 200000,
+    "seconds": 0.273
+   },
+   "supplier": {
+    "rows": 10000,
+    "seconds": 0.015
+   },
+   "partsupp": {
+    "rows": 800000,
+    "seconds": 1.048
+   },
+   "customer": {
+    "rows": 150000,
+    "seconds": 0.217
+   },
+   "orders": {
+    "rows": 1500000,
+    "seconds": 2.092
+   },
+   "lineitem": {
+    "rows": 6001215,
+    "seconds": 11.655
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 4.318,
+  "seconds": 19.643
+ }
+}

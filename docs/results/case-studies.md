@@ -12,6 +12,12 @@ gives what was measured for it against SQLite 3.55.0 on the same machine, both e
 every commit. The numbers come from the [benchmarks](benchmarks.md) (`mapsql_bench`, a million
 rows unless said otherwise) and the [example apps](apps.md); each case ends with a verdict.
 
+!!! note "Measured on 2.1"
+    The numbers below are 2.1's. 3.0 is faster on every workload (median 1.7×) and level with
+    SQLite on lookups, so the verdicts that went to SQLite on single-row work are closer now; a
+    social network, the case 3.0 was tuned for, is measured against SQLite, DuckDB and PostgreSQL
+    in [the 3.0.0 results](benchmark-3.0.0.md#a-social-network).
+
 ## At a glance
 
 | Application | MapSQL setup | Against SQLite | Fits? |

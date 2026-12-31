@@ -8,7 +8,7 @@
     pip install mapsql                                              # Python
     npm install @once-1296/mapsql                                   # JavaScript
     cargo add mapsql                                                # Rust
-    go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2   # Go
+    go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3   # Go
     ```
 
     Each compiles MapSQL in: nothing else to install. [Languages](languages/index.md) has a
@@ -22,8 +22,8 @@
     (x64). On Linux or macOS:
 
     ```bash
-    tar xzf mapsql-2.2.0-linux-x86_64.tar.gz
-    cd mapsql-2.2.0-linux-x86_64
+    tar xzf mapsql-3.0.0-linux-x86_64.tar.gz
+    cd mapsql-3.0.0-linux-x86_64
     export MAPSQL=$PWD LD_LIBRARY_PATH=$PWD/lib PATH=$PWD/bin:$PATH   # DYLD_LIBRARY_PATH on macOS
     ```
 
@@ -40,7 +40,7 @@
 
     ```bash
     git clone https://github.com/Once-1296/Custom_SQL_Journey.git
-    cd Custom_SQL_Journey && git checkout v2.2.0
+    cd Custom_SQL_Journey && git checkout v3.0.0
     cmake --preset release && cmake --build --preset release
     ctest --preset release          # about 990 tests
     ```
@@ -55,7 +55,7 @@
 
 === "One file (amalgamation)"
 
-    `mapsql-2.2.0-amalgamation.zip` holds `mapsql.h`, `mapsql.hpp` and `mapsql.cpp`: compile
+    `mapsql-3.0.0-amalgamation.zip` holds `mapsql.h`, `mapsql.hpp` and `mapsql.cpp`: compile
     `mapsql.cpp` into your program (C++20) and you have all of MapSQL, embedded.
 
     ```bash

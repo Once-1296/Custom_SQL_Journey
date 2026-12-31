@@ -112,8 +112,17 @@ digits is an error. In detail, with integers counting as `DECIMAL(5, 0)` (`SMALL
 | `DECIMAL(p1, s1) * DECIMAL(p2, s2)` | `DECIMAL(p1 + p2, s1 + s2)`; with more than 18 digits after the point, the product is rounded to 18 |
 | `DECIMAL(p1, s1) / DECIMAL(p2, s2)` | `DECIMAL(18, max(6, s1, s2))` |
 
-Every precision and scale is capped at 18. A `BIGINT` too large for `DECIMAL(18, 0)` can't mix with
-a `DECIMAL`: `9223372036854775807 + 0.5` is an error.
+Every precision and scale is capped at 18 for values made from columns of up to 18 digits. A
+`BIGINT` too large for `DECIMAL(18, 0)` can't mix with a `DECIMAL`: `9223372036854775807 + 0.5` is
+an error.
+
+**Wide decimals (3.0).** `sum` of a `DECIMAL(p, s)` is `DECIMAL(38, s)`, added in 128 bits, so a
+total of many rows doesn't overflow at 18 digits. Arithmetic with such a wide value is wide too
+(`sum(x) / 3` is `DECIMAL(38, 6)`), and `CAST(v AS DECIMAL(p, s))` makes one for any `p` up to 38.
+Columns still hold at most 18 digits (`DECIMAL(19, 0)` in `CREATE TABLE` is an error), and the
+built-in scalar functions take values of up to 18 digits: `round(sum(x), 2)` works whenever the sum
+fits in 18 digits, and fails otherwise. `avg` of a `DECIMAL` stays `DECIMAL(18, max(6, s))`, so an
+average of 10¹² or more is out of range (a limit planned for v4.0).
 
 **Shifts.** `x << n` and `x >> n` have the type of `x`. A negative `n` shifts the other way; shifting
 by 64 or more gives 0, or -1 when a negative `x` is shifted right. A left shift wraps around to the
@@ -169,7 +178,7 @@ These choices, with the alternatives considered, were reviewed and accepted on 2
 | Decision | Alternatives | Why |
 |---|---|---|
 | Strict typing: no implicit text ↔ number conversion | SQLite's type affinity, which converts freely | Mistakes such as comparing `'10'` with `9` are caught instead of giving surprising answers |
-| `DECIMAL` up to 18 digits, stored in 8 bytes | 38 digits in 16 bytes | 18 digits cover money and most measurements, and 64-bit integers keep the arithmetic simple. This can be widened later. |
+| `DECIMAL` up to 18 digits, stored in 8 bytes | 38 digits in 16 bytes | 18 digits cover money and most measurements, and 64-bit integers keep the arithmetic simple. Computed values were widened to 38 digits in 3.0 (below); columns stay 18. |
 | Decimal literals are exact `DECIMAL` | `DOUBLE`, as in SQLite | `0.1 + 0.2 = 0.3` should be true |
 | Integer literals are `BIGINT` | The narrowest type that fits | One rule, and no surprise overflow from `INTEGER` arithmetic on literals |
 | `VARCHAR(n)` counts characters and never truncates | Count bytes; truncate silently | Matches what people mean by "length", and keeps data from disappearing |

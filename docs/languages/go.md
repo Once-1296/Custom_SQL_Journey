@@ -5,11 +5,11 @@ A `database/sql` driver over cgo, registered as `mapsql`. Parameters are positio
 (`mapsql.Decimal`), DATE and TIMESTAMP as `time.Time` in UTC.
 
 ```bash
-go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2
+go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3
 ```
 
 ```go
-import mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"
+import mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3"
 ```
 
 cgo compiles MapSQL into your program the first time (about a minute; Go caches it after that),
@@ -27,7 +27,7 @@ connection to `:memory:` is a database of its own: use `db.SetMaxOpenConns(1)` t
 
 The shop example: tables, positional and named parameters, exact decimals and dates, a
 report, an update, a constraint error, and an integer too big for a double.
-It prints exactly [`examples/expected.txt`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/examples/expected.txt),
+It prints exactly [`examples/expected.txt`](https://github.com/Once-1296/Custom_SQL_Journey/blob/v3.0.0/examples/expected.txt),
 embedded and against a server, on every build.
 
 ```go

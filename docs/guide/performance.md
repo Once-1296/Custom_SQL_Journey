@@ -27,24 +27,40 @@ columns that grow in order. Every index costs on every write, so index what quer
 slow down once a table is several times bigger than the cache. A transaction bigger than the
 cache still works: its pages go to the log early.
 
-**Parallel scans.** A GROUP BY or an aggregate over a full scan of at least 16 row groups (32,768
-rows at the default size) splits the scan among threads, one per core by default (`?threads=N`
-in the URI, `DatabaseOptions::threads`). Each thread aggregates chunks of 8 row groups, and the
-chunks are merged in their order, so groups come out in the same order and counts, integer and
-DECIMAL sums, min and max are exactly a one-thread scan's; REAL and DOUBLE sums and averages can
-differ in the last digits. Only scans of columns stored a column or two to a group (the column
-layout) are split: a row group of a row-format or PAX group is many pages, each through the
-connection's cache that the threads share, and those scans didn't gain. It doesn't happen inside
-a transaction that has written, through an index or a zone map, or with subqueries, functions or
-DISTINCT in the query's filters, groups or aggregates.
+**Parallel queries.** A GROUP BY, an aggregate or an `ORDER BY ... LIMIT` over a full scan of at
+least 16 row groups (32,768 rows at the default size) splits the scan among threads, one per core
+by default (`?threads=N` in the URI, `DatabaseOptions::threads`). Since 3.0 the filters,
+projections, functions and hash-join probes between the aggregate and its scan run on every
+thread too, and a join's build side is read in parallel the same way. Each thread takes chunks of
+8 row groups, and the chunks are merged in their order, so groups and rows come out in the same
+order and counts, integer and DECIMAL sums, min and max are exactly a one-thread scan's; REAL
+and DOUBLE sums and averages can differ in the last digits. Only scans of columns stored a column
+or two to a group (the column layout) are split: a row group of a row-format or PAX group is many
+pages, each through the connection's cache that the threads share, and those scans didn't gain.
+It doesn't happen inside a transaction that has written, through an index or a zone map, or with
+subqueries or DISTINCT in the query's filters, groups or aggregates. How the planner rewrites a
+query first is in [Query planner](../internals/planner.md).
+
+**Write queries the planner can rewrite.** A correlated `EXISTS`, `NOT EXISTS` or scalar
+aggregate whose correlation is `inner = outer` equalities becomes a join and runs once; other
+correlated subqueries run once per outer row. Joins are ordered by table size whatever the order
+of `FROM`. `ORDER BY ... LIMIT` on the columns of a B+tree index (after the ones the `WHERE` pins)
+reads in index order and stops early: index `(user_id, created)` for "a user's latest 20". Check
+with `EXPLAIN`.
+
+**Limit how long a statement runs.** `?statement_timeout=MS` (or `mapsql_statement_timeout`)
+stops a statement that runs longer with `MAPSQL_INTERRUPTED`, and `mapsql_interrupt` stops one from
+another thread. `mapsqld` limits each statement to 60 s by default (`--statement-timeout`).
 
 **Give space back with `VACUUM`.** Deleted rows leave free pages that new rows reuse, but the file
 doesn't shrink by itself. `VACUUM` writes the tables again at the front of the file and cuts off
 the free end; it also gives tables made by MapSQL 2.0 the smaller records of 2.1. It rewrites
 every row, so run it when the database is quiet.
 
-**Mind what's young.** On a small table a prepared lookup runs at about two thirds of SQLite's
-rate (422 k against 616 k a second at 10,000 rows), but at a million rows it is 3.6 times slower,
-and SQLite loads data in one transaction 2.5 times faster. MapSQL's vectorized executor, layouts, zone maps and per-group
-totals win on scans, aggregates and time ranges; [Case studies](../results/case-studies.md)
-compares the two application by application.
+**Know where it stands.** In 3.0 MapSQL is level with SQLite on lookups at a million rows and
+ahead on commits, scans, aggregates and time ranges; SQLite still loads data 2–5 times faster and
+reads a range of keys 1.6 times faster, and PostgreSQL deletes many rows faster. DuckDB is faster
+on warehouse-style analytics over big joins, especially on many cores. On a social network's
+reads (feeds, timelines, trending) MapSQL is the fastest of the five engines measured on most
+queries. [The 3.0.0 results](../results/benchmark-3.0.0.md) have every number, and
+[Case studies](../results/case-studies.md) compares MapSQL and SQLite application by application.

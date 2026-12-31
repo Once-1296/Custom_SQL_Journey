@@ -56,7 +56,7 @@ dependencies.
 === "Go"
 
     ```bash
-    go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2
+    go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3
     ```
 
     ```go
@@ -100,15 +100,16 @@ table into another. [Choosing a layout](guide/layouts.md) says which fits what.
 ## How it compares
 
 Measured against SQLite on the same machine, with the same durability (every commit synced), at a
-million rows:
+million rows (the wide table at 100,000):
 
 <!-- chart headlines -->
 
 <!-- chart versus-home -->
 
-SQLite stays faster at single-row work on big tables (lookups by key, bulk loading in one
-transaction). MapSQL's strengths are scans, aggregates, time ranges, layouts and commits:
-[every number](results/benchmarks.md), and [where MapSQL fits](results/case-studies.md).
+3.0 is level with SQLite on lookups and ahead on commits, scans, aggregates and time ranges;
+SQLite stays faster at bulk loading and ranges of keys. Against DuckDB and PostgreSQL too, and on
+real data (a social network, Super User, TPC-H): [the 3.0.0 results](results/benchmark-3.0.0.md),
+[every chart](results/benchmarks.md), and [where MapSQL fits](results/case-studies.md).
 
 ## What's inside
 
@@ -122,7 +123,7 @@ transaction). MapSQL's strengths are scans, aggregates, time ranges, layouts and
 -   :material-code-braces:{ .lg } **SQL**
 
     Joins of every kind, correlated subqueries, `GROUP BY`/`HAVING`, set operations, CTEs, views,
-    constraints with cascades. Compared with SQLite on 18 million random queries.
+    constraints with cascades. Compared with SQLite on more than 30 million random queries.
 
 -   :material-shield-check:{ .lg } **Transactions**
 
@@ -131,8 +132,9 @@ transaction). MapSQL's strengths are scans, aggregates, time ranges, layouts and
 
 -   :material-file-tree:{ .lg } **Indexes**
 
-    B+tree, hash and zone maps, chosen by the optimizer and kept by every change.
-    [Guide](guide/indexes.md)
+    B+tree, hash and zone maps, chosen by the planner, which also turns subqueries into joins,
+    orders joins and runs scans, joins and aggregates on every core.
+    [Guide](guide/indexes.md) · [Planner](internals/planner.md)
 
 -   :material-script-text:{ .lg } **Scripting**
 
@@ -158,7 +160,9 @@ transaction). MapSQL's strengths are scans, aggregates, time ranges, layouts and
 
 ## The project
 
-MapSQL is version 2 of *Custom SQL Journey*, a learning project that became a database people can
-use. Version 1 (`bsql`) and its story live on at [the v1 site](../). The
-[roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md) records every
-part and every decision; [Decisions](decisions.md) collects them.
+MapSQL is versions 2 and 3 of *Custom SQL Journey*, a learning project that became a database
+people can use: 2 built it, 3 made it fast. Version 1 (`bsql`) and its story live on at
+[the v1 site](../). The [roadmap](https://github.com/Once-1296/Custom_SQL_Journey/blob/v3.0.0/ROADMAP.md)
+records every part and every decision; [Decisions](decisions.md) collects them, and
+[the v4.0 plans](https://github.com/Once-1296/Custom_SQL_Journey/blob/main/plans/v4.0.md) say
+what comes next.
