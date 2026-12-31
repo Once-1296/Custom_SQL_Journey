@@ -36,7 +36,8 @@ std::string Answer(Session &session, const std::string &sql)
     return text;
 }
 
-// A table of 400 rows: its three-way cross join has 64 million rows, seconds of work.
+// A table of 400 rows: its four-way cross join has 25.6 billion rows, far more than any limit
+// here allows (a release build counts the three-way join's 64 million in under a second).
 class StatementLimitTest : public testing::Test
 {
 protected:
@@ -51,7 +52,7 @@ protected:
 
     std::string Run(const std::string &sql) { return Answer(*session_, sql); }
 
-    static constexpr const char *kLong = "SELECT count(*) FROM t a, t b, t c";
+    static constexpr const char *kLong = "SELECT count(*) FROM t a, t b, t c, t d";
     std::unique_ptr<Database> database_;
     std::unique_ptr<Session> session_;
 };
