@@ -48,6 +48,7 @@ BufferPool::BufferPool(PageIo &file, std::size_t frame_count)
 {
     assert(frame_count > 0);
     empty_frames_.reserve(frame_count);
+    dirty_frames_.reserve(2 * frame_count); // NoteDirty never allocates
     for (std::size_t i = frame_count; i > 0; --i)
     {
         empty_frames_.emplace_back(static_cast<std::uint32_t>(i - 1));
@@ -129,7 +130,11 @@ PageGuard<kAccess> BufferPool::Pin(FrameId frame_id, PageId id) noexcept
     if constexpr (kAccess == Access::kWrite)
     {
         frame.writer = true;
-        frame.dirty = true;
+        if (!frame.dirty)
+        {
+            frame.dirty = true;
+            NoteDirty(frame_id);
+        }
     }
     return PageGuard<kAccess>(this, frame_id, id, FrameData(frame_id));
 }
@@ -277,17 +282,36 @@ Status BufferPool::Flush(PageId id)
     return WriteBack(frame);
 }
 
+void BufferPool::NoteDirty(FrameId id) noexcept
+{
+    if (dirty_frames_.size() == dirty_frames_.capacity())
+    {
+        std::erase_if(dirty_frames_, [&](FrameId frame) { return !frames_[frame.Value()].dirty; });
+        std::sort(dirty_frames_.begin(), dirty_frames_.end());
+        dirty_frames_.erase(std::unique(dirty_frames_.begin(), dirty_frames_.end()),
+                            dirty_frames_.end());
+    }
+    dirty_frames_.push_back(id); // at most every frame is listed after the cut: room is left
+}
+
 std::vector<PageId> BufferPool::DirtyPages() const
 {
     std::vector<PageId> pages;
-    for (const Frame &frame : frames_)
+    std::vector<FrameId> still;
+    for (const FrameId id : dirty_frames_)
     {
+        const Frame &frame = frames_[id.Value()];
         if (frame.page.IsValid() && frame.dirty)
         {
             pages.push_back(frame.page);
+            still.push_back(id);
         }
     }
     std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    std::sort(still.begin(), still.end());
+    still.erase(std::unique(still.begin(), still.end()), still.end());
+    dirty_frames_.assign(still.begin(), still.end());
     return pages;
 }
 

@@ -352,6 +352,24 @@ ZoneMapIndex::ZoneMapIndex(Pager &pager, IndexSchema schema, std::vector<Logical
 {
 }
 
+Status HashTableIndex::Refresh(std::span<const PageId> changed)
+{
+    if (!std::binary_search(changed.begin(), changed.end(), hash_.Root()))
+    {
+        return Status::Ok();
+    }
+    MAPSQL_ASSIGN_OR_RETURN(hash_, HashIndex::Open(pager_, hash_.Root()));
+    return Status::Ok();
+}
+
+Status ZoneMapIndex::Refresh(std::span<const PageId> changed)
+{
+    MAPSQL_RETURN_IF_ERROR(
+        store_->Refresh(std::binary_search(changed.begin(), changed.end(), store_->Root())));
+    zones_.clear();
+    return Load();
+}
+
 Status ZoneMapIndex::Load()
 {
     const std::size_t columns = schema_.columns.size();

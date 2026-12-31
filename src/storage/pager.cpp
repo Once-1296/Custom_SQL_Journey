@@ -129,16 +129,19 @@ Result<bool> Pager::Begin()
         changed = true;
         // Pages another connection committed since: the cached copies are out of date.
         if (const std::optional<std::vector<PageId>> pages =
-                store_->ChangedPages(seen_version_, snapshot.version))
+                store_->ChangedPages(seen_version_, snapshot.version);
+            pages && header_read_)
         {
             for (const PageId id : *pages)
             {
                 pool_.Discard(id);
             }
+            changed_pages_.insert(changed_pages_.end(), pages->begin(), pages->end());
         }
         else
         {
             pool_.DiscardAll();
+            changed_pages_known_ = false;
         }
         if (Status read = ReadHeader(); !read.IsOk())
         {
@@ -182,9 +185,23 @@ Status Pager::EnsureWriting()
     return Status::Ok();
 }
 
+std::optional<std::vector<PageId>> Pager::TakeChangedPages()
+{
+    std::optional<std::vector<PageId>> pages;
+    if (changed_pages_known_)
+    {
+        std::sort(changed_pages_.begin(), changed_pages_.end());
+        pages = std::move(changed_pages_);
+    }
+    changed_pages_.clear();
+    changed_pages_known_ = true;
+    return pages;
+}
+
 void Pager::EndTransaction()
 {
     compacting_.reset();
+    catalog_changed_ = false;
     ForgetPages(logged_);
     undo_.clear();
     ForgetPages(last_undo_);
@@ -228,14 +245,15 @@ Status Pager::Commit()
         }
     }
     std::sort(stale.begin(), stale.end());
-    if (dirty.empty() && stale.empty() && !header_changed_ && !logged_changes)
+    if (dirty.empty() && stale.empty() && !header_changed_ && !logged_changes && !catalog_changed_)
     {
         store_->EndWrite(); // nothing changed after all
         EndTransaction();
         return Status::Ok();
     }
     // The last frame carries the commit mark; the header carries it when nothing else is left.
-    const bool header_frame = header_changed_ || (dirty.empty() && stale.empty());
+    const bool header_frame =
+        header_changed_ || catalog_changed_ || (dirty.empty() && stale.empty());
     FileHeader header = header_;
     std::vector<std::pair<PageId, std::uint64_t>> published;
     const Status written = [&]() -> Status
@@ -263,6 +281,7 @@ Status Pager::Commit()
         if (header_frame)
         {
             ++header.change_counter;
+            header.schema_counter += catalog_changed_ ? 1 : 0;
             EncodeFileHeader(header, page);
             MAPSQL_ASSIGN_OR_RETURN(const std::uint64_t frame,
                                     store_->WriteFrame(PageId(0), page, mark()));

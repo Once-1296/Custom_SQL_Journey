@@ -78,6 +78,10 @@ struct FileHeader
     std::uint32_t database_id = 0;
     std::uint64_t change_counter = 0;
     std::array<PageId, kRootSlotCount> roots{};
+    // Raised by each commit that changed the catalog (Pager::NoteCatalogChange), so that other
+    // connections reload theirs only then. 0 in files from before v3, which is fine: a process
+    // loads the catalog when it opens the file.
+    std::uint64_t schema_counter = 0;
 
     bool operator==(const FileHeader &) const = default;
 };

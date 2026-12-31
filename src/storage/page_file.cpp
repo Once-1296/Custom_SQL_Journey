@@ -25,6 +25,7 @@ constexpr std::size_t kFreeCountOffset = 48;
 constexpr std::size_t kDatabaseIdOffset = 52;
 constexpr std::size_t kChangeCounterOffset = 56;
 constexpr std::size_t kRootsOffset = 64;
+constexpr std::size_t kSchemaCounterOffset = kRootsOffset + 4 * kRootSlotCount;
 
 } // namespace
 
@@ -129,6 +130,7 @@ void EncodeFileHeader(const FileHeader &header, std::span<std::byte> page)
     {
         StorePageId(page.data() + kRootsOffset + 4 * i, header.roots[i]);
     }
+    StoreLe(page.data() + kSchemaCounterOffset, header.schema_counter);
 }
 
 Result<std::uint32_t> ReadPageSize(std::span<const std::byte> prefix)
@@ -177,6 +179,7 @@ Result<FileHeader> DecodeFileHeader(std::span<const std::byte> page)
     {
         header.roots[i] = LoadPageId(page.data() + kRootsOffset + 4 * i);
     }
+    header.schema_counter = LoadLe<std::uint64_t>(page.data() + kSchemaCounterOffset);
     const auto in_file = [&](PageId id)
     { return !id.IsValid() || (id.Value() > 0 && id.Value() < header.page_count); };
     if (header.page_count == 0 || header.free_page_count >= header.page_count ||

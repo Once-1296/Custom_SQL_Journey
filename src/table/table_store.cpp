@@ -168,51 +168,67 @@ Result<std::unique_ptr<TableStore>> TableStore::Open(Pager &pager, PageId root,
     std::unique_ptr<TableStore> store(
         new TableStore(pager, std::move(types), std::move(layout), version));
     store->root_ = root;
+    MAPSQL_RETURN_IF_ERROR(store->ReadDirectory());
+    return store;
+}
+
+Status TableStore::ReadDirectory()
+{
+    row_groups_.clear();
+    last_rows_ = 0;
     std::uint32_t expected = 0;
     PageId last_directory;
     {
-        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager.Read(root, PageType::kTableRoot));
+        MAPSQL_ASSIGN_OR_RETURN(const ReadGuard page, pager_.Read(root_, PageType::kTableRoot));
         expected = LoadLe<std::uint32_t>(page.Data().data() + kRowGroupCountOffset);
         last_directory = LoadPageId(page.Data().data() + kLastDirectoryOffset);
-        store->live_rows_ = LoadLe<std::uint64_t>(page.Data().data() + kLiveRowsOffset);
+        live_rows_ = LoadLe<std::uint64_t>(page.Data().data() + kLiveRowsOffset);
     }
-    PageId id = root;
+    PageId id = root_;
     for (std::uint32_t pages = 0; id.IsValid(); ++pages)
     {
-        if (pages >= pager.PageCount())
+        if (pages >= pager_.PageCount())
         {
             return DamagedFile("a table's row group directory loops");
         }
-        const bool is_root = id == root;
+        const bool is_root = id == root_;
         MAPSQL_ASSIGN_OR_RETURN(
             const ReadGuard page,
-            pager.Read(id, is_root ? PageType::kTableRoot : PageType::kTableDirectory));
+            pager_.Read(id, is_root ? PageType::kTableRoot : PageType::kTableDirectory));
         const std::byte *data = page.Data().data();
         const std::uint32_t count = LoadLe<std::uint32_t>(data + kCountOffset);
         const std::size_t entries = is_root ? kRootEntries : kDirectoryEntries;
-        if (entries + 4 * std::size_t{count} > pager.PageSize())
+        if (entries + 4 * std::size_t{count} > pager_.PageSize())
         {
             return DamagedFile("a table directory page has too many entries");
         }
         for (std::uint32_t i = 0; i < count; ++i)
         {
-            store->row_groups_.push_back(LoadPageId(data + entries + 4 * i));
+            row_groups_.push_back(LoadPageId(data + entries + 4 * i));
         }
-        store->last_directory_ = id;
-        store->last_directory_count_ = count;
+        last_directory_ = id;
+        last_directory_count_ = count;
         id = LoadPageId(data + kTablePageNextOffset);
     }
-    if (store->row_groups_.size() != expected || store->last_directory_ != last_directory)
+    if (row_groups_.size() != expected || last_directory_ != last_directory)
     {
         return DamagedFile("a table's row group directory doesn't match its root");
     }
-    if (!store->row_groups_.empty())
+    if (!row_groups_.empty())
     {
-        MAPSQL_ASSIGN_OR_RETURN(const RowGroupInfo info,
-                                store->ReadInfo(store->row_groups_.back()));
-        store->last_rows_ = info.rows;
+        MAPSQL_ASSIGN_OR_RETURN(const RowGroupInfo info, ReadInfo(row_groups_.back()));
+        last_rows_ = info.rows;
     }
-    return store;
+    return Status::Ok();
+}
+
+Status TableStore::Refresh(bool root_changed)
+{
+    // An in-place change (Replace) keeps the row and deleted counts that validate totals, and
+    // the tails are where this connection would append.
+    totals_.clear();
+    tails_.assign(layout_.groups.size(), std::nullopt);
+    return root_changed ? ReadDirectory() : Status::Ok();
 }
 
 Result<TableStore::RowGroupInfo> TableStore::ReadInfo(PageId id)
@@ -340,6 +356,16 @@ Status TableStore::CheckUsable() const
     return broken_;
 }
 
+Status TableStore::StartChange()
+{
+    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    if (catalog_)
+    {
+        pager_.NoteCatalogChange();
+    }
+    return Status::Ok();
+}
+
 std::size_t TableStore::MaxRecordSize(std::uint32_t group) const
 {
     // A row may fill a page, as in SQLite: moving small values out would cost a page each.
@@ -356,7 +382,7 @@ std::size_t TableStore::LargestInlineValue() const
 
 Result<RowId> TableStore::Append(std::span<const Value> row)
 {
-    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    MAPSQL_RETURN_IF_ERROR(StartChange());
     assert(row.size() == types_.size());
     for (std::size_t i = 0; i < row.size(); ++i)
     {
@@ -580,7 +606,7 @@ Result<std::vector<bool>> TableStore::ReadDeleted(const RowGroupInfo &info)
 
 Status TableStore::DeleteMany(std::span<const RowId> ids)
 {
-    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    MAPSQL_RETURN_IF_ERROR(StartChange());
     std::int64_t deleted = 0;
     Status failed = Status::Ok();
     for (std::size_t i = 0; i < ids.size() && failed.IsOk();)
@@ -659,7 +685,7 @@ Result<bool> TableStore::IsLive(RowId id)
 
 Status TableStore::Delete(RowId id)
 {
-    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    MAPSQL_RETURN_IF_ERROR(StartChange());
     MAPSQL_ASSIGN_OR_RETURN(const bool live, IsLive(id));
     if (!live)
     {
@@ -1364,7 +1390,7 @@ Result<TableStore::Located> TableStore::Locate(std::uint32_t row_group, const Ro
 Result<bool> TableStore::Replace(RowId id, std::span<const Value> row,
                                  std::span<const std::uint32_t> changed)
 {
-    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    MAPSQL_RETURN_IF_ERROR(StartChange());
     assert(row.size() == types_.size());
     MAPSQL_ASSIGN_OR_RETURN(const bool live, IsLive(id));
     if (!live)
@@ -1669,7 +1695,7 @@ Status TableStore::Truncate()
 {
     totals_.clear();
     directories_.clear();
-    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    MAPSQL_RETURN_IF_ERROR(StartChange());
     for (const PageId page : row_groups_)
     {
         MAPSQL_RETURN_IF_ERROR(FreeRowGroup(page));
@@ -1688,7 +1714,7 @@ Status TableStore::Drop()
 {
     totals_.clear();
     directories_.clear();
-    MAPSQL_RETURN_IF_ERROR(CheckUsable());
+    MAPSQL_RETURN_IF_ERROR(StartChange());
     for (const PageId page : row_groups_)
     {
         MAPSQL_RETURN_IF_ERROR(FreeRowGroup(page));

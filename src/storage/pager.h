@@ -99,6 +99,15 @@ public:
     // committed until then, as the server does with its answers.
     void SetDeferSyncs(bool on) noexcept { defer_syncs_ = on; }
 
+    // ----- Other connections' commits -----------------------------------------------------
+    // This transaction changes the catalog: its commit raises the header's schema counter, which
+    // tells other connections to load theirs again.
+    void NoteCatalogChange() noexcept { catalog_changed_ = true; }
+    std::uint64_t SchemaCounter() const noexcept { return header_.schema_counter; }
+    // The pages other connections' commits changed since the last call (which Begin found when
+    // it said so), or nothing when that isn't known (the whole cache was dropped instead).
+    std::optional<std::vector<PageId>> TakeChangedPages();
+
     // ----- Pages --------------------------------------------------------------------------
     // A new page of type `type`, zeroed after its header. Reuses a free page if there is one.
     Result<WriteGuard> Allocate(PageType type);
@@ -162,6 +171,9 @@ private:
     std::uint64_t seen_version_ = 0; // the version the cache's clean pages and header show
     bool header_read_ = false;
     bool changed_unseen_ = false; // a transaction began by itself found new commits
+    bool catalog_changed_ = false;
+    std::vector<PageId> changed_pages_; // TakeChangedPages's
+    bool changed_pages_known_ = true;
     bool defer_syncs_ = false;
     bool writing_ = false;
 

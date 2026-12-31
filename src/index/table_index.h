@@ -91,6 +91,13 @@ public:
     virtual Status Remove(std::span<const Value> row, RowId id) = 0;
     virtual Status Clear() = 0;
     virtual Status Drop() = 0;
+    // Another connection committed, changing pages `changed` (sorted): reads again what this
+    // object keeps of them. A B+tree keeps nothing it doesn't check before use.
+    virtual Status Refresh(std::span<const PageId> changed)
+    {
+        static_cast<void>(changed);
+        return Status::Ok();
+    }
 
 protected:
     TableIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types,
@@ -151,6 +158,8 @@ public:
     Status Remove(std::span<const Value> row, RowId id) override;
     Status Clear() override { return hash_.Clear(); }
     Status Drop() override { return hash_.Drop(); }
+    // Its header (the root, which every insert writes) and directory, when the root changed.
+    Status Refresh(std::span<const PageId> changed) override;
 
     // The rows whose key columns (all of them) equal `values`, in ID order.
     Result<std::vector<RowId>> Find(std::span<const Value> values);
@@ -177,6 +186,8 @@ public:
     Status Remove(std::span<const Value>, RowId) override { return Status::Ok(); }
     Status Clear() override;
     Status Drop() override { return store_->Drop(); }
+    // Every group's bounds: an UPDATE in place may have widened some without changing a root.
+    Status Refresh(std::span<const PageId> changed) override;
 
     // Whether row group `group` may hold a row whose index column `column` (from 0) is within
     // the bounds. False for a group whose column is NULL in every row (NULL meets no bound).

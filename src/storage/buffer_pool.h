@@ -106,6 +106,9 @@ public:
     Status Flush(PageId id);
     // The changed pages, by number.
     std::vector<PageId> DirtyPages() const;
+    // Each frame that became dirty, listed for DirtyPages; the list is cut back to the frames
+    // still dirty when it reaches twice the frames.
+    void NoteDirty(FrameId id) noexcept;
     bool IsDirty(PageId id) const;
     // Forgets a cached page, changed or not, without writing it. Nothing may hold a guard on it.
     void Discard(PageId id);
@@ -170,6 +173,9 @@ private:
     std::vector<Frame> frames_;
     std::vector<std::unique_ptr<std::byte[]>> memory_; // per frame, once used
     std::vector<FrameId> empty_frames_;
+    // The frames that became dirty since DirtyPages last looked (some may be clean again, or
+    // hold another page): a commit visits these instead of every frame.
+    mutable std::vector<FrameId> dirty_frames_;
     PageTable page_table_;
     std::size_t hand_ = 0;
     BufferPoolStats stats_;

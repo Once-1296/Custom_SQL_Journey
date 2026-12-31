@@ -1,0 +1,203 @@
+# What one connection sees of another's commits. A commit that changes no table's definition
+# (no CREATE, ALTER, DROP, user or privilege) doesn't make the other connections load the
+# catalog again: each table and index reads again what that commit changed (storage/pager.h,
+# "Other connections' commits"). They must see exactly what a reload would show.
+
+statement ok
+CREATE TABLE d (v INTEGER)
+
+statement ok
+INSERT INTO d VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)
+
+statement ok
+CREATE TABLE items (id BIGINT PRIMARY KEY, code TEXT, qty INTEGER, day INTEGER)
+
+statement ok
+CREATE INDEX items_by_code ON items USING hash (code)
+
+statement ok
+CREATE INDEX items_by_day ON items USING zonemap (day)
+
+statement ok
+INSERT INTO items SELECT a.v * 1000 + b.v * 100 + c.v * 10 + e.v, 'c' || CAST((a.v * 1000 + b.v * 100 + c.v * 10 + e.v) % 500 AS TEXT), 1, (a.v * 1000 + b.v * 100 + c.v * 10 + e.v) / 100 FROM d a, d b, d c, d e
+
+connection other
+
+# The other connection reads the table once, so its stores have kept what they read.
+query III
+SELECT count(*), sum(qty), max(day) FROM items
+----
+10000	10000	99
+
+query I
+SELECT count(*) FROM items WHERE code = 'c42'
+----
+20
+
+connection default
+
+# A few rows added: the last row group fills and a new one starts, the hash index splits
+# buckets, the zone map gets a group.
+statement ok
+INSERT INTO items SELECT 10000 + a.v * 100 + b.v * 10 + c.v, 'n' || CAST(a.v * 100 + b.v * 10 + c.v AS TEXT), 2, 500 FROM d a, d b, d c WHERE a.v < 3
+
+connection other
+
+query III
+SELECT count(*), sum(qty), max(day) FROM items
+----
+10300	10600	500
+
+query IT rowsort
+SELECT id, code FROM items WHERE code IN ('n0', 'n17', 'n150', 'n299', 'c42') AND id >= 10000
+----
+10000	n0
+10017	n17
+10150	n150
+10299	n299
+
+query I
+SELECT count(*) FROM items WHERE day = 500
+----
+300
+
+connection default
+
+# Many more (the commit may be followed by a checkpoint, after which the other connection
+# can't tell which pages changed and loads everything again).
+statement ok
+INSERT INTO items SELECT 10000 + a.v * 1000 + b.v * 100 + c.v * 10 + e.v, 'n' || CAST(a.v * 1000 + b.v * 100 + c.v * 10 + e.v AS TEXT), 2, 500 FROM d a, d b, d c, d e WHERE a.v < 3 AND a.v * 1000 + b.v * 100 + c.v * 10 + e.v >= 300
+
+connection other
+
+query III
+SELECT count(*), sum(qty), max(day) FROM items
+----
+13000	16000	500
+
+query IT
+SELECT id, code FROM items WHERE code = 'n2999'
+----
+12999	n2999
+
+query I
+SELECT count(*) FROM items WHERE code = 'c42'
+----
+20
+
+query I
+SELECT count(*) FROM items WHERE day = 500
+----
+3000
+
+connection default
+
+# Changed in place: the same rows, other values (the totals the other connection kept are
+# out of date, and a zone map's bounds must widen).
+statement ok
+UPDATE items SET qty = 5, day = 9000 WHERE id = 42
+
+connection other
+
+query III
+SELECT count(*), sum(qty), max(day) FROM items
+----
+13000	16004	9000
+
+query I
+SELECT id FROM items WHERE day > 1000
+----
+42
+
+# Deleted rows go.
+connection default
+
+statement ok
+DELETE FROM items WHERE id >= 12500
+
+connection other
+
+query II
+SELECT count(*), sum(qty) FROM items
+----
+12500	15004
+
+query I
+SELECT count(*) FROM items WHERE code = 'n2600'
+----
+0
+
+# The other connection writes on top: its rows go after the first one's, and both connections
+# see all of them.
+statement ok
+INSERT INTO items VALUES (20000, 'z', 7, 1), (20001, 'z', 7, 2)
+
+connection default
+
+query II
+SELECT count(*), sum(qty) FROM items
+----
+12502	15018
+
+query I
+SELECT count(*) FROM items WHERE code = 'z'
+----
+2
+
+statement ok
+INSERT INTO items VALUES (20002, 'z', 1, 3)
+
+connection other
+
+query II
+SELECT count(*), sum(qty) FROM items WHERE code = 'z'
+----
+3	15
+
+# It appends again after the first connection did: where it appended last is out of date.
+statement ok
+INSERT INTO items VALUES (20003, 'z', 2, 4)
+
+connection default
+
+query II
+SELECT id, qty FROM items WHERE code = 'z' ORDER BY id
+----
+20000	7
+20001	7
+20002	1
+20003	2
+
+connection other
+
+# A change to the catalog is still loaded: a new column, a new index, a new table.
+connection default
+
+statement ok
+ALTER TABLE items ADD COLUMN note TEXT
+
+statement ok
+CREATE INDEX items_by_qty ON items (qty)
+
+statement ok
+CREATE TABLE later (x INTEGER)
+
+statement ok
+INSERT INTO later VALUES (1)
+
+connection other
+
+query IT
+SELECT qty, note FROM items WHERE id = 20002
+----
+1	NULL
+
+query I
+SELECT count(*) FROM items WHERE qty = 7
+----
+2
+
+query I
+SELECT x FROM later
+----
+1

@@ -151,6 +151,17 @@ public:
     Status Scan(std::span<const std::uint32_t> columns,
                 const std::function<Status(RowId, std::span<const Value>)> &visit);
 
+    // Another connection committed: forgets what this store kept that a commit may have made
+    // out of date (totals, tails), and with `root_changed` (rows added or deleted, the root
+    // page among those changed) reads its row groups again. The store stays the same object.
+    Status Refresh(bool root_changed);
+    // A store of the catalog's: a transaction that changes it raises the file's schema counter
+    // (Pager::NoteCatalogChange), so other connections reload their catalogs.
+    void MarkCatalog() noexcept { catalog_ = true; }
+    // Whether a change failed half-way, leaving what the store keeps in memory unreliable: it
+    // refuses changes until the catalog is loaded again.
+    bool Broken() const noexcept { return !broken_.IsOk(); }
+
     // Deletes every row and frees their pages; the root page stays.
     Status Truncate();
     // Frees every page, the root included. The store must not be used afterwards.
@@ -227,6 +238,12 @@ private:
     std::vector<std::vector<LogicalType>> group_types_;
     std::vector<std::vector<Encoding>> group_encodings_;
 
+    // Reads the root page and the directory: the row groups, the live rows, the last group's.
+    Status ReadDirectory();
+    // CheckUsable, at the start of every change, which notes a catalog's change.
+    Status StartChange();
+
+    bool catalog_ = false;
     PageId root_;
     std::vector<PageId> row_groups_;
     PageId last_directory_;

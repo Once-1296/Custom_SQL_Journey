@@ -486,7 +486,15 @@ private:
     Status Bootstrap();
     // Writes a setting to mapsql_settings.
     Status SetSetting(const std::string &name, std::string value);
+    // LoadCatalog, then marks the catalog's stores (TableStore::MarkCatalog) and notes the
+    // schema counter the catalog in memory shows.
     Status Load();
+    Status LoadCatalog();
+    void MarkCatalogStores() noexcept;
+    // Another connection committed changes to pages `changed` (sorted), none to the catalog: each
+    // table and index reads again what it keeps of them, staying the same object (kept plans
+    // point at them).
+    Status RefreshTables(std::span<const PageId> changed);
     Status AddToCatalog(Table &table);
     Status RemoveFromCatalog(Table &table);
     Result<std::unique_ptr<Table>> LoadTable(std::uint64_t id, std::string name, PageId root,
@@ -524,9 +532,16 @@ private:
     static std::vector<IndexSchema> SecondaryIndexes(const Table &table);
     Status DropIndexes(Table &table);
 
-    void SchemaChanged() noexcept { ++schema_version_; }
+    // The catalog in memory changed: kept plans are out of date, and the commit raises the
+    // file's schema counter for other connections.
+    void SchemaChanged() noexcept
+    {
+        ++schema_version_;
+        pager_->NoteCatalogChange();
+    }
 
     std::uint64_t schema_version_ = 0;
+    std::uint64_t loaded_schema_counter_ = 0; // the file's schema counter the catalog shows
     std::unique_ptr<Pager> pager_;
     std::unique_ptr<TableStore> tables_;      // mapsql_tables
     std::unique_ptr<TableStore> columns_;     // mapsql_columns

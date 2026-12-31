@@ -859,10 +859,56 @@ Database::~Database()
 Status Database::Begin()
 {
     MAPSQL_ASSIGN_OR_RETURN(const bool changed, pager_->Begin());
-    if (changed)
+    if (!changed)
     {
-        MAPSQL_RETURN_IF_ERROR(Reload());
+        return Status::Ok();
     }
+    // Another connection committed. Only a change to the catalog (the schema counter moved)
+    // needs it loaded again, which also makes kept plans again; otherwise the tables read what
+    // the commits changed.
+    const std::optional<std::vector<PageId>> pages = pager_->TakeChangedPages();
+    const bool broken = std::any_of(by_name_.begin(), by_name_.end(), [](const auto &entry)
+                                    { return entry.second->Store().Broken(); });
+    if (!pages || broken || pager_->SchemaCounter() != loaded_schema_counter_)
+    {
+        return Reload(); // a store a failed change left unreliable is made again too
+    }
+    return RefreshTables(*pages);
+}
+
+Status Database::RefreshTables(std::span<const PageId> changed)
+{
+    for (const auto &[name, table] : by_name_)
+    {
+        TableStore &store = table->Store();
+        MAPSQL_RETURN_IF_ERROR(
+            store.Refresh(std::binary_search(changed.begin(), changed.end(), store.Root())));
+        for (const std::unique_ptr<TableIndex> &index : table->Indexes())
+        {
+            MAPSQL_RETURN_IF_ERROR(index->Refresh(changed));
+        }
+    }
+    return Status::Ok();
+}
+
+void Database::MarkCatalogStores() noexcept
+{
+    for (TableStore *store : {tables_.get(), columns_.get(), constraints_.get(), views_.get(),
+                              routines_.get(), users_.get(), settings_.get(), index_store_.get(),
+                              roles_.get(), members_.get(), grants_.get(), owners_.get()})
+    {
+        if (store != nullptr)
+        {
+            store->MarkCatalog();
+        }
+    }
+}
+
+Status Database::Load()
+{
+    MAPSQL_RETURN_IF_ERROR(LoadCatalog());
+    MarkCatalogStores();
+    loaded_schema_counter_ = pager_->SchemaCounter();
     return Status::Ok();
 }
 
@@ -910,7 +956,7 @@ void Database::Release(std::size_t savepoint)
 
 Status Database::Reload()
 {
-    SchemaChanged();
+    ++schema_version_; // kept plans point at what goes now (no change to the file, though)
     MAPSQL_RETURN_IF_ERROR(pager_->Begin().GetStatus());
     by_name_.clear();
     tables_.reset();
@@ -955,6 +1001,7 @@ Status Database::RewriteCatalog()
         MAPSQL_ASSIGN_OR_RETURN(
             std::unique_ptr<TableStore> copy,
             TableStore::Create(*pager_, store->Types(), store->GetLayout(), RecordVersion::kWide));
+        copy->MarkCatalog();
         MAPSQL_RETURN_IF_ERROR(store->Scan(AllColumns(store->Types().size()),
                                            [&](RowId, std::span<const Value> row)
                                            { return copy->Append(row).GetStatus(); }));
@@ -999,10 +1046,13 @@ Status Database::Bootstrap()
         TableStore::Create(*pager_, IndexesTypes(), RowLayout(kIndexFields), RecordVersion::kWide));
     pager_->SetRoot(kIndexesSlot, index_store_->Root());
     MAPSQL_RETURN_IF_ERROR(LoadAccess());
-    return pager_->Flush();
+    MarkCatalogStores();
+    MAPSQL_RETURN_IF_ERROR(pager_->Flush());
+    loaded_schema_counter_ = pager_->SchemaCounter();
+    return Status::Ok();
 }
 
-Status Database::Load()
+Status Database::LoadCatalog()
 {
     const PageId tables_root = pager_->Root(kTablesSlot);
     const PageId columns_root = pager_->Root(kColumnsSlot);
