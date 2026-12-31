@@ -334,7 +334,7 @@ public:
         }
         next_found_ = 0;
         found_batch_ = kFoundBatch;
-        lazy_.reset();
+        lazy_on_ = false;
         zone_map_ = nullptr;
         zones_.clear();
         covered_ = nullptr;
@@ -552,15 +552,11 @@ public:
         TableStore &store = plan_.GetTable().Store();
         if (found_)
         {
-            while (true)
+            while (next_found_ < found_->size() || (lazy_on_ && lazy_->more))
             {
-                if (next_found_ >= found_->size()) [[unlikely]]
+                if (next_found_ >= found_->size())
                 {
-                    if (!lazy_ || !lazy_->more)
-                    {
-                        return false;
-                    }
-                    MAPSQL_RETURN_IF_ERROR(FetchMore());
+                    MAPSQL_RETURN_IF_ERROR(FetchMore()); // a lazy scan's next rows
                     if (found_->empty())
                     {
                         return false;
@@ -607,6 +603,7 @@ public:
                     return true;
                 }
             }
+            return false;
         }
         while (group_ < store.RowGroupCount())
         {
@@ -896,12 +893,17 @@ private:
                                        ? dyn_cast<BTreeIndex>(access.index)
                                        : nullptr)
             {
-                lazy_ = Lazy{tree,
-                             std::move(low),
-                             std::move(high),
-                             access.order == IndexOrder::kBackward,
-                             std::string(),
-                             true};
+                if (lazy_ == nullptr)
+                {
+                    lazy_ = std::make_unique<Lazy>();
+                }
+                lazy_->tree = tree;
+                lazy_->low = std::move(low);
+                lazy_->high = std::move(high);
+                lazy_->backward = access.order == IndexOrder::kBackward;
+                lazy_->resume.clear();
+                lazy_->more = true;
+                lazy_on_ = true;
                 found_batch_ = static_cast<std::size_t>(
                     std::min<std::uint64_t>(access.first_rows + 1, kFoundBatch));
                 found_.emplace(std::move(ids));
@@ -947,9 +949,10 @@ private:
     std::vector<Value> equal_;                // an index access's key values, kept for the same
     std::size_t next_found_ = 0;
     std::size_t found_batch_ = kFoundBatch; // how many of them the next batch reads
-    std::optional<Lazy> lazy_;
     const ZoneMapIndex *zone_map_ = nullptr;
     std::vector<Zone> zones_;
+    bool lazy_on_ = false;       // this run's rows come a batch at a time, from lazy_
+    std::unique_ptr<Lazy> lazy_; // made once, kept for later runs
 };
 
 class ValuesOperator final : public PhysicalOperator
