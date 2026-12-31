@@ -123,6 +123,57 @@ TEST_F(BatchTest, RowsWithNullsOrOtherTypesStillGoInOneByOne)
     EXPECT_EQ(Query("SELECT id, price FROM items ORDER BY id"), "1,1.25; 2,NULL; 3,4.0");
 }
 
+TEST_F(BatchTest, NullsBetweenAColumnsValuesShareOnePlan)
+{
+    // A NULL-able column as a loader's rows have it: NULLs (untyped, as mapsql_bind_null
+    // makes them) first and between its values. The plan is bound with the column's type.
+    std::vector<std::vector<Value>> rows;
+    for (std::int64_t id = 1; id <= 6; ++id)
+    {
+        rows.push_back({Value::BigInt(id), Value::Text("n"),
+                        id % 2 == 1 ? Value() : Value::Double(static_cast<double>(id))});
+    }
+    const std::uint64_t before = session_->PlansMade();
+    const Result<StatementResult> inserted = Batch("INSERT INTO items VALUES (?, ?, ?)", rows);
+    ASSERT_TRUE(inserted.IsOk()) << inserted.GetStatus();
+    EXPECT_EQ(inserted->changed, 6u);
+    EXPECT_EQ(session_->PlansMade() - before, 1u);
+    EXPECT_EQ(Query("SELECT id, price FROM items ORDER BY id"),
+              "1,NULL; 2,2.0; 3,NULL; 4,4.0; 5,NULL; 6,6.0");
+    // A NULL where a NOT NULL column wants a value fails the whole batch, as row by row.
+    EXPECT_EQ(Text(Batch("INSERT INTO items VALUES (?, ?, ?)",
+                         {Item(7, "a", 1.0), {Value::BigInt(8), Value(), Value::Double(1)}})),
+              Text(Batch("INSERT INTO items VALUES (?, ?, ?)",
+                         {{Value::BigInt(8), Value(), Value::Double(1)}})));
+    EXPECT_EQ(Query("SELECT count(*) FROM items"), "6");
+}
+
+TEST_F(BatchTest, NullsBetweenValuesShareOnePlanOutsideAValuesToo)
+{
+    // Here a NULL is a key to look up, which finds nothing, and a value to set.
+    Script("INSERT INTO items VALUES (1, 'apple', 1.25), (2, 'pear', 2.5), (3, 'fig', 3.75)");
+    std::uint64_t before = session_->PlansMade();
+    const Result<StatementResult> updated =
+        Batch("UPDATE items SET price = ? WHERE id = ?", {{Value::Double(9), Value::BigInt(1)},
+                                                          {Value(), Value::BigInt(2)},
+                                                          {Value::Double(7), Value()}});
+    ASSERT_TRUE(updated.IsOk()) << updated.GetStatus();
+    EXPECT_EQ(updated->changed, 2u);
+    EXPECT_EQ(session_->PlansMade() - before, 1u);
+    EXPECT_EQ(Query("SELECT id, price FROM items ORDER BY id"), "1,9.0; 2,NULL; 3,3.75");
+    // And a NULL looked up through an index of a column that holds NULLs finds no row.
+    Script("CREATE INDEX items_by_price ON items (price)");
+    EXPECT_EQ(Text(Batch("SELECT id FROM items WHERE price = ?",
+                         {{Value::Double(9)}, {Value()}, {Value::Double(3.75)}})),
+              "1; 3");
+    Script("DROP INDEX items_by_price; CREATE INDEX items_by_price ON items USING hash (price)");
+    before = session_->PlansMade();
+    EXPECT_EQ(Text(Batch("SELECT id FROM items WHERE price = ?",
+                         {{Value::Double(3.75)}, {Value()}, {Value::Double(9)}})),
+              "3; 1");
+    EXPECT_EQ(session_->PlansMade() - before, 1u);
+}
+
 TEST_F(BatchTest, APlanMadeForTheFirstRowsValuesIsNotUsedForTheOthers)
 {
     // A NULL is bound as a constant, and round(x, ?) looks at its digits while binding: a plan

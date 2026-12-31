@@ -2311,6 +2311,7 @@ Result<StatementResult> Session::RunKept(const SyntaxNode *statement, const Scri
     else
     {
         kept.reset();
+        ++plans_made_;
         auto fresh = std::make_unique<KeptPlan>();
         fresh->schema_version = database_.SchemaVersion();
         fresh->use_indexes = use_indexes_;
@@ -2519,15 +2520,27 @@ Status Session::ExecuteBatch(const SyntaxNode *statement, const ResultSink &emit
             total.changed = total.changed.value_or(0) + *result.changed;
         }
     };
-    const bool alike =
-        !rows.empty() && std::all_of(rows.begin(), rows.end(),
-                                     [&](const std::vector<Value> &row)
-                                     {
-                                         return row.size() == rows[0].size() &&
-                                                std::equal(row.begin(), row.end(), rows[0].begin(),
-                                                           [](const Value &a, const Value &b)
-                                                           { return a.Type() == b.Type(); });
-                                     });
+    // Rows are alike when each column's values have one type, NULLs aside: a NULL, of whatever
+    // type, fits a column of any type (a loader's NULL-able column has them between its
+    // values), and runs as a NULL of that type. The plan is bound with each column's first
+    // value that isn't NULL.
+    bool alike = !rows.empty();
+    std::vector<Value> typed = alike ? rows[0] : std::vector<Value>();
+    for (const std::vector<Value> &row : rows)
+    {
+        alike = alike && row.size() == typed.size();
+        for (std::size_t i = 0; alike && i < row.size(); ++i)
+        {
+            if (typed[i].IsNull())
+            {
+                typed[i] = row[i];
+            }
+            else if (!row[i].IsNull() && row[i].Type() != typed[i].Type())
+            {
+                alike = false;
+            }
+        }
+    }
     struct BatchGuard
     {
         Session &session;
@@ -2549,7 +2562,7 @@ Status Session::ExecuteBatch(const SyntaxNode *statement, const ResultSink &emit
             if (alike && slot != nullptr && interpreter_->HasNoScriptNames())
             {
                 // Every row through one kept plan: RunKept gives it the rows.
-                parameters.values = rows[0];
+                parameters.values = std::move(typed);
                 kept_rows_ = rows;
                 kept_batch_ = &parameters;
                 return interpreter_->Execute(statement, collect, &parameters);

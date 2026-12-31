@@ -94,6 +94,9 @@ public:
     const std::optional<std::string> &User() const noexcept { return user_; }
     // Whether a BEGIN is waiting for its COMMIT or ROLLBACK.
     bool InTransaction() const noexcept { return in_transaction_; }
+    // The plans bound and optimized for statements with a slot (a cache's), for tests and
+    // diagnostics: a plan kept and run again doesn't count.
+    std::uint64_t PlansMade() const noexcept { return plans_made_; }
 
     // Runs one statement of a parsed script, which must have no syntax errors, passing each
     // result it produces to `emit`. Variables declared at the top level last for the session.
@@ -148,6 +151,7 @@ private:
     // parameters it sets each row's values in when the rows must be bound one by one.
     std::span<const std::vector<Value>> kept_rows_;
     StatementParameters *kept_batch_ = nullptr;
+    std::uint64_t plans_made_ = 0;
 };
 
 } // namespace mapsql
