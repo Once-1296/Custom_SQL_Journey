@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mapsql
@@ -27,6 +28,10 @@ public:
     // A socket listening on `address` ("0.0.0.0", "127.0.0.1", ...) and `port` (0 for any).
     static Result<Socket> Listen(const std::string &address, std::uint16_t port);
     static Result<Socket> Connect(const std::string &host, std::uint16_t port);
+    // Two sockets connected to each other, for waking a thread that waits in Wait (the server's
+    // sync thread does): a Unix socket pair, or on Windows a pair over the loopback address that
+    // checks it got its own connection.
+    static Result<std::pair<Socket, Socket>> Pair();
 
     bool IsOpen() const noexcept;
     // The port a listening socket got.

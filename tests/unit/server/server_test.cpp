@@ -5,9 +5,12 @@
 #include "net/protocol.h"
 #include "net/secure_channel.h"
 #include "storage/page_store.h"
+#include "support/fault_injecting_file.h"
+#include "support/held_sync_file.h"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <random>
@@ -391,7 +394,7 @@ TEST_F(ServerTest, ACommitIsOnTheDiskBeforeItsAnswerArrives)
     EXPECT_EQ(StoreOf(*local).LogSyncs() - before, 20u);
 }
 
-TEST_F(ServerTest, CommitsFromManyClientsAtOnceShareSyncs)
+TEST_F(ServerTest, CommitsFromManyClientsAtOnceAllLandWithoutMoreSyncsThanCommits)
 {
     constexpr std::size_t kClients = 8;
     constexpr std::int64_t kCommits = 25;
@@ -429,9 +432,69 @@ TEST_F(ServerTest, CommitsFromManyClientsAtOnceShareSyncs)
     }
     EXPECT_EQ(failures, std::vector<int>(kClients, 0));
     EXPECT_EQ(CountOf(*clients[0], "t"), static_cast<std::int64_t>(kClients) * kCommits);
+    // Commits made while a sync is on its way share the next one; how many that is depends on
+    // how long the disk takes (in a file system in memory, none: each sync ends at once). So only
+    // this much is sure here; PagerTest.CommitsGoOnWhileTheLogSyncsAndTheNextSyncCoversThem shows
+    // the sharing itself.
     const std::uint64_t syncs = StoreOf(*local).LogSyncs() - before;
-    EXPECT_LT(syncs, kClients * static_cast<std::uint64_t>(kCommits));
+    EXPECT_LE(syncs, kClients * static_cast<std::uint64_t>(kCommits));
     RecordProperty("syncs", std::to_string(syncs));
+}
+
+TEST_F(ServerTest, AnAnswerWaitsForTheSyncOfWhatItToldOfWhileOtherRequestsRun)
+{
+    // A database whose log syncs only when the test lets them.
+    auto wal = std::make_shared<test::HeldSyncFile>();
+    DatabaseOptions database_options;
+    database_options.password_iterations = 1000;
+    std::unique_ptr<Database> database =
+        Database::Create(std::make_unique<MemoryFile>(std::make_shared<MemoryFile::Bytes>()),
+                         std::make_unique<test::SharedFile>(wal), database_options)
+            .Value();
+    ASSERT_TRUE(
+        database->CreateUser({"ada", MakeScramCredentials("hunter2", 1000).Value(), true}).IsOk());
+    ASSERT_TRUE(database->Flush().IsOk());
+    const std::shared_ptr<PageStore> store = database->GetPager().Store();
+    Server::Options options;
+    options.port = 0;
+    server_ = Server::Start(std::move(database), options).Value();
+    std::unique_ptr<Connection> first = Login("ada", "hunter2").Value();
+    std::unique_ptr<Connection> second = Login("ada", "hunter2").Value();
+    ASSERT_TRUE(first->RunScript("CREATE TABLE t (id BIGINT PRIMARY KEY)").IsOk());
+
+    wal->Hold();
+    std::atomic<bool> first_answered = false;
+    std::thread first_insert(
+        [&]
+        {
+            EXPECT_TRUE(first->Execute("INSERT INTO t VALUES (1)", {}).IsOk());
+            first_answered = true;
+        });
+    wal->WaitForASync();
+    // While the first commit's sync is on its way, the second connection's insert runs...
+    const std::uint64_t before = store->Latest();
+    std::atomic<bool> second_answered = false;
+    std::thread second_insert(
+        [&]
+        {
+            EXPECT_TRUE(second->Execute("INSERT INTO t VALUES (2)", {}).IsOk());
+            second_answered = true;
+        });
+    const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (store->Latest() == before && std::chrono::steady_clock::now() < give_up)
+    {
+        std::this_thread::sleep_for(milliseconds(1));
+    }
+    EXPECT_GT(store->Latest(), before) << "the second insert waited for the sync";
+    // ... but neither answer leaves: each tells of a commit that isn't on the disk yet.
+    std::this_thread::sleep_for(milliseconds(50));
+    EXPECT_FALSE(first_answered);
+    EXPECT_FALSE(second_answered);
+    wal->Release();
+    first_insert.join();
+    second_insert.join();
+    EXPECT_FALSE(store->HasUnsyncedCommits());
+    EXPECT_EQ(CountOf(*first, "t"), 2);
 }
 
 // ----- Out of order -------------------------------------------------------------------------

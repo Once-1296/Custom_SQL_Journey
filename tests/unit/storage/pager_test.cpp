@@ -3,6 +3,7 @@
 #include "storage/page_file.h"
 #include "support/bytes.h"
 #include "support/fault_injecting_file.h"
+#include "support/held_sync_file.h"
 #include "support/random.h"
 
 #include <gtest/gtest.h>
@@ -12,6 +13,7 @@
 #include <memory>
 #include <random>
 #include <set>
+#include <thread>
 #include <vector>
 
 namespace mapsql
@@ -711,6 +713,42 @@ TEST(PagerTest, OneSyncCoversEveryConnectionsDeferredCommits)
     EXPECT_EQ(first->Store()->LogSyncs(), before + 1);
 }
 
+TEST(PagerTest, CommitsGoOnWhileTheLogSyncsAndTheNextSyncCoversThem)
+{
+    auto wal = std::make_shared<test::HeldSyncFile>();
+    std::unique_ptr<Pager> pager = Pager::Create(std::make_unique<MemoryFile>(NewBytes()),
+                                                 std::make_unique<test::SharedFile>(wal))
+                                       .Value();
+    pager->SetDeferSyncs(true);
+    const PageId page = AllocateMarked(*pager, 1);
+    ASSERT_TRUE(pager->Commit().IsOk());
+    PageStore &store = *pager->Store();
+    const std::uint64_t first = store.Latest();
+    const std::uint64_t syncs = store.LogSyncs();
+    EXPECT_LT(store.Durable(), first);
+
+    wal->Hold();
+    Result<std::uint64_t> synced = std::uint64_t{0};
+    std::thread syncing([&] { synced = store.SyncLog(); });
+    wal->WaitForASync();
+    // While that sync is on its way, commits go on and are seen at once.
+    CommitMarkers(*pager, {page}, 2);
+    CommitMarkers(*pager, {page}, 3);
+    EXPECT_EQ(Marker(*pager, page), 3);
+    EXPECT_LT(store.Durable(), first);
+    wal->Release();
+    syncing.join();
+
+    // It covered the first commit, which it was made for; the two after it wait for the next.
+    ASSERT_TRUE(synced.IsOk()) << synced.GetStatus();
+    EXPECT_EQ(*synced, first);
+    EXPECT_EQ(store.Durable(), first);
+    EXPECT_TRUE(store.HasUnsyncedCommits());
+    EXPECT_EQ(store.SyncLog().ValueOr(0), store.Latest());
+    EXPECT_FALSE(store.HasUnsyncedCommits());
+    EXPECT_EQ(store.LogSyncs(), syncs + 2);
+}
+
 TEST(PagerTest, AConnectionThatDoesntDeferSyncsTheLogBeforeItSeesADeferredCommit)
 {
     std::unique_ptr<Pager> server = MustCreate(NewBytes());
@@ -750,7 +788,7 @@ TEST(PagerTest, AFailedGroupSyncStopsTheDatabaseAndIsReportedOnce)
     const PageId page = AllocateMarked(*pager, 1);
     ASSERT_TRUE(pager->Commit().IsOk());
     disk.wal_faults->FailOperations(FileOperation::kSync, 0, 1);
-    const Status failed = pager->Store()->SyncLog();
+    const Status failed = pager->Store()->SyncLog().GetStatus();
     EXPECT_EQ(failed.Code(), ErrorCode::kIoError);
     EXPECT_EQ(failed.Message(), "an I/O error left it unknown whether a commit reached the disk; "
                                 "close the database and open it again (injected I/O fault)");
@@ -768,7 +806,7 @@ TEST(PagerTest, AGroupSyncLostInACheckpointIsReportedBySyncLog)
     AllocateMarked(*pager, 1);
     disk.wal_faults->FailOperations(FileOperation::kSync, 1, 1); // after the log header's
     ASSERT_TRUE(pager->Commit().IsOk()); // deferred: the checkpoint's failure isn't the commit's
-    EXPECT_EQ(pager->Store()->SyncLog().Code(), ErrorCode::kIoError);
+    EXPECT_EQ(pager->Store()->SyncLog().GetStatus().Code(), ErrorCode::kIoError);
 }
 
 // Commits whose syncs were deferred, then a crash in which each unsynced sector may or may not

@@ -16,7 +16,8 @@ namespace mapsql
 // A file of bytes, read and written at any offset: a file on disk, or one in memory for tests.
 // Every failure is reported as a Status, usually kIoError. ReadAt may be called from several
 // threads at once, also while one thread writes elsewhere in the file (the page store reads the
-// database file without its mutex); nothing else is thread-safe.
+// database file without its mutex), and Sync while another thread writes or reads (the page
+// store syncs its log without its mutex); nothing else is thread-safe.
 class File
 {
 public:

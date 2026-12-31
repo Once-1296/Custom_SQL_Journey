@@ -469,10 +469,9 @@ public:
     // The same as Commit(), for code written before transactions.
     Status Flush() { return Commit(); }
     Pager &GetPager() noexcept { return *pager_; }
-    // Group commit, for the server: this connection's commits wait for SyncCommits() to reach
-    // the disk (Pager::SetDeferSyncs), which syncs once for every connection's.
+    // Group commit, for the server: this connection's commits wait for the store's SyncLog() to
+    // reach the disk (Pager::SetDeferSyncs), which syncs once for every connection's.
     void SetGroupCommit(bool on) noexcept { pager_->SetDeferSyncs(on); }
-    Status SyncCommits() { return pager_->Store()->SyncLog(); }
     // Writes the catalog's own tables again and loads the catalog from them: while the pager is
     // compacting (VACUUM), that moves them to the front of the file.
     Status RewriteCatalog();

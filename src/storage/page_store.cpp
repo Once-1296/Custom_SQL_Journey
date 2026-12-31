@@ -236,7 +236,7 @@ Result<Snapshot> PageStore::BeginRead(bool deferring)
     MAPSQL_RETURN_IF_ERROR(failure_);
     if (!deferring)
     {
-        MAPSQL_RETURN_IF_ERROR(SyncLocked());
+        MAPSQL_RETURN_IF_ERROR(SyncLocked(latest_));
     }
     const auto at = std::lower_bound(readers_.begin(), readers_.end(), latest_,
                                      [](const std::pair<std::uint64_t, std::size_t> &reader,
@@ -392,16 +392,15 @@ Result<std::uint64_t> PageStore::Publish(Snapshot snapshot,
     EndReadLocked(snapshot);
     MAPSQL_RETURN_IF_ERROR(failure_);
     assert(writing_ && wal_->CommittedEnd() == wal_->End() && wal_->End() > 0);
-    unsynced_ = true;
+    const std::uint64_t version = FrameNumber(wal_->CommittedEnd() - 1);
     if (sync)
     {
-        if (Status synced = SyncLocked(); !synced.IsOk())
+        if (Status synced = SyncLocked(version); !synced.IsOk())
         {
             writing_ = false;
             return synced;
         }
     }
-    const std::uint64_t version = FrameNumber(wal_->CommittedEnd() - 1);
     std::vector<PageId> changed;
     changed.reserve(pages.size());
     for (const auto &[id, frame] : pages)
@@ -422,39 +421,71 @@ Result<std::uint64_t> PageStore::Publish(Snapshot snapshot,
     return version;
 }
 
-Status PageStore::SyncLog()
+Result<std::uint64_t> PageStore::SyncLog()
 {
-    const std::lock_guard lock(mutex_);
-    const Status synced = SyncLocked();
-    const bool lost = std::exchange(lost_unsynced_, false);
-    return lost ? failure_ : synced;
+    std::unique_lock lock(mutex_);
+    const std::uint64_t target = latest_;
+    if (target > durable_ && failure_.IsOk())
+    {
+        // Every frame of the commits up to `target` was written as its commit was (Wal::Append
+        // writes a commit frame at once), so syncing the file covers them, also while the writer
+        // appends more frames to it.
+        lock.unlock();
+        const Status synced = wal_->SyncWritten();
+        lock.lock();
+        if (synced.IsOk())
+        {
+            durable_ = std::max(durable_, target);
+            ++log_syncs_;
+        }
+        else if (failure_.IsOk())
+        {
+            static_cast<void>(SyncFailed(synced));
+        }
+    }
+    if (std::exchange(lost_unsynced_, false))
+    {
+        return failure_;
+    }
+    return durable_;
 }
 
 bool PageStore::HasUnsyncedCommits() const
 {
     const std::lock_guard lock(mutex_);
-    return unsynced_;
+    return durable_ < latest_;
 }
 
-Status PageStore::SyncLocked()
+std::uint64_t PageStore::Durable() const
 {
-    if (!unsynced_)
+    const std::lock_guard lock(mutex_);
+    return durable_;
+}
+
+Status PageStore::SyncLocked(std::uint64_t through)
+{
+    if (through <= durable_)
     {
         return Status::Ok();
     }
-    // Either way the commits are dealt with: synced, or of unknown fate with the store stopped.
-    unsynced_ = false;
     if (Status synced = wal_->Sync(); !synced.IsOk())
     {
-        lost_unsynced_ = true;
-        failure_ = Status(ErrorCode::kIoError,
-                          "an I/O error left it unknown whether a commit reached the disk; "
-                          "close the database and open it again (" +
-                              synced.Message() + ")");
-        return failure_;
+        return SyncFailed(synced);
     }
+    durable_ = through;
     ++log_syncs_;
     return Status::Ok();
+}
+
+Status PageStore::SyncFailed(const Status &synced)
+{
+    // The commits waiting for it are of unknown fate: the store stops.
+    lost_unsynced_ = true;
+    failure_ = Status(ErrorCode::kIoError,
+                      "an I/O error left it unknown whether a commit reached the disk; "
+                      "close the database and open it again (" +
+                          synced.Message() + ")");
+    return failure_;
 }
 
 void PageStore::EndWrite()
@@ -492,7 +523,7 @@ Status PageStore::CheckpointLocked()
 {
     MAPSQL_RETURN_IF_ERROR(failure_);
     // The database file mustn't get a commit the log doesn't yet hold for sure.
-    MAPSQL_RETURN_IF_ERROR(SyncLocked());
+    MAPSQL_RETURN_IF_ERROR(SyncLocked(latest_));
     std::uint64_t target = latest_;
     if (!readers_.empty())
     {

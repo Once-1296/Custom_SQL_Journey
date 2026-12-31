@@ -15,6 +15,8 @@
 // defers syncs must let nothing that saw such a commit leave the process before SyncLog succeeds
 // (the server holds its answers until then: server/server.h). Everyone else is kept from seeing
 // one early: a snapshot taken without deferring syncs the log first, as a checkpoint does.
+// SyncLog syncs without the store's lock, so a writer can commit while it runs (the server
+// executes the next requests meanwhile); Durable() says how far the syncs have reached.
 //
 // Thread-safe: every method takes the store's lock.
 
@@ -109,11 +111,16 @@ public:
                                   std::span<const std::pair<PageId, std::uint64_t>> pages,
                                   bool sync = true);
     // Syncs the log if commits were published without their syncs since it last was: one sync
-    // for all of them. Fails if that sync, or any since the last SyncLog (a checkpoint's, say),
-    // failed with such commits waiting: their fate is unknown, and the store has stopped, as a
-    // failed Publish stops it.
-    Status SyncLog();
+    // for all of them, made without the store's lock, so other threads go on reading, writing
+    // and committing meanwhile (commits published during it may wait for the next). Returns the
+    // version every commit up to which is now on the disk (Durable()). Fails if that sync, or any
+    // since the last SyncLog (a checkpoint's, say), failed with such commits waiting: their fate
+    // is unknown, and the store has stopped, as a failed Publish stops it.
+    Result<std::uint64_t> SyncLog();
     bool HasUnsyncedCommits() const;
+    // The version up to which every commit is on the disk: Latest() unless commits published
+    // without their syncs wait for one.
+    std::uint64_t Durable() const;
     // Ends the writing without committing: the frames written since BeginWrite are forgotten.
     void EndWrite();
 
@@ -139,8 +146,11 @@ private:
     // The frame holding page `id` at version `version`, or 0 for the database file's.
     std::uint64_t FrameAt(PageId id, std::uint64_t version) const;
     Status CheckpointLocked();
-    // Syncs the log if unsynced_; a failure stops the store.
-    Status SyncLocked();
+    // Syncs the log if commits up to version `through` aren't durable yet; a failure stops the
+    // store.
+    Status SyncLocked(std::uint64_t through);
+    // A failed sync with commits of unknown fate: the store stops.
+    Status SyncFailed(const Status &synced);
     void EndReadLocked(Snapshot snapshot);
     // Truncates `file` to `page_count` pages if it is longer.
     static Status ShrinkTo(PageFile &file, std::uint32_t page_count);
@@ -153,8 +163,8 @@ private:
     PageStoreOptions options_;
     std::uint32_t page_size_;
     Status failure_;
-    bool unsynced_ = false;      // commits were published without their syncs
-    bool lost_unsynced_ = false; // a sync failed with such commits waiting, since SyncLog
+    std::uint64_t durable_ = 0;  // commits up to this version are synced (see Durable)
+    bool lost_unsynced_ = false; // a sync failed with commits waiting, since SyncLog
     std::uint64_t log_syncs_ = 0;
 
     // Frame numbers count from 1 and never repeat: the log's frame `index` is number

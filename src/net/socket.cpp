@@ -231,6 +231,41 @@ Result<Socket> Socket::Connect(const std::string &host, std::uint16_t port)
     return last;
 }
 
+Result<std::pair<Socket, Socket>> Socket::Pair()
+{
+    MAPSQL_RETURN_IF_ERROR(StartNetwork());
+#ifdef _WIN32
+    // No socketpair: connect to a listener on a free loopback port, and make sure the
+    // connection accepted is this one (another program on the machine could connect first).
+    MAPSQL_ASSIGN_OR_RETURN(Socket listener, Listen("127.0.0.1", 0));
+    MAPSQL_ASSIGN_OR_RETURN(const std::uint16_t port, listener.LocalPort());
+    MAPSQL_ASSIGN_OR_RETURN(Socket first, Connect("127.0.0.1", port));
+    MAPSQL_ASSIGN_OR_RETURN(const std::uint16_t first_port, first.LocalPort());
+    sockaddr_in where{};
+    AddressSize size = sizeof(where);
+    const RawHandle raw = ::accept(static_cast<RawHandle>(listener.handle_),
+                                   reinterpret_cast<sockaddr *>(&where), &size);
+    if (raw == kInvalid)
+    {
+        return Failed("can't make a pair of sockets");
+    }
+    Socket second(static_cast<Handle>(raw));
+    if (ntohs(where.sin_port) != first_port || where.sin_addr.s_addr != htonl(INADDR_LOOPBACK))
+    {
+        return Status(ErrorCode::kIoError,
+                      "can't make a pair of sockets: another connection came first");
+    }
+    return std::pair<Socket, Socket>(std::move(first), std::move(second));
+#else
+    int raw[2];
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, raw) != 0)
+    {
+        return Failed("can't make a pair of sockets");
+    }
+    return std::pair<Socket, Socket>(Socket(raw[0]), Socket(raw[1]));
+#endif
+}
+
 Result<std::uint16_t> Socket::LocalPort() const
 {
     sockaddr_in where{};

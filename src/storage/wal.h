@@ -59,6 +59,10 @@ public:
     Status Read(std::uint64_t index, PageId id, std::span<std::byte> out);
     // Writes the waiting frames, then syncs the file.
     Status Sync();
+    // Syncs what is written so far without writing the waiting frames. Unlike everything else
+    // here it may run on another thread while the writer appends (the page store's SyncLog):
+    // it touches nothing but the file's sync.
+    Status SyncWritten() { return file_->Sync(); }
     // Writes the waiting frames. Before a commit frame, this tells a failed earlier frame (the
     // transaction can go on) from a failed commit frame (which may have reached the disk).
     Status WriteWaiting();
