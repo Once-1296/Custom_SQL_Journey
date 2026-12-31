@@ -347,8 +347,9 @@ bool BTree::LastLeafHolds(std::span<const std::byte> page)
     return last_.known;
 }
 
-Status BTree::VisitRange(std::string_view start, std::optional<std::string_view> stop,
-                         const std::function<void(std::uint64_t)> &visit)
+template <typename Visit>
+Status BTree::VisitEntries(std::string_view start, std::optional<std::string_view> stop,
+                           const Visit &visit)
 {
     // Past the largest key, there's nothing to visit (a new key's uniqueness check, in order).
     if (last_.known && last_.key < start)
@@ -388,13 +389,25 @@ Status BTree::VisitRange(std::string_view start, std::optional<std::string_view>
                     done = true;
                     return false;
                 }
-                visit(value);
+                visit(key, value);
                 return true;
             },
             from.index, from.offset));
         leaf = LoadPageId(data.data() + kNodeLinkOffset);
     }
     return Status::Ok();
+}
+
+Status BTree::VisitRange(std::string_view start, std::optional<std::string_view> stop,
+                         const std::function<void(std::uint64_t)> &visit)
+{
+    return VisitEntries(start, stop, [&](std::string_view, std::uint64_t value) { visit(value); });
+}
+
+Status BTree::VisitRangeWithKeys(std::string_view start, std::optional<std::string_view> stop,
+                                 const std::function<void(std::string_view, std::uint64_t)> &visit)
+{
+    return VisitEntries(start, stop, visit);
 }
 
 Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)

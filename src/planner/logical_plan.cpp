@@ -42,6 +42,21 @@ void Explain(const LogicalPlan &plan, int depth, std::string &out)
     }
 }
 
+// For EXPLAIN: how an index hands on its rows.
+std::string IndexOrderText(IndexOrder order)
+{
+    switch (order)
+    {
+    case IndexOrder::kRowId:
+        return "";
+    case IndexOrder::kForward:
+        return " IN ORDER";
+    case IndexOrder::kBackward:
+        return " IN REVERSE ORDER";
+    }
+    return "";
+}
+
 } // namespace
 
 LogicalPlan::LogicalPlan(const LogicalPlan &other) : kind_(other.kind_)
@@ -193,7 +208,7 @@ std::string IndexAccess::ToString(const Table &table) const
     {
         text += (i > 0 ? ", " : "") + parts[i];
     }
-    return text + ")";
+    return text + ")" + IndexOrderText(order);
 }
 
 ValuesPlan::ValuesPlan(std::vector<ExprList> rows, std::vector<LogicalType> types,
@@ -388,7 +403,11 @@ std::string JoinPlan::Describe() const
     }
     if (lookup_index_ != nullptr)
     {
-        text += " USING INDEX " + lookup_index_->Schema().name;
+        text += " USING INDEX " + lookup_index_->Schema().name + IndexOrderText(lookup_order_);
+        if (lookup_cap_ > 0)
+        {
+            text += ", FIRST " + std::to_string(lookup_cap_) + " EACH";
+        }
     }
     return text;
 }
@@ -420,6 +439,10 @@ std::string SortPlan::Describe() const
         {
             text += key.nulls_first ? " NULLS FIRST" : " NULLS LAST";
         }
+    }
+    if (sorted_prefix_ > 0)
+    {
+        text += " (" + std::to_string(sorted_prefix_) + " IN ORDER)";
     }
     return text;
 }

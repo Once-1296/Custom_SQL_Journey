@@ -68,6 +68,9 @@ public:
     // order, reading the pages in place: what an index lookup needs, without a cursor.
     Status VisitRange(std::string_view start, std::optional<std::string_view> stop,
                       const std::function<void(std::uint64_t)> &visit);
+    // The same, `visit` also given each key (valid only during the call).
+    Status VisitRangeWithKeys(std::string_view start, std::optional<std::string_view> stop,
+                              const std::function<void(std::string_view, std::uint64_t)> &visit);
 
     // A position in the tree, reading its entries in order. It holds a copy of one leaf, so the
     // tree must not change while one is in use, and it must not outlive this BTree object.
@@ -161,6 +164,9 @@ private:
         std::size_t count = 0;
     };
     Result<InPlace> FindInLeaf(std::string_view key);
+    template <typename Visit>
+    Status VisitEntries(std::string_view start, std::optional<std::string_view> stop,
+                        const Visit &visit);
     Status WriteNode(PageId page, const Node &node);
     std::size_t Usable() const noexcept;
     std::size_t Bytes(const Node &node) const noexcept;

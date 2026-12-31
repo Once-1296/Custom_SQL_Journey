@@ -207,7 +207,8 @@ Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
 }
 
 Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<KeyBound> &low,
-                            const std::optional<KeyBound> &high, std::vector<RowId> &rows)
+                            const std::optional<KeyBound> &high, std::vector<RowId> &rows,
+                            std::vector<std::uint32_t> *runs)
 {
     // NULL equals nothing and bounds nothing.
     for (const Value &value : equal)
@@ -279,8 +280,27 @@ Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<Ke
     {
         stop = PrefixEnd(*stop);
     }
-    return tree_.VisitRange(start, stop ? std::optional<std::string_view>(*stop) : std::nullopt,
-                            [&](std::uint64_t value) { rows.push_back(RowId(value)); });
+    const std::optional<std::string_view> until =
+        stop ? std::optional<std::string_view>(*stop) : std::nullopt;
+    if (runs == nullptr)
+    {
+        return tree_.VisitRange(start, until,
+                                [&](std::uint64_t value) { rows.push_back(RowId(value)); });
+    }
+    std::string last; // the key of the run so far, without its row ID
+    bool first = true;
+    const auto visit = [&](std::string_view key, std::uint64_t value)
+    {
+        const std::string_view values = key.substr(0, key.size() >= 8 ? key.size() - 8 : 0);
+        if (first || values != last)
+        {
+            runs->push_back(static_cast<std::uint32_t>(rows.size()));
+            last.assign(values);
+            first = false;
+        }
+        rows.push_back(RowId(value));
+    };
+    return tree_.VisitRangeWithKeys(start, until, visit);
 }
 
 // ----- Hash -----------------------------------------------------------------------------------

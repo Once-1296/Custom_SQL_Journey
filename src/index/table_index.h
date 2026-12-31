@@ -125,8 +125,11 @@ public:
                                     const std::optional<KeyBound> &low = std::nullopt,
                                     const std::optional<KeyBound> &high = std::nullopt);
     // The same rows, appended to `rows`: a scan run again and again keeps one vector for them.
+    // With `runs`, also appends the position in `rows` of each row whose key differs from the
+    // one before it (rows of one key, which differ only in their IDs, are a run).
     Status FindInto(std::span<const Value> equal, const std::optional<KeyBound> &low,
-                    const std::optional<KeyBound> &high, std::vector<RowId> &rows);
+                    const std::optional<KeyBound> &high, std::vector<RowId> &rows,
+                    std::vector<std::uint32_t> *runs = nullptr);
 
 private:
     friend class TableIndex;

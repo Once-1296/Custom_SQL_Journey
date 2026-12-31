@@ -2155,6 +2155,247 @@ void ChooseIndexJoins(LogicalPlan &plan)
     join->SetLookupIndex(LookupIndexFor(*scan, *join->Condition(), join->Child(0).Bindings()));
 }
 
+// ----- Index order ----------------------------------------------------------------------------
+//
+// A top-N (a sort under a LIMIT) whose first keys are the columns a B+tree index orders the rows
+// by, after those its lookup pins, needn't read every row: read in the index's order, the rows
+// come sorted on those keys, and once the top-N holds its rows, the first row past the last of
+// them on those keys means every later one is too. The sort stays (later keys break ties).
+// Two shapes gain:
+//
+// - The sort reads (through projections, filters and the left side of index joins, which keep
+//   their input's order) a scan that pins the index's first columns: the scan reads its rows in
+//   index order, its first batch the LIMIT's size, and the sort stops early (SortedPrefix).
+// - The sort reads (through projections only, which keep every row) an inner index join whose
+//   right side's index orders by the sort's keys after the looked-up columns, and whose
+//   condition is just those lookups: each left row's matches are taken in that order and only
+//   the first LIMIT of them, with the rows tied with the last: no other can be among the first
+//   LIMIT of the join (a feed's latest posts of each followee). The right side must have no
+//   filters of its own, which could drop rows the count took.
+
+// How many of the sort keys `keys` (table columns, for the sort keys whose expression is a
+// column) an index gives in order after its first `pinned` columns, and in which direction.
+// A key on a pinned column is constant there and matches too. 0 if the order doesn't serve.
+std::size_t KeysInIndexOrder(const IndexSchema &schema, std::size_t pinned,
+                             const std::vector<ColumnBinding> &keys,
+                             const std::vector<SortKey> &sort_keys, IndexOrder &order)
+{
+    std::size_t next = pinned;
+    std::size_t matched = 0;
+    std::optional<bool> backward;
+    for (std::size_t i = 0; i < keys.size(); ++i)
+    {
+        const std::uint32_t column = keys[i].column;
+        const auto pinned_end = schema.columns.begin() + static_cast<std::ptrdiff_t>(pinned);
+        if (std::find(schema.columns.begin(), pinned_end, column) != pinned_end)
+        {
+            matched = i + 1;
+            continue;
+        }
+        const SortKey &key = sort_keys[i];
+        // The index sorts NULL as the smallest value: first ascending, last descending.
+        if (next >= schema.columns.size() || schema.columns[next] != column ||
+            key.nulls_first == key.descending)
+        {
+            break;
+        }
+        const bool descending_column = next < schema.descending.size() && schema.descending[next];
+        const bool back = key.descending != descending_column;
+        if (backward && *backward != back)
+        {
+            break;
+        }
+        backward = back;
+        ++next;
+        matched = i + 1;
+    }
+    if (!backward)
+    {
+        return 0;
+    }
+    order = *backward ? IndexOrder::kBackward : IndexOrder::kForward;
+    return matched;
+}
+
+// The number of the index's first columns an equality of `condition` with `left` gives, and
+// whether every part of the condition is one of those equalities.
+std::size_t LookedUpColumns(const IndexSchema &schema, const ScanPlan &scan,
+                            const BoundExpr &condition, const std::vector<ColumnBinding> &left,
+                            bool &only_lookups)
+{
+    std::vector<ExprPtr> parts;
+    SplitConjunction(condition.Clone(), parts);
+    std::vector<std::uint32_t> keyed;
+    for (const ExprPtr &part : parts)
+    {
+        const auto *equal = dyn_cast<BoundBinary>(part.get());
+        if (equal == nullptr || equal->Op() != BinaryOp::kEqual)
+        {
+            continue;
+        }
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            const auto *ref = dyn_cast<BoundColumnRef>(&equal->Child(side));
+            const BindingSet used = Used(equal->Child(1 - side));
+            if (ref != nullptr && ref->Depth() == 0 && ref->Binding().table == scan.TableIndex() &&
+                !used.empty() && Covers(left, used) && !HasSubquery(equal->Child(1 - side)))
+            {
+                keyed.push_back(ref->Binding().column);
+                break;
+            }
+        }
+    }
+    std::size_t length = 0;
+    while (length < schema.columns.size() &&
+           std::find(keyed.begin(), keyed.end(), schema.columns[length]) != keyed.end())
+    {
+        ++length;
+    }
+    only_lookups = parts.size() == length && keyed.size() == length;
+    return length;
+}
+
+// The first of `keys` that are columns of the scan's table.
+void KeepScanKeys(std::vector<ColumnBinding> &keys, const ScanPlan &scan)
+{
+    const auto other = std::find_if(keys.begin(), keys.end(), [&](const ColumnBinding &key)
+                                    { return key.table != scan.TableIndex(); });
+    keys.erase(other, keys.end());
+}
+
+void OrderSort(SortPlan &sort, std::uint64_t wanted)
+{
+    std::vector<ColumnBinding> keys;
+    for (const SortKey &key : sort.Keys())
+    {
+        const auto *ref = dyn_cast<BoundColumnRef>(key.expr.get());
+        if (ref == nullptr || ref->Depth() != 0)
+        {
+            break;
+        }
+        keys.push_back(ref->Binding());
+    }
+    bool every_row = true; // whether each row below reaches the sort
+    LogicalPlan *node = &sort.MutableChild(0);
+    while (!keys.empty())
+    {
+        if (auto *project = dyn_cast<ProjectPlan>(node))
+        {
+            for (std::size_t i = 0; i < keys.size(); ++i)
+            {
+                const auto *ref = keys[i].table == project->TableIndex()
+                                      ? dyn_cast<BoundColumnRef>(&project->Exprs()[keys[i].column])
+                                      : nullptr;
+                if (ref == nullptr || ref->Depth() != 0)
+                {
+                    keys.resize(i);
+                    break;
+                }
+                keys[i] = ref->Binding();
+            }
+            node = &node->MutableChild(0);
+            continue;
+        }
+        if (isa<FilterPlan>(node))
+        {
+            every_row = false;
+            node = &node->MutableChild(0);
+            continue;
+        }
+        if (auto *join = dyn_cast<JoinPlan>(node))
+        {
+            if (join->LookupIndex() == nullptr || join->BuildLeft() ||
+                join->Join() == JoinKind::kRight || join->Join() == JoinKind::kFull ||
+                join->Join() == JoinKind::kCross)
+            {
+                return;
+            }
+            const std::vector<ColumnBinding> left = join->Child(0).Bindings();
+            std::size_t on_left = 0;
+            while (on_left < keys.size() &&
+                   std::find(left.begin(), left.end(), keys[on_left]) != left.end())
+            {
+                ++on_left;
+            }
+            if (on_left > 0)
+            {
+                keys.resize(on_left);
+                every_row = false;
+                node = &node->MutableChild(0);
+                continue;
+            }
+            const auto *scan = dyn_cast<ScanPlan>(&join->Child(1));
+            TableIndex *index = join->LookupIndex();
+            if (!every_row || join->Join() != JoinKind::kInner || scan == nullptr ||
+                !scan->Filters().Get().empty() || !isa<BTreeIndex>(index))
+            {
+                return;
+            }
+            KeepScanKeys(keys, *scan);
+            const IndexSchema &schema = index->Schema();
+            bool only_lookups = false;
+            const std::size_t looked_up =
+                LookedUpColumns(schema, *scan, *join->Condition(), left, only_lookups);
+            IndexOrder order = IndexOrder::kRowId;
+            const std::size_t in_order =
+                KeysInIndexOrder(schema, looked_up, keys, sort.Keys(), order);
+            // Ties are told apart by the whole key, so the keys must reach its last column.
+            std::size_t covered = looked_up;
+            for (std::size_t i = 0; i < in_order; ++i)
+            {
+                const auto end = schema.columns.begin() + static_cast<std::ptrdiff_t>(looked_up);
+                covered += std::find(schema.columns.begin(), end, keys[i].column) == end ? 1u : 0u;
+            }
+            if (only_lookups && looked_up > 0 && in_order > 0 && covered == schema.columns.size())
+            {
+                join->SetLookupOrder(order, wanted);
+            }
+            return;
+        }
+        if (auto *scan = dyn_cast<ScanPlan>(node))
+        {
+            std::optional<IndexAccess> &access = scan->MutableAccess();
+            if (!access || !isa<BTreeIndex>(access->index) || access->in.size() > 0)
+            {
+                return;
+            }
+            KeepScanKeys(keys, *scan);
+            IndexOrder order = IndexOrder::kRowId;
+            const std::size_t in_order = KeysInIndexOrder(
+                access->index->Schema(), access->equal.size(), keys, sort.Keys(), order);
+            if (in_order > 0)
+            {
+                access->order = order;
+                access->first_rows = wanted;
+                sort.SetSortedPrefix(in_order);
+            }
+            return;
+        }
+        return;
+    }
+}
+
+// Finds the top-Ns: sorts under a LIMIT, through projections (as the executor's top-N does).
+void UseIndexOrder(LogicalPlan &plan)
+{
+    if (const auto *limit = dyn_cast<LimitPlan>(&plan); limit != nullptr && limit->Limit())
+    {
+        LogicalPlan *below = &plan.MutableChild(0);
+        while (isa<ProjectPlan>(below))
+        {
+            below = &below->MutableChild(0);
+        }
+        if (auto *sort = dyn_cast<SortPlan>(below))
+        {
+            OrderSort(*sort, *limit->Limit() + limit->Offset());
+        }
+    }
+    for (const PlanPtr &child : plan.Children())
+    {
+        UseIndexOrder(*child);
+    }
+}
+
 } // namespace
 
 PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
@@ -2173,6 +2414,7 @@ PlanPtr Optimize(PlanPtr plan, const OptimizeOptions &options)
     {
         ChooseIndexJoins(*plan);
         ChooseIndexes(*plan);
+        UseIndexOrder(*plan);
     }
     Prune(*plan, AllOf(*plan));
     return plan;

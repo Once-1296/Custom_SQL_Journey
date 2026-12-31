@@ -333,6 +333,7 @@ public:
             found_.reset();
         }
         next_found_ = 0;
+        found_batch_ = kFoundBatch;
         zone_map_ = nullptr;
         zones_.clear();
         covered_ = nullptr;
@@ -523,6 +524,11 @@ public:
         return Status::Ok();
     }
     const Selection &Kept() const noexcept { return selection_; }
+    // Whether ReadRows may drop rows: filters, or key filters from hash joins above.
+    bool MayDropRows() const noexcept
+    {
+        return !plan_.Filters().Get().empty() || !key_filters_.empty();
+    }
 
     bool AddKeyFilter(ColumnBinding binding, const KeyFilter *filter) override
     {
@@ -547,7 +553,10 @@ public:
         {
             while (next_found_ < found_->size())
             {
-                const std::size_t count = std::min(kFoundBatch, found_->size() - next_found_);
+                const std::size_t count = std::min(found_batch_, found_->size() - next_found_);
+                // In index order under a top-N: the LIMIT's rows and one more first (the sort
+                // may need no more), then twice as many each time it asks again.
+                found_batch_ = std::min(kFoundBatch, found_batch_ * 2);
                 const std::span<const RowId> ids(found_->data() + next_found_, count);
                 // Straight into the batch's vectors. An index only holds live rows (a delete
                 // removes its entries first), so a scan that needs no column of them, such as
@@ -848,9 +857,23 @@ private:
             }
             MAPSQL_RETURN_IF_ERROR(find(low, high));
         }
-        // In ID order, as a full scan would give them.
-        std::sort(ids.begin(), ids.end());
-        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+        switch (access.order)
+        {
+        case IndexOrder::kRowId: // as a full scan would give them
+            std::sort(ids.begin(), ids.end());
+            ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+            break;
+        case IndexOrder::kForward: // one range of a B+tree: in key order, each row once
+            break;
+        case IndexOrder::kBackward:
+            std::reverse(ids.begin(), ids.end());
+            break;
+        }
+        if (access.order != IndexOrder::kRowId && access.first_rows > 0)
+        {
+            found_batch_ = static_cast<std::size_t>(
+                std::min<std::uint64_t>(access.first_rows + 1, kFoundBatch));
+        }
         found_.emplace(std::move(ids));
         return Status::Ok();
     }
@@ -871,6 +894,7 @@ private:
     std::vector<RowId> spare_ids_;            // found_'s memory between runs
     std::vector<Value> equal_;                // an index access's key values, kept for the same
     std::size_t next_found_ = 0;
+    std::size_t found_batch_ = kFoundBatch; // how many of them the next batch reads
     const ZoneMapIndex *zone_map_ = nullptr;
     std::vector<Zone> zones_;
 };
@@ -1437,10 +1461,12 @@ public:
 
 private:
     // Orders row `a` of keys `x` against row `b` of keys `y`: negative if it comes first.
+    // Only the first `keys` keys, when given.
     int Before(const std::vector<const Vector *> &x, std::size_t a,
-               const std::vector<const Vector *> &y, std::size_t b) const noexcept
+               const std::vector<const Vector *> &y, std::size_t b,
+               std::size_t keys = static_cast<std::size_t>(-1)) const noexcept
     {
-        for (std::size_t k = 0; k < x.size(); ++k)
+        for (std::size_t k = 0; k < std::min(keys, x.size()); ++k)
         {
             const SortKey &key = plan_.Keys()[k];
             const bool a_null = x[k]->IsNull(a);
@@ -1465,8 +1491,11 @@ private:
     // Keeps the first `count` rows in the sort's order (ties in input order, as the full sort
     // has them) while reading: a batch's row that doesn't come before the last of those kept is
     // dropped at once; when twice `count` are kept, the kept rows are sorted and cut to `count`.
+    // An input already in order on the first keys (SortPlan::SortedPrefix) is read only until
+    // a row comes after the last kept on those keys: every row after it does too.
     Status InitTopN(std::size_t count)
     {
+        const std::size_t prefix = plan_.SortedPrefix();
         PrepareChunk(kept_, child_->Types());
         kept_keys_.clear();
         for (const SortKey &key : plan_.Keys())
@@ -1503,23 +1532,29 @@ private:
                     taken.push_back(static_cast<std::uint32_t>(row));
                 }
             }
-            if (taken.empty())
+            if (!taken.empty())
             {
-                continue;
+                for (std::size_t c = 0; c < kept_.columns.size(); ++c)
+                {
+                    AppendRows(kept_.columns[c], batch_.columns[c], taken);
+                }
+                for (std::size_t k = 0; k < kept_keys_.size(); ++k)
+                {
+                    AppendRows(kept_keys_[k], *keys[k], taken);
+                }
+                kept_.size += taken.size();
+                if (kept_.size >= 2 * count || (!last && kept_.size >= count) ||
+                    (prefix > 0 && kept_.size >= count))
+                {
+                    Cut(count, kept_keys);
+                    last = kept_.size - 1;
+                }
             }
-            for (std::size_t c = 0; c < kept_.columns.size(); ++c)
+            // The batch's last row is the furthest on the ordered keys of all read so far.
+            if (prefix > 0 && last && batch_.size > 0 &&
+                Before(keys, batch_.size - 1, kept_keys, *last, prefix) > 0)
             {
-                AppendRows(kept_.columns[c], batch_.columns[c], taken);
-            }
-            for (std::size_t k = 0; k < kept_keys_.size(); ++k)
-            {
-                AppendRows(kept_keys_[k], *keys[k], taken);
-            }
-            kept_.size += taken.size();
-            if (kept_.size >= 2 * count || (!last && kept_.size >= count))
-            {
-                Cut(count, kept_keys);
-                last = kept_.size - 1;
+                break;
             }
         }
         Cut(count, kept_keys);
@@ -3009,6 +3044,14 @@ private:
         }
         lookup_ = index;
         lookup_types_ = std::move(types);
+        // In order (and capped) only as planned: a B+tree, every row of the right side kept.
+        lookup_order_ = plan_.LookupOrder();
+        lookup_cap_ = plan_.LookupCap();
+        if (!isa<BTreeIndex>(index) || (lookup_cap_ > 0 && scan.MayDropRows()))
+        {
+            lookup_order_ = IndexOrder::kRowId;
+            lookup_cap_ = 0;
+        }
         key_exprs_ = std::move(parts); // keeps the probe keys' expressions alive
         probe_keys_ = std::move(keys);
         residual_ = plan_.Condition()->Clone();
@@ -3049,7 +3092,14 @@ private:
             {
                 continue; // a NULL key, or one no row's column can equal, matches nothing
             }
-            MAPSQL_RETURN_IF_ERROR(ScanOperator::FindKey(*lookup_, key, lookup_ids_));
+            if (lookup_order_ != IndexOrder::kRowId)
+            {
+                MAPSQL_RETURN_IF_ERROR(FindInOrder(key));
+            }
+            else
+            {
+                MAPSQL_RETURN_IF_ERROR(ScanOperator::FindKey(*lookup_, key, lookup_ids_));
+            }
             lookup_owners_.resize(lookup_ids_.size(), static_cast<std::uint32_t>(row));
         }
         PrepareChunk(looked_, build_->Types());
@@ -3093,6 +3143,47 @@ private:
                 ++i;
             }
             looked_end_[owner] = static_cast<std::uint32_t>(i);
+        }
+        return Status::Ok();
+    }
+
+    // Appends to lookup_ids_ the rows of `key` in the plan's index order, only the first
+    // LookupCap() of them and those tied with the last (JoinPlan::SetLookupOrder).
+    Status FindInOrder(const std::vector<Value> &key)
+    {
+        std::vector<RowId> &ids = ordered_ids_;
+        std::vector<std::uint32_t> &runs = ordered_runs_;
+        ids.clear();
+        runs.clear();
+        MAPSQL_RETURN_IF_ERROR(
+            cast<BTreeIndex>(lookup_)->FindInto(key, std::nullopt, std::nullopt, ids, &runs));
+        const std::size_t n = ids.size();
+        std::size_t begin = 0;
+        std::size_t end = n;
+        if (lookup_cap_ > 0 && n > lookup_cap_)
+        {
+            const auto cap = static_cast<std::size_t>(lookup_cap_);
+            // The run (rows of one key) holding the last row the cap takes, kept whole.
+            const std::size_t last = lookup_order_ == IndexOrder::kBackward ? n - cap : cap - 1;
+            const auto run = std::upper_bound(runs.begin(), runs.end(), last) - 1;
+            if (lookup_order_ == IndexOrder::kBackward)
+            {
+                begin = *run;
+            }
+            else
+            {
+                end = run + 1 < runs.end() ? *(run + 1) : n;
+            }
+        }
+        if (lookup_order_ == IndexOrder::kBackward)
+        {
+            lookup_ids_.insert(lookup_ids_.end(), ids.rbegin(),
+                               ids.rbegin() + static_cast<std::ptrdiff_t>(n - begin));
+        }
+        else
+        {
+            lookup_ids_.insert(lookup_ids_.end(), ids.begin(),
+                               ids.begin() + static_cast<std::ptrdiff_t>(end));
         }
         return Status::Ok();
     }
@@ -3670,6 +3761,10 @@ private:
     std::vector<Value> lookup_key_;
     std::vector<RowId> lookup_ids_;
     std::vector<std::uint32_t> lookup_owners_; // the probe row of each ID
+    IndexOrder lookup_order_ = IndexOrder::kRowId;
+    std::uint64_t lookup_cap_ = 0;
+    std::vector<RowId> ordered_ids_; // FindInOrder's rows of one key, and where its runs start
+    std::vector<std::uint32_t> ordered_runs_;
     DataChunk lookup_batch_;
     DataChunk looked_;
     std::vector<std::uint32_t> looked_owner_;

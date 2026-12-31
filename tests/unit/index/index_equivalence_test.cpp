@@ -342,5 +342,40 @@ TEST(IndexFindTest, ABTreeFindsExactlyTheRowsWithinItsBounds)
     }
 }
 
+// For an index join that takes only each key's first rows (and the rows tied with the last), a
+// B+tree reports where each run of rows with one key starts, in key order.
+TEST(IndexFindTest, ABTreeReportsWhereEachKeyStarts)
+{
+    std::unique_ptr<Database> database = Database::InMemory().Value();
+    Table &table = *database
+                        ->CreateTable({"t",
+                                       {{"x", LogicalType::Integer(), false, std::nullopt},
+                                        {"y", LogicalType::Integer(), false, std::nullopt}}},
+                                      RowLayout(2))
+                        .Value();
+    // Rows 0 to 7, as (x, y).
+    for (const auto &[x, y] : std::vector<std::pair<int, int>>{
+             {1, 30}, {1, 10}, {2, 10}, {1, 30}, {1, 20}, {1, 10}, {1, 30}, {1, 40}})
+    {
+        ASSERT_TRUE(table.Insert(std::vector<Value>{Value::Integer(x), Value::Integer(y)}).IsOk());
+    }
+    ASSERT_TRUE(
+        database->CreateIndex("t", {"by_x_y", IndexKind::kBTree, false, {0, 1}, {false, false}})
+            .IsOk());
+    auto *index = cast<BTreeIndex>(table.FindIndex("by_x_y"));
+    std::vector<RowId> rows;
+    std::vector<std::uint32_t> runs;
+    const std::vector<Value> x = {Value::Integer(1)};
+    ASSERT_TRUE(index->FindInto(x, std::nullopt, std::nullopt, rows, &runs).IsOk());
+    std::vector<std::uint64_t> ids;
+    for (const RowId row : rows)
+    {
+        ids.push_back(row.Value());
+    }
+    // y = 10: rows 1, 5; y = 20: row 4; y = 30: rows 0, 3, 6; y = 40: row 7.
+    EXPECT_EQ(ids, (std::vector<std::uint64_t>{1, 5, 4, 0, 3, 6, 7}));
+    EXPECT_EQ(runs, (std::vector<std::uint32_t>{0, 2, 3, 6}));
+}
+
 } // namespace
 } // namespace mapsql

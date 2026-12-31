@@ -1,0 +1,250 @@
+# A top-N (ORDER BY ... LIMIT) whose first keys an index orders the rows by, after the
+# columns it pins, reads the rows in the index's order and stops once the rest can't be
+# among the first (planner/optimizer.h, "Index order"); an index join under one takes
+# only each row's first matches. The answers must be a full sort's: the expected rows are
+# SQLite's. EXPLAIN shows IN ORDER, IN REVERSE ORDER and FIRST n EACH.
+
+statement ok
+CREATE TABLE d (v INTEGER)
+
+statement ok
+INSERT INTO d VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)
+
+statement ok
+CREATE TABLE posts (id INTEGER PRIMARY KEY, author INTEGER, created TEXT, score INTEGER)
+
+statement ok
+INSERT INTO posts SELECT a.v * 1000 + b.v * 100 + c.v * 10 + e.v, (a.v * 1000 + b.v * 100 + c.v * 10 + e.v) % 20, CASE WHEN e.v = 7 THEN NULL ELSE '2024-0' || CAST(1 + (a.v + b.v * 3 + c.v) % 9 AS TEXT) END, (a.v * 7 + b.v * 3 + c.v + e.v) % 11 FROM d a, d b, d c, d e
+
+statement ok
+CREATE INDEX posts_by_author_created ON posts (author, created)
+
+statement ok
+CREATE TABLE notes (id INTEGER PRIMARY KEY, owner INTEGER, at INTEGER, seen INTEGER)
+
+statement ok
+INSERT INTO notes SELECT a.v * 100 + b.v * 10 + c.v, c.v, (a.v * 31 + b.v * 17) % 50, (a.v + b.v) % 2 FROM d a, d b, d c
+
+statement ok
+CREATE INDEX notes_by_owner_at ON notes (owner, at DESC)
+
+statement ok
+CREATE TABLE follows (follower INTEGER, followee INTEGER, PRIMARY KEY (follower, followee))
+
+statement ok
+INSERT INTO follows SELECT a.v, (a.v * 7 + b.v * 3) % 20 FROM d a, d b WHERE b.v < 2 + a.v % 4
+
+statement ok
+CREATE TABLE tags (post INTEGER, tag TEXT, created TEXT)
+
+statement ok
+INSERT INTO tags SELECT id, 't' || CAST(id % 7 AS TEXT), created FROM posts WHERE id % 3 <> 0
+
+statement ok
+CREATE INDEX tags_by_tag_created ON tags (tag, created)
+
+# Read backwards through the index, stopping once the 3 rows are known: ties on created are
+# broken by id, so the rows tied with the last are read too.
+query II
+SELECT id, score FROM posts WHERE author = 7 ORDER BY created DESC, id DESC LIMIT 3
+----
+9987	6
+9967	4
+9947	2
+
+# Forwards, with an OFFSET. NULLs are the smallest values, so they come first ascending.
+query IT
+SELECT id, created FROM posts WHERE author = 7 ORDER BY created, id LIMIT 4 OFFSET 2
+----
+47	NULL
+67	NULL
+87	NULL
+107	NULL
+
+# Descending, NULLs last: the index's NULLs are read last.
+query IT
+SELECT id, created FROM posts WHERE author = 7 ORDER BY created DESC, id LIMIT 4 OFFSET 448
+----
+8967	NULL
+8987	NULL
+9007	NULL
+9027	NULL
+
+# NULLS FIRST descending isn't the index's order: a sort of all the author's rows.
+query IT
+SELECT id, created FROM posts WHERE author = 7 ORDER BY created DESC NULLS FIRST, id LIMIT 4
+----
+7	NULL
+27	NULL
+47	NULL
+67	NULL
+
+# A filter the index doesn't apply drops rows as they are read.
+query IIT
+SELECT id, score, created FROM posts WHERE author = 3 AND score > 6 ORDER BY created DESC, id LIMIT 5
+----
+383	9	2024-09
+523	9	2024-09
+683	7	2024-09
+823	7	2024-09
+2363	10	2024-09
+
+# A range on the ordered column.
+query IT
+SELECT id, created FROM posts WHERE author = 11 AND created >= '2024-05' ORDER BY created, id DESC LIMIT 5
+----
+9871	2024-05
+9711	2024-05
+9571	2024-05
+9411	2024-05
+9271	2024-05
+
+# A key on a column the index pins is constant: the order still serves.
+query IIT
+SELECT id, author, created FROM posts WHERE author = 12 ORDER BY author, created DESC, id LIMIT 3
+----
+152	12	2024-09
+452	12	2024-09
+752	12	2024-09
+
+# An index column stored descending, read forwards for DESC and backwards for ASC.
+query III
+SELECT id, at, seen FROM notes WHERE owner = 4 AND seen = 0 ORDER BY at DESC, id DESC LIMIT 5
+----
+974	48	0
+804	48	0
+284	48	0
+114	48	0
+914	46	0
+
+query II
+SELECT id, at FROM notes WHERE owner = 4 ORDER BY at, id LIMIT 5
+----
+4	0
+174	0
+864	0
+34	1
+724	1
+
+# More rows than the author has: all of them.
+query I
+SELECT count(*) FROM (SELECT id FROM posts WHERE author = 5 ORDER BY created DESC, id LIMIT 1000) AS s
+----
+500
+
+# IN gives several ranges, not one order: sorted as before.
+query II
+SELECT id, author FROM posts WHERE author IN (3, 4) ORDER BY created DESC, id LIMIT 4
+----
+83	3
+84	4
+223	3
+224	4
+
+# Through an index join: the tag's rows come in index order, each looked up in posts.
+query IIT
+SELECT t.post, p.author, t.created FROM tags t JOIN posts p ON p.id = t.post WHERE t.tag = 't3' ORDER BY t.created DESC, t.post DESC LIMIT 6
+----
+9985	5	2024-09
+9824	4	2024-09
+9754	14	2024-09
+9523	3	2024-09
+9383	3	2024-09
+9229	9	2024-09
+
+# A feed: each followee's posts in index order, only the first 7 of each and those tied with
+# the seventh (the index has ties by ID the other way round from the ORDER BY).
+query IIT
+SELECT p.id, p.author, p.created FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 6 ORDER BY p.created DESC, p.id LIMIT 7
+----
+82	2	2024-09
+85	5	2024-09
+88	8	2024-09
+151	11	2024-09
+222	2	2024-09
+225	5	2024-09
+228	8	2024-09
+
+query IIT
+SELECT p.id, p.author, p.created FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 9 ORDER BY p.created, p.id DESC LIMIT 12 OFFSET 3
+----
+9769	9	2024-01
+9766	6	2024-01
+9763	3	2024-01
+9609	9	2024-01
+9606	6	2024-01
+9603	3	2024-01
+9469	9	2024-01
+9466	6	2024-01
+9463	3	2024-01
+9309	9	2024-01
+9306	6	2024-01
+9303	3	2024-01
+
+# A filter on the looked-up rows could drop rows the cap counted: then every row is read.
+query IIT
+SELECT p.id, p.score, p.created FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 6 AND p.score > 8 ORDER BY p.created DESC, p.id DESC LIMIT 4
+----
+9828	9	2024-09
+9688	9	2024-09
+9225	10	2024-09
+9085	10	2024-09
+
+# A condition beyond the lookup's could too.
+query II
+SELECT p.id, p.author FROM follows f JOIN posts p ON p.author = f.followee AND p.score < f.follower WHERE f.follower = 6 ORDER BY p.created DESC, p.id DESC LIMIT 4
+----
+9985	5
+9982	2
+9822	2
+9751	11
+
+# What EXPLAIN shows: the scan's order and the sort's keys it gives, an index join's order
+# and cap, and none of them where the order doesn't serve or the cap could be wrong.
+
+query T
+EXPLAIN SELECT id, score FROM posts WHERE author = 7 ORDER BY created DESC, id DESC LIMIT 3
+----
+Limit 3
+  Project id, score
+    Sort created DESC, id DESC (1 IN ORDER)
+      Project id, score, created
+        Scan posts [id, created, score] USING INDEX posts_by_author_created (author = 7) IN REVERSE ORDER
+
+query T
+EXPLAIN SELECT id, created FROM posts WHERE author = 7 ORDER BY created DESC NULLS FIRST, id LIMIT 4
+----
+Limit 4
+  Sort created DESC NULLS FIRST, id
+    Project id, created
+      Scan posts [id, created] USING INDEX posts_by_author_created (author = 7)
+
+query T
+EXPLAIN SELECT t.post, p.author, t.created FROM tags t JOIN posts p ON p.id = t.post WHERE t.tag = 't3' ORDER BY t.created DESC, t.post DESC LIMIT 6
+----
+Limit 6
+  Sort created DESC, post DESC (1 IN ORDER)
+    Project t.post, p.author, t.created
+      InnerJoin ON (p.id = t.post) USING INDEX posts_pkey
+        Scan tags AS t [post, created] USING INDEX tags_by_tag_created (tag = 't3') IN REVERSE ORDER
+        Scan posts AS p [id, author]
+
+query T
+EXPLAIN SELECT p.id, p.author, p.created FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 6 ORDER BY p.created DESC, p.id LIMIT 7
+----
+Limit 7
+  Sort created DESC, id
+    Project p.id, p.author, p.created
+      InnerJoin ON (p.author = f.followee) USING INDEX posts_by_author_created IN REVERSE ORDER, FIRST 7 EACH
+        Scan follows AS f [followee] USING INDEX follows_pkey (follower = 6)
+        Scan posts AS p [id, author, created]
+
+query T
+EXPLAIN SELECT p.id, p.score, p.created FROM follows f JOIN posts p ON p.author = f.followee WHERE f.follower = 6 AND p.score > 8 ORDER BY p.created DESC, p.id DESC LIMIT 4
+----
+Limit 4
+  Sort created DESC, id DESC
+    Project p.id, p.score, p.created
+      InnerJoin ON (p.author = f.followee) USING INDEX posts_by_author_created
+        Scan follows AS f [followee] USING INDEX follows_pkey (follower = 6)
+        Scan posts AS p [id, author, created, score] WHERE (p.score > 8)

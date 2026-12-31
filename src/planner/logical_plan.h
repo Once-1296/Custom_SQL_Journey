@@ -162,6 +162,14 @@ struct ZoneCondition
     bool high_inclusive = true;
 };
 
+// The order an index hands on the rows it finds (planner/optimizer.h, "Index order").
+enum class IndexOrder : std::uint8_t
+{
+    kRowId,    // by row ID, as a full scan reads them
+    kForward,  // in the index's key order
+    kBackward, // in reverse key order
+};
+
 struct IndexAccess
 {
     TableIndex *index = nullptr;
@@ -172,6 +180,10 @@ struct IndexAccess
     bool low_inclusive = true;
     bool high_inclusive = true;
     std::vector<ZoneCondition> zones;
+    // A B+tree's rows in key order, for a sort above that the order serves; then `first_rows`,
+    // if not 0, is how many the scan reads first (a LIMIT's), reading more only if asked.
+    IndexOrder order = IndexOrder::kRowId;
+    std::uint64_t first_rows = 0;
 
     // For EXPLAIN: "USING INDEX people_by_city (city = 'London')".
     std::string ToString(const Table &table) const;
@@ -195,6 +207,7 @@ public:
     // The index the scan reads through, if the optimizer chose one.
     const std::optional<IndexAccess> &Access() const noexcept { return access_; }
     void SetAccess(std::optional<IndexAccess> access) { access_ = std::move(access); }
+    std::optional<IndexAccess> &MutableAccess() noexcept { return access_; }
 
     std::vector<ColumnBinding> Bindings() const override;
     std::vector<LogicalType> Types() const override;
@@ -336,6 +349,16 @@ public:
     // hashing the whole table, when the left side is small (planner/optimizer.h).
     TableIndex *LookupIndex() const noexcept { return lookup_index_; }
     void SetLookupIndex(TableIndex *index) noexcept { lookup_index_ = index; }
+    // For a B+tree lookup under a top-N whose first sort keys are the index's columns after
+    // the looked-up ones: each left row's matches in that order, only the first `cap` of them
+    // and the rows tied with the last (planner/optimizer.h, "Index order"). 0: all.
+    IndexOrder LookupOrder() const noexcept { return lookup_order_; }
+    std::uint64_t LookupCap() const noexcept { return lookup_cap_; }
+    void SetLookupOrder(IndexOrder order, std::uint64_t cap) noexcept
+    {
+        lookup_order_ = order;
+        lookup_cap_ = cap;
+    }
     // Null for a cross join.
     const BoundExpr *Condition() const noexcept { return condition_.get(); }
     ExprPtr &MutableCondition() noexcept { return condition_.Get(); }
@@ -349,6 +372,8 @@ private:
     JoinKind join_;
     bool build_left_ = false;
     TableIndex *lookup_index_ = nullptr;
+    IndexOrder lookup_order_ = IndexOrder::kRowId;
+    std::uint64_t lookup_cap_ = 0;
     ExprSlot condition_;
 };
 
@@ -364,6 +389,10 @@ class SortPlan final : public PlanNode<SortPlan, PlanKind::kSort>
 public:
     SortPlan(PlanPtr child, std::vector<SortKey> keys);
     const std::vector<SortKey> &Keys() const noexcept { return keys_; }
+    // How many of the first keys the input's rows already come in the order of (an index
+    // read in order): a top-N stops reading once a row is past its last kept one on them.
+    std::size_t SortedPrefix() const noexcept { return sorted_prefix_; }
+    void SetSortedPrefix(std::size_t keys) noexcept { sorted_prefix_ = keys; }
 
     std::vector<ColumnBinding> Bindings() const override { return Child(0).Bindings(); }
     std::vector<LogicalType> Types() const override { return Child(0).Types(); }
@@ -372,6 +401,7 @@ public:
 
 private:
     std::vector<SortKey> keys_;
+    std::size_t sorted_prefix_ = 0;
 };
 
 class LimitPlan final : public PlanNode<LimitPlan, PlanKind::kLimit>

@@ -193,17 +193,33 @@ SOCIAL = [
      "INSERT INTO posts (id, author_id, created, body, likes, replies) VALUES (?, ?, ?, ?, 0, 0);"
      "UPDATE users SET posts = posts + 1 WHERE id = ?",
      new_posts, 2000,
+     "UPDATE users SET posts = posts - "
+     "(SELECT count(*) FROM posts n WHERE "
+     "n.author_id = users.id AND n.created >= '2024-04-08') "
+     "WHERE id IN (SELECT author_id FROM posts WHERE created >= '2024-04-08');"
      "DELETE FROM posts WHERE created >= '2024-04-08'"),
     ("a like",
      "INSERT INTO likes (user_id, post_id, created) VALUES (?, ?, ?);"
      "UPDATE posts SET likes = likes + 1 WHERE id = ?",
      new_likes, 2000,
+     "UPDATE posts SET likes = likes - "
+     "(SELECT count(*) FROM likes n WHERE "
+     "n.post_id = posts.id AND n.created >= '2024-04-08') "
+     "WHERE id IN (SELECT post_id FROM likes WHERE created >= '2024-04-08');"
      "DELETE FROM likes WHERE created >= '2024-04-08'"),
     ("a follow",
      "INSERT INTO follows (follower_id, followee_id, created) VALUES (?, ?, ?);"
      "UPDATE users SET following = following + 1 WHERE id = ?;"
      "UPDATE users SET followers = followers + 1 WHERE id = ?",
      new_follows, 2000,
+     "UPDATE users SET following = following - "
+     "(SELECT count(*) FROM follows n WHERE "
+     "n.follower_id = users.id AND n.created >= '2024-04-08') "
+     "WHERE id IN (SELECT follower_id FROM follows WHERE created >= '2024-04-08');"
+     "UPDATE users SET followers = followers - "
+     "(SELECT count(*) FROM follows n WHERE "
+     "n.followee_id = users.id AND n.created >= '2024-04-08') "
+     "WHERE id IN (SELECT followee_id FROM follows WHERE created >= '2024-04-08');"
      "DELETE FROM follows WHERE created >= '2024-04-08'"),
     ("a comment and its notification",
      "INSERT INTO comments (id, post_id, author_id, created, body) VALUES (?, ?, ?, ?, ?);"
@@ -211,6 +227,10 @@ SOCIAL = [
      "INSERT INTO notifications (id, user_id, kind, actor_id, post_id, created, seen) "
      "VALUES (?, ?, 'comment', ?, ?, ?, 0)",
      new_comments, 2000,
+     "UPDATE posts SET replies = replies - "
+     "(SELECT count(*) FROM comments n WHERE "
+     "n.post_id = posts.id AND n.created >= '2024-04-08') "
+     "WHERE id IN (SELECT post_id FROM comments WHERE created >= '2024-04-08');"
      "DELETE FROM comments WHERE created >= '2024-04-08';"
      "DELETE FROM notifications WHERE created >= '2024-04-08'"),
     ("mark notifications read",
