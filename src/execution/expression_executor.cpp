@@ -835,6 +835,10 @@ public:
     Result<const Vector *> Evaluate(Node &node, const Selection &rows)
     {
         node.result.Resize(input_.size);
+        // A constant's rows are filled once (Fill), but a node with no rows to compute returns
+        // before filling: a batch smaller than the last one would then leave `filled` past the
+        // vector's end, and the rows a bigger batch brings back would read as filled, and NULL.
+        node.filled = std::min(node.filled, node.result.Size());
         Result<const Vector *> result = Dispatch(node, rows);
         if (!result.IsOk() && node.expr->Span().length > 0)
         {

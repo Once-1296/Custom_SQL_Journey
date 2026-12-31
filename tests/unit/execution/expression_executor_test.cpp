@@ -202,6 +202,31 @@ TEST(ExpressionEvaluatorTest, EvaluatesTheSameBatchAgainAndTheNextBatch)
     }
 }
 
+// x > 0 OR TRUE over batches of 2, 1 and 2 rows: in the middle one x > 0 decides every row, so
+// the constant isn't evaluated there. The third batch's second row must still read TRUE (the
+// SQLite differential found it NULL: the constant's rows counted as filled past the batch before).
+TEST(ExpressionEvaluatorTest, AConstantSkippedOnASmallerBatchFillsTheRowsABiggerOneBringsBack)
+{
+    const ExprPtr expr = Binary(BinaryOp::kOr, Binary(BinaryOp::kGreater, X(), Int(0)),
+                                Constant(Value::Boolean(true)));
+    ExecutionContext context;
+    const std::vector<ColumnBinding> layout = Layout(1);
+    Result<ExpressionEvaluator> evaluator = ExpressionEvaluator::Create(*expr, layout, context);
+    ASSERT_TRUE(evaluator.IsOk());
+    const std::vector<DataChunk> batches = {Input({{Value::BigInt(-1), Value::BigInt(-2)}}),
+                                            Input({{Value::BigInt(5)}}),
+                                            Input({{Value::BigInt(-3), Value::BigInt(-4)}})};
+    for (const DataChunk &batch : batches)
+    {
+        const Result<const Vector *> result = evaluator->Evaluate(batch);
+        ASSERT_TRUE(result.IsOk());
+        for (std::size_t row = 0; row < batch.size; ++row)
+        {
+            EXPECT_EQ((*result)->GetValue(row), Value::Boolean(true)) << "row " << row;
+        }
+    }
+}
+
 TEST(ExpressionEvaluatorTest, AConstantHasItsValueOnEveryRow)
 {
     const DataChunk input = Input({{Value::BigInt(1), Value::BigInt(2), Value::BigInt(3)}});
