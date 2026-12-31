@@ -1,4 +1,4 @@
-# Handoff: MapSQL v3 (parts 1–9 pushed; 9.5 done, 9.6 in progress locally; rest of B, then C–E)
+# Handoff: MapSQL v3 (parts 1–9.6 pushed; sessions C–E left: 9.6's leftovers and Part 10, docs, release)
 
 This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL 2.2.0 is
 released** (the whole v2 roadmap; sections 1–12 below describe v2 and are still the reference for
@@ -887,8 +887,9 @@ log `session-b-quiet.log`, `3b689128`'s binaries in `bin-b/*-3b68`):
    known-noisy (inserts, update by key, delete a tenth); **`mapsql_bench`'s "lookup, with an
    index" still ~5% behind Part 9** in row and column (2% of it predates this session:
    `b97810aa`): left for session C (instruction counts are only +2%; look at the cache misses).
-2. Ask the user, then push `v3/part_9_5` and `v3/part_9_6`; delete `v3/part_7` if
-   `git rev-list --count v3/part_7 ^v3/part_9_6` is 0.
+2. Done (2026-12-31, with the user's yes): `v3/part_9_5` (`1009b781`) and `v3/part_9_6`
+   pushed for CI; `v3/part_7` and `v3/part_8` deleted (both contained in `v3/part_9_6`).
+   GitHub's v3 branches: `v3/part_9`, `v3/part_9_5`, `v3/part_9_6`.
 3. The dashboard moves to session D (its plan already has the final results): Part 9's,
    9.5's and 9.6's stages (v3.6's steps), the social suite, `changes.json`.
 
@@ -2036,16 +2037,16 @@ Where the work stands" first: v3.0 "The goals", v3.1 (the session order), then v
 B's continuation: what it did, its results, "Left for session B" and "Carried to session C"),
 v3.8f, v3.9 (Part 10), v3.3, then sections 1, 5 and 11.
 
-State: Part 9.6's implementation is done on v3/part_9_6 (local; last code commit 39417c64),
-v3/part_9_5 at 1009b781, neither pushed unless `git log origin/v3/part_9_6` exists. On the full
+State: Part 9.6 is done on v3/part_9_6 (last code commit 39417c64), pushed with v3/part_9_5
+(1009b781) on 2026-12-31. On the full
 social set MapSQL is fastest of SQLite, DuckDB and PostgreSQL on the feed, timeline, unread
 notifications, who to follow, trending and most writes, and behind on six smaller reads, most
 followed, mark-as-read and many writers through mapsqld (6.3k commits/s at 16 clients against
 PostgreSQL's 13.2k). Data: /mnt/test_bench/mapsql-v3/ (TPC-H scale 10, Super User and social
 loaded in every engine; ~7 GB free).
 
-First, if v3/part_9_6 isn't on GitHub yet (git log origin/v3/part_9_6), ask me before pushing
-v3/part_9_5 and v3/part_9_6 (v3.8g "Left for session B": the gate and checks are done).
+Session B is done and pushed (v3/part_9_5, v3/part_9_6; check that CI passed on both with
+`gh run list`, and fix it first if not). Branch v3/part_10 from v3/part_9_6.
 
 Then session C: first v3.8g's "Carried to session C" (the server's sync thread so execution
 and syncs overlap, the per-query cost, the smaller social reads, most followed, the loads),
