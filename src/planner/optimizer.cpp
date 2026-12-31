@@ -1856,6 +1856,17 @@ BinaryOp Flipped(BinaryOp op)
     }
 }
 
+// Whether `expr` reads an enclosing query's column anywhere in it.
+bool ReadsOuterRow(const BoundExpr &expr)
+{
+    if (const auto *ref = dyn_cast<BoundColumnRef>(&expr))
+    {
+        return ref->Depth() > 0;
+    }
+    return std::any_of(expr.Children().begin(), expr.Children().end(), [](const ExprPtr &child)
+                       { return child != nullptr && ReadsOuterRow(*child); });
+}
+
 // An enclosing query's column, which a correlated subquery's scan reads once per outer row.
 bool IsOuterColumn(const BoundExpr &expr)
 {
@@ -2116,6 +2127,19 @@ void ChooseIndexes(LogicalPlan &plan)
     {
         std::vector<const BoundExpr *> covered;
         scan->SetAccess(ChooseAccess(*scan, covered));
+        if (std::optional<IndexAccess> &access = scan->MutableAccess())
+        {
+            const auto outer = [](const ExprSlot &slot) { return slot && ReadsOuterRow(*slot); };
+            access->reads_outer =
+                std::any_of(access->equal.Get().begin(), access->equal.Get().end(),
+                            [](const ExprPtr &value) { return ReadsOuterRow(*value); }) ||
+                std::any_of(access->in.Get().begin(), access->in.Get().end(),
+                            [](const ExprPtr &value) { return ReadsOuterRow(*value); }) ||
+                outer(access->low) || outer(access->high) ||
+                std::any_of(access->zones.begin(), access->zones.end(),
+                            [&](const ZoneCondition &zone)
+                            { return outer(zone.low) || outer(zone.high); });
+        }
         std::erase_if(
             scan->Filters().Get(), [&](const ExprPtr &filter)
             { return std::find(covered.begin(), covered.end(), filter.get()) != covered.end(); });

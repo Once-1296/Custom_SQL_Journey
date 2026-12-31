@@ -139,7 +139,7 @@ std::vector<ExprPtr *> ScanPlan::Expressions()
     filters_.AddPointers(exprs);
     // The access's values too: in a correlated subquery they read the enclosing row, whose
     // columns projection pushdown must keep (and other passes rewrite).
-    if (access_)
+    if (access_ && access_->reads_outer)
     {
         access_->equal.AddPointers(exprs);
         access_->in.AddPointers(exprs);

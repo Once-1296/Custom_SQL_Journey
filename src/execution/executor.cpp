@@ -554,7 +554,7 @@ public:
         {
             while (true)
             {
-                if (next_found_ >= found_->size())
+                if (next_found_ >= found_->size()) [[unlikely]]
                 {
                     if (!lazy_ || !lazy_->more)
                     {
@@ -892,8 +892,9 @@ private:
                 high = KeyBound{std::move(*value), access.high_inclusive};
             }
             // In order under a top-N: the LIMIT's rows and one more now, more when asked.
-            if (auto *tree = dyn_cast<BTreeIndex>(access.index);
-                tree != nullptr && access.order != IndexOrder::kRowId && access.first_rows > 0)
+            if (BTreeIndex *tree = access.order != IndexOrder::kRowId && access.first_rows > 0
+                                       ? dyn_cast<BTreeIndex>(access.index)
+                                       : nullptr)
             {
                 lazy_ = Lazy{tree,
                              std::move(low),

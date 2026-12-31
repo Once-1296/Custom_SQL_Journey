@@ -184,6 +184,9 @@ struct IndexAccess
     // if not 0, is how many the scan reads first (a LIMIT's), reading more only if asked.
     IndexOrder order = IndexOrder::kRowId;
     std::uint64_t first_rows = 0;
+    // Some value reads an enclosing query's row (a correlated subquery's key): then the plan's
+    // passes see the values too (ScanPlan::Expressions), so they keep that row's columns.
+    bool reads_outer = false;
 
     // For EXPLAIN: "USING INDEX people_by_city (city = 'London')".
     std::string ToString(const Table &table) const;

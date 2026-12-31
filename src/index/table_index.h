@@ -148,14 +148,6 @@ public:
 private:
     friend class TableIndex;
     BTreeIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types, BTree tree);
-    // The range of encoded keys [start, stop) such a search reads; none when no key can be in it.
-    struct Range
-    {
-        std::string start;
-        std::optional<std::string> stop;
-    };
-    std::optional<Range> RangeOf(std::span<const Value> equal, const std::optional<KeyBound> &low,
-                                 const std::optional<KeyBound> &high) const;
 
     BTree tree_;
 };

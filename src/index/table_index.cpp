@@ -1,5 +1,6 @@
 #include "index/table_index.h"
 
+#include "common/hot.h"
 #include "index/key.h"
 #include "layout/layout.h"
 
@@ -176,67 +177,44 @@ Status TableIndex::CheckKey(std::span<const Value> row) const
 
 // ----- B+tree ---------------------------------------------------------------------------------
 
-BTreeIndex::BTreeIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types, BTree tree)
-    : TableIndex(pager, std::move(schema), std::move(types),
-                 BTree::MaxKeySize(pager.PageSize()) - 8),
-      tree_(tree)
+namespace
 {
-}
 
-Status BTreeIndex::Add(std::span<const Value> row, RowId id)
-{
-    std::string key = KeyOf(row);
-    AppendKeyRowId(key, id.Value());
-    return tree_.Insert(key, id.Value()).GetStatus();
-}
-
-Status BTreeIndex::Remove(std::span<const Value> row, RowId id)
-{
-    std::string key = KeyOf(row);
-    AppendKeyRowId(key, id.Value());
-    return tree_.Erase(key).GetStatus();
-}
-
-Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
-                                            const std::optional<KeyBound> &low,
-                                            const std::optional<KeyBound> &high)
-{
-    std::vector<RowId> rows;
-    MAPSQL_RETURN_IF_ERROR(FindInto(equal, low, high, rows));
-    return rows;
-}
-
-std::optional<BTreeIndex::Range> BTreeIndex::RangeOf(std::span<const Value> equal,
-                                                     const std::optional<KeyBound> &low,
-                                                     const std::optional<KeyBound> &high) const
+// The range of encoded keys [start, stop) a B+tree index's search reads; false when no key can
+// be in it. Inlined: it is most of an index lookup's own work.
+MAPSQL_ALWAYS_INLINE bool KeyRange(const IndexSchema &schema_, std::span<const Value> equal,
+                                   const std::optional<KeyBound> &low,
+                                   const std::optional<KeyBound> &high, std::string &start,
+                                   std::optional<std::string> &stop)
 {
     // NULL equals nothing and bounds nothing.
     for (const Value &value : equal)
     {
         if (value.IsNull())
         {
-            return std::nullopt;
+            return false;
         }
     }
     if ((low && low->value.IsNull()) || (high && high->value.IsNull()))
     {
-        return std::nullopt;
+        return false;
     }
     const auto descending = [&](std::size_t i)
     { return i < schema_.descending.size() && schema_.descending[i]; };
-    std::string prefix;
-    for (std::size_t i = 0; i < equal.size(); ++i)
-    {
-        AppendKeyPart(prefix, equal[i], descending(i));
-    }
     // The range in encoded keys: from `start` (or the first key after every key starting with it,
     // when exclusive) up to `stop` (or just past every key starting with it, when inclusive).
-    std::string start = prefix;
+    // Without bounds, the equal columns' prefix is the start (built in place: most lookups).
+    start.clear();
+    for (std::size_t i = 0; i < equal.size(); ++i)
+    {
+        AppendKeyPart(start, equal[i], descending(i));
+    }
     bool start_inclusive = true;
-    std::optional<std::string> stop = PrefixEnd(prefix);
+    stop = PrefixEnd(start);
     bool stop_inclusive = false;
     if (low || high)
     {
+        const std::string prefix = start;
         const std::size_t next = equal.size();
         const auto encoded = [&](const KeyBound &bound)
         {
@@ -272,7 +250,7 @@ std::optional<BTreeIndex::Range> BTreeIndex::RangeOf(std::span<const Value> equa
         const std::optional<std::string> after = PrefixEnd(start);
         if (!after)
         {
-            return std::nullopt;
+            return false;
         }
         start = *after;
     }
@@ -280,20 +258,51 @@ std::optional<BTreeIndex::Range> BTreeIndex::RangeOf(std::span<const Value> equa
     {
         stop = PrefixEnd(*stop);
     }
-    return Range{std::move(start), std::move(stop)};
+    return true;
+}
+
+} // namespace
+
+BTreeIndex::BTreeIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types, BTree tree)
+    : TableIndex(pager, std::move(schema), std::move(types),
+                 BTree::MaxKeySize(pager.PageSize()) - 8),
+      tree_(tree)
+{
+}
+
+Status BTreeIndex::Add(std::span<const Value> row, RowId id)
+{
+    std::string key = KeyOf(row);
+    AppendKeyRowId(key, id.Value());
+    return tree_.Insert(key, id.Value()).GetStatus();
+}
+
+Status BTreeIndex::Remove(std::span<const Value> row, RowId id)
+{
+    std::string key = KeyOf(row);
+    AppendKeyRowId(key, id.Value());
+    return tree_.Erase(key).GetStatus();
+}
+
+Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
+                                            const std::optional<KeyBound> &low,
+                                            const std::optional<KeyBound> &high)
+{
+    std::vector<RowId> rows;
+    MAPSQL_RETURN_IF_ERROR(FindInto(equal, low, high, rows));
+    return rows;
 }
 
 Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<KeyBound> &low,
                             const std::optional<KeyBound> &high, std::vector<RowId> &rows,
                             std::vector<std::uint32_t> *runs)
 {
-    std::optional<Range> range = RangeOf(equal, low, high);
-    if (!range)
+    std::string start;
+    std::optional<std::string> stop;
+    if (!KeyRange(schema_, equal, low, high, start, stop))
     {
         return Status::Ok();
     }
-    const std::string &start = range->start;
-    const std::optional<std::string> &stop = range->stop;
     const std::optional<std::string_view> until =
         stop ? std::optional<std::string_view>(*stop) : std::nullopt;
     if (runs == nullptr)
@@ -321,11 +330,16 @@ Result<bool> BTreeIndex::FindSome(std::span<const Value> equal, const std::optio
                                   const std::optional<KeyBound> &high, bool backward,
                                   std::size_t count, std::vector<RowId> &rows, std::string &resume)
 {
-    std::optional<Range> range = RangeOf(equal, low, high);
-    if (!range || count == 0)
+    struct
+    {
+        std::string start;
+        std::optional<std::string> stop;
+    } keys;
+    if (count == 0 || !KeyRange(schema_, equal, low, high, keys.start, keys.stop))
     {
         return false;
     }
+    const auto *range = &keys;
     std::size_t found = 0;
     const auto visit = [&](std::string_view key, std::uint64_t value)
     {
