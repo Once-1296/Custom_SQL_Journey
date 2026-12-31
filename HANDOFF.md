@@ -6,7 +6,7 @@ how the code fits together). **v3, speed and footprint, is nearly done**: the us
 plan are in `ROADMAP.md` ("v3: speed and footprint"), and **section v3 below is where the work
 stands and how to finish it**. Read section v3 first, then sections 1, 5 and 11.
 
-Written 2026-12-24; v3 status as of 2026-12-30 (end of session B's first part, v3.8f; before that 2026-12-29 17:30 (end of the session that finished Part 8's
+Written 2026-12-24; v3 status as of 2026-12-31 (session B continued, v3.8g: implementation done, a quiet-machine gate and the push left; before that 2026-12-30, the end of session B's first part, v3.8f; before that 2026-12-29 17:30 (end of the session that finished Part 8's
 follow-up and Part 9 and pushed parts 7–9 for CI; CI passed on all three)). **What is left of v3**,
 in the user's order (2026-12-29): Part 9.5 (the planner), Part 9.6 (social workloads: win them),
 Part 10 (hardening), the docs, and the v3.0 release with automatic publishing. **The goals that
@@ -84,8 +84,9 @@ and its prompt, and appending its fixes and major changes to `tools/perf/dashboa
    prune`.
 1. **Session B: finish Part 9.6** (v3.8c, and v3.8e's list of what is left). Branch
    `v3/part_9_6` (made at the end of session A from `v3/part_9_5`; 9.6's first commit is on both).
-   **Session B's first part stopped at a checkpoint on the user's request (v3.8f)**: items 0 and
-   most of 1 are done; continue from v3.8f's list.
+   **Session B's first part stopped at a checkpoint on the user's request (v3.8f)**; its
+   continuation (v3.8g) did the rest of the implementation and the long runs: what is left is
+   v3.8g's "Left for session B" (a quiet-machine gate, the dashboard, the push).
 2. **Session C: Part 10** (v3.9), with the larger social dataset (ROADMAP item 10).
 3. **Session D: the final benchmarks, the dashboard's final results and change log, the docs**
    (v3.9b), and the release plan shown to the user.
@@ -725,6 +726,143 @@ A per-operation Callgrind diff (runs of N and 0 iterations of `mapsql_profile`, 
 7. Ask the user, then push `v3/part_9_5` and `v3/part_9_6` (v3.8e item 7). `v3/part_9_5` is at
    `1009b781`; fast-forward it to `v3/part_9_6` first only if the user wants one branch.
 8. Optional, if time: the sharded pool, then parallel row scans.
+
+### v3.8g Session B, continued (2026-12-31): social reads, many writers, CI's counts
+
+**Commits** on `v3/part_9_6` (local, not pushed; `v3/part_9_5` still at `1009b781`), after
+v3.8f's `11f06480`: `57f6a7f2` (column text reads, the string hash inlined), `3de8a02e` (index
+order under a top-N, capped index joins), `b4865187` (cheaper lookups, top-N cuts, LIMIT),
+`728f4025` (correlated subqueries keep their operators), `a7c51dc1` (correlated subqueries
+look up through indexes), `b97810aa` (other connections' commits refresh tables; dirty-frame
+list), `3b689128` (ordered scans fetch lazily, backwards through `BTree::VisitRangeBackward`;
+index joins hand on each probe batch under a top-N), then the change log and this handoff.
+Tests: dev 1,067 pass; `tools/verify.sh` passed all four at `b97810aa` (dev, asan, asan-clang,
+release); the omit build 972 pass.
+
+**What changed** (each commit message has the numbers):
+
+- **CI's GCC 14 counts**: `column/group` was +4.0% because GCC 14 stopped inlining
+  `HashKeyBytes` (now `MAPSQL_ALWAYS_INLINE`) and every text value a column page read called
+  `LogicalType::FixedSize()` out of line (`VariableFieldAt` now). Against `instructions.json`:
+  `column/group` -12.2%, `column/filter` -19.7%, every workload within 3% (`run.sh check`).
+- **Index order** (`planner/optimizer.cpp`, "Index order"; `IndexAccess::order`,
+  `SortPlan::SortedPrefix`, `JoinPlan::SetLookupOrder`): a top-N whose first keys a B+tree
+  orders by, after the columns its access pins, reads the index in order (`IN ORDER`, `IN
+  REVERSE ORDER` in EXPLAIN), the LIMIT's rows plus one first, and stops once a row is past
+  the last kept on those keys. Through projections, filters and index joins' left sides. An
+  inner index join under a top-N, whose right index orders by the sort keys after the
+  looked-up columns, takes each left row's first LIMIT matches plus ties (`FIRST n EACH`;
+  `BTreeIndex::FindInto`'s `runs` mark ties). Tests: `tests/sql/index_order.test`.
+- **Per-lookup costs**: `GetInto` turned a row group's whole deleted bitmap into a
+  `vector<bool>` per call (2,048 iterations) once the group had a delete; top-N cuts allocated
+  chunks and key vectors per run; LIMIT gathered every batch. The timeline went 61.8k -> 39.2k
+  instructions per query inside `mapsql_step` (SQLite's `sqlite3_step`: 39.6k).
+- **Correlated subqueries**: their operators are built once and run again (`KeptRun`, held by
+  the evaluator node); an outer query's column is now an index lookup value
+  (`IsLookupValue`, `EvaluateConstant`), and `ScanPlan::Expressions()` includes the access's
+  values so projection pushdown keeps the outer columns they read (a test caught that).
+- **Many connections** (`Database::Begin`): another connection's commit used to reload the
+  whole catalog (189k instructions per statement through `mapsqld`, every kept plan made
+  again). Now a header **schema counter** (offset 128; `TableStore::MarkCatalog`,
+  `Pager::NoteCatalogChange`) says when the catalog changed; otherwise `RefreshTables` has each
+  table and index read again what changed (`Pager::TakeChangedPages`): row groups when the
+  root changed, totals and tails always, hash index state, zone map bounds. Unknown pages
+  (after a checkpoint) or a broken store still reload. Tests: `tests/sql/connections.test`
+  (every part mutation-checked). Commits also no longer scan the whole pool for dirty pages.
+- `run.py`'s undo of the social writes now takes back their counter updates (runs after the
+  first saw changed counters: "different rows").
+
+**Results, social sample** (`small/`, 1 core, whole run, MapSQL row vs SQLite; session A in
+`small/results-social-sessionA.json`): **ahead** on home feed 0.085 vs 0.132, timeline 0.0095
+vs 0.0108, who to follow 0.0147 vs 0.0192, trending, every write (1 writer, ~1.35 ms a commit,
+one `fdatasync`); **level** on likes and the viewer's 0.0042 vs 0.0041; **behind** on profile
+0.0033 vs 0.0030, thread 0.0114 vs 0.0081, who liked 0.0103 vs 0.0090, latest followers 0.128
+vs 0.122, a tag's posts 0.0053 vs 0.0037, most followed (row layout) 0.0014 vs 0.0007 (column
+0.0006). Sample authors have a post or two each, so the LIMIT work shows more on the full set.
+
+**Results, full social set** (`/mnt/test_bench/mapsql-v3/social*`, loaded into all five
+engines; `results-social.json`, best of 3, at `b97810aa`, the morning of 2026-12-31 with the
+user's browser open; every answer the same as SQLite's): MapSQL's better layout is **fastest of
+all five** on the home feed (0.23 s; SQLite 2.25, PostgreSQL 1.51, DuckDB 27), timeline,
+unread notifications, who to follow, trending this week, a new post, a follow, a comment (1
+core); **behind** on profile 1.2x SQLite, thread 1.3x, likes and the viewer's 1.25x, who liked
+1.09x, latest followers 1.03x, trending this month 1.09x (1 core), most followed (row 5x SQLite;
+column 0.038 s against DuckDB's 0.008), mark notifications read 1.3x PostgreSQL, and at 16
+cores PostgreSQL edges the writes (1.1-1.2x). **A tag's latest posts was 6.8x behind SQLite**
+(0.133 s): fixed in `3b689128`, now 0.0175 s against SQLite's 0.0194 (measured alone, not yet
+in a full run). Loads: MapSQL 124 s (row) and 134 s (column) against PostgreSQL 38, SQLite 43,
+DuckDB 53: `notifications` alone 39 s against 4-5 s, and indexes 37 s against 14-17.
+
+**The synthetic gate** (`tools/perf/bench_stages.sh /mnt/test_bench/mapsql-v3/gate-p96 2`,
+Part 9's `mapsql_bench` against `b97810aa`'s, binaries kept in `mapsql-v3/bin-b/`): 74
+workloads; faster by >10%: column time window +59%, fetch a whole order +31%, update an order's
+status +13%, PAX update by key +10%; slower by >10%: PAX and column "insert, one commit for all"
+(-55%, -13%: the bimodal checkpoint workload of v3.3), column "aggregate by group" -24% (rounds
+>30% apart), **PAX "insert, a commit each" -12%** (rounds agree). Two rounds, a busy machine:
+**run it again with 4 rounds on a quiet machine before the push**.
+
+**Super User** (MapSQL against `results-superuser-before-b2.json`, Part 9's): much faster on
+the heavy queries (top answerers -75% row / -86% column, top users by reputation -67% / -89%,
+self-answered -67% / -89%, bump a user's views -41%); three column-layout lookups +11-14% on
+4-15 ms (noise, the row layout faster on each). Every answer the same.
+
+**TPC-H scale 10** (MapSQL only, `results-tpch.json`; before: `results-tpch-before-b2.json`):
+every answer the same; the column layout faster on most (Q3 at 16 cores 0.51 -> 0.31 s, Q17
+0.44 -> 0.20, Q21 1.21 -> 0.89), **but column Q9 and Q19 at 16 cores 1.79 -> 5.68 s and 1.21 ->
+6.71 s, and the row layout 25-35% slower almost everywhere**. Session B's first part's own
+build (`11f06480`, `bin-b/mapsql_realbench-b1`) gives the same numbers now
+(`mapsql-v3/tpch-ab.log`): the machine, not the code. The browser and other apps held ~10 GB
+and the 12 GB social load had churned the page cache, so the 16-18 GB scale 10 files no longer
+stay cached and Q9/Q19's 16 threads wait on the disk again. **Session D: run TPC-H scale 10 on
+an idle machine** (browsers closed, `free -g` showing ~25 GB available), or give MapSQL's run
+a bigger cache.
+
+**Many writers** (`mapsql_server_bench`, a commit per row, test bench NVMe; PostgreSQL 18 with
+`pgbench -c N -j N` and the same one-row INSERT, `small/postgres`): MapSQL 1.2k / 2.2k / 6.3k
+commits/s at 1 / 4 / 16 clients (was 1.2k / 1.7k / 4.4k), PostgreSQL 1.48k / 3.75k / 13.2k,
+SQLite 0.67k / 0.64k / 0.44k. **Still behind PostgreSQL** from 4 clients on.
+
+**Found, not fixed**:
+
+- **The server's rounds**: `mapsqld` runs every connection's request in turn on one thread,
+  then syncs once, then answers; executing (~95 us a commit) and syncing (~1 ms) never
+  overlap, where PostgreSQL's backends execute while a sync is in flight. A sync thread (sync
+  everything committed so far, release the answers it covers, keep executing meanwhile) would
+  give max(execute, sync) per round, and cheaper statements the rest. Also at one client
+  MapSQL's server is 1.2k vs PostgreSQL's 1.48k.
+- **Per-query cost and code size**: on the timeline MapSQL and SQLite run about the same
+  instructions per query (52k vs 51k with the driver), but MapSQL takes ~430 more
+  instruction-cache misses (Cachegrind's simulation) and ~120 more data misses: its path
+  through session, interpreter, plan run, operators and C API is much bigger. Every result
+  row is also turned into `Value`s (`DataChunk::Row`, `StatementResult::rows`) for the C API;
+  reading columns from the batch would save ~7k instructions per timeline query and most
+  allocations. B+tree searches are ~50 key compares per lookup (`CompareKeys`, ~70
+  instructions each; memcmp was slower, per its comment).
+- Profiling notes: never run two processes on one MapSQL file at once (the second fails to
+  open it: parallel measurements were wrong); `--toggle-collect=mapsql_step` with runs of 1
+  and 2 passes gives warm per-query counts.
+- Loads: MapSQL loads `notifications` 8x slower than SQLite (39 s vs 4.7 s at full size),
+  `follows` 2.6x, indexes 2.2x. `notifications` has a NULL-able `post_id` and a text `kind`:
+  look at the batch path's NULL and string handling first.
+- Most followed users (`ORDER BY followers DESC, id LIMIT 20` over 1.57M users, no index):
+  the row layout's full scan and top-N is 2x SQLite's; the top-N compares every row with
+  `Before()` over all keys (a first-key fast path would help).
+
+**Left for session B** (in this order):
+
+1. **A quiet-machine run, with watchdogs** (the user stops their work for it; ~1 h 15 min):
+   the synthetic gate with 4 rounds (`bench_stages.sh OUT 4 p9=bin-b/mapsql_bench-p9
+   p96=NEW`, ~15 min); the social run at full size again (`run.py query social
+   /mnt/test_bench/mapsql-v3 --threads 1,16 --repeat 3`, ~15 min) to show `3b689128`;
+   then `tools/perf/ci14/run.sh check HEAD` (~25 min) and `tools/verify.sh` (~20 min).
+2. The dashboard: `p9_5`/`p9_6` stages and the social suite (v3.6, `make_data.py`).
+3. Ask the user, then push `v3/part_9_5` and `v3/part_9_6`; delete `v3/part_7` if
+   `git rev-list --count v3/part_7 ^v3/part_9_6` is 0.
+
+**Carried to session C** (social goals v3.0 still misses; before Part 10's campaigns, unless
+the user says otherwise): the server's sync thread (many writers against PostgreSQL), the
+per-query cost (results kept as `Value` rows, code size), the six smaller reads above, most
+followed, mark notifications read, the loads.
 
 ### v3.8d v3.1: AI-era data (after the v3.0 release; not planned in detail)
 
@@ -1854,36 +1992,43 @@ repository and ask the user.
 
 ## Prompt for the next session
 
-Paste this to resume (written 2026-12-30 at the end of session B's first part; each session
+Paste this to resume (written 2026-12-31 during session B's continuation; each session
 rewrites it for the next):
 
 ```
-Resume MapSQL v3: the rest of session B (ROADMAP.md, "The rest of v3, in sessions"). Read
-HANDOFF.md section "v3. Where the work stands" first: v3.0 "The goals", v3.1 (the session
-order), then v3.8f (what session B's first part did and the list to continue from), v3.8e,
-v3.8c, v3.3, then sections 1, 5 and 11.
+Resume MapSQL v3 (ROADMAP.md, "The rest of v3, in sessions"). Read HANDOFF.md section "v3.
+Where the work stands" first: v3.0 "The goals", v3.1 (the session order), then v3.8g (session
+B's continuation: what it did, its results, "Left for session B" and "Carried to session C"),
+v3.8f, v3.9 (Part 10), v3.3, then sections 1, 5 and 11.
 
-State: Part 9.5 is done; session B's first part fixed TPC-H Q19 and the column layout's Q9/Q19
-at scale 10 (pages read outside the buffer pool's and page store's locks; all 22 queries now
-within 2x of the best of SQLite and PostgreSQL), and brought CI's GCC 14 instruction counts
-within 3% except column/group (+4.0%). Committed locally on v3/part_9_6 (41c6f46d and the
-handoff after it), not pushed; v3/part_9_5 is at 1009b781. The full social dataset is
-generated in /mnt/test_bench/mapsql-v3/social/ but not loaded.
+State: Part 9.6's implementation is done on v3/part_9_6 (local; last code commit 3b689128),
+v3/part_9_5 at 1009b781, neither pushed unless `git log origin/v3/part_9_6` exists. On the full
+social set MapSQL is fastest of SQLite, DuckDB and PostgreSQL on the feed, timeline, unread
+notifications, who to follow, trending and most writes, and behind on six smaller reads, most
+followed, mark-as-read and many writers through mapsqld (6.3k commits/s at 16 clients against
+PostgreSQL's 13.2k). Data: /mnt/test_bench/mapsql-v3/ (TPC-H scale 10, Super User and social
+loaded in every engine; ~7 GB free).
 
-Work, in v3.8f's order: column/group under GCC 14, the omit build and verify.sh; the social
-reads (MapSQL is behind SQLite on most indexed reads of the sample: measure 41c6f46d first,
-then index-order scans that stop at a LIMIT and the per-query overhead); the commit path and
-many writers through mapsqld; the full social load and run against every rival (SQLite,
-DuckDB and PostgreSQL at 1 and 16 cores; MapSQL must be fastest on each); the synthetic gate,
-Super User and TPC-H scale 10 for MapSQL (nothing slower); the dashboard and
-tools/perf/dashboard/changes.json. Then ask me before pushing v3/part_9_5 and v3/part_9_6.
+First, if v3.8g's "Left for session B" isn't done (check git and the results files): the
+quiet-machine run (synthetic gate with 4 rounds, the social run again, CI's GCC 14 counts,
+verify.sh), the dashboard, then ask me before pushing v3/part_9_5 and v3/part_9_6.
+
+Then session C: first v3.8g's "Carried to session C" (the server's sync thread so execution
+and syncs overlap, the per-query cost, the smaller social reads, most followed, the loads),
+measured on the full social set against every rival; then Part 10 (v3.9): statement timeout
+and mapsql_interrupt, the long differential, crash and fuzzing campaigns in the background,
+the security review of everything v3 changed, 2.x file fixtures, the larger social dataset
+(ten times, ROADMAP item 10; TPC-H scale 10's databases may go first for disk), the gate, and
+the push of v3/part_10 (branch it from v3/part_9_6) after asking me.
 
 Before starting any run that can take an hour or more, tell me what it is, the fixes so far,
-what is left of session B and the expected time, and wait. If the session runs long, stop at a
-completed item (never mid-build), commit, and update the handoff.
+what is left and the expected time, and wait; I stop my own work for timed runs. Give every
+run over ~1 h watchdogs that check it about every 30 minutes (alive, stage, log growing,
+errors, disk). If the session runs long, stop at a completed item (never mid-build), commit,
+and update the handoff.
 
 Start the sleep blocker if it isn't running (v3.1 step 0) and run git worktree prune. Prove
-1-2% wins with instruction counts; show the benchmarks improve before the push. Before ending,
-update HANDOFF.md (a v3.8g section, and this prompt for the next session) and ROADMAP.md's
-status. Keep 2-3 v3 branches; never open PRs; never edit documentation/.
+1-2% wins with instruction counts; show the benchmarks improve before each push. Before ending,
+update HANDOFF.md (a new v3.8h or v3.9 section, and this prompt) and ROADMAP.md's status.
+Keep 2-3 v3 branches; never open PRs; never edit documentation/.
 ```

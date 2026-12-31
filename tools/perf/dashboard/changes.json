@@ -5,7 +5,7 @@
    "part": "1",
    "kind": "change",
    "what": "Profiling harness: mapsql_profile, Cachegrind counts in CI, DuckDB and PostgreSQL in the bench",
-   "effect": "\u2014",
+   "effect": "—",
    "commit": "fcd6d816"
   },
   {
@@ -26,14 +26,14 @@
    "part": "3",
    "kind": "change",
    "what": "In-place UPDATE when no indexed column changes",
-   "effect": "updates 2\u20135\u00d7",
+   "effect": "updates 2–5×",
    "commit": "6be5c649"
   },
   {
    "part": "4",
    "kind": "change",
    "what": "One-pointer Status; batched index fetches",
-   "effect": "index ranges \u221278% instructions",
+   "effect": "index ranges −78% instructions",
    "commit": "85084588"
   },
   {
@@ -47,49 +47,49 @@
    "part": "6",
    "kind": "change",
    "what": "Parallel scans under aggregates; one-key GROUP BY table",
-   "effect": "column GROUP BY ~6\u00d7 at 16 threads",
+   "effect": "column GROUP BY ~6× at 16 threads",
    "commit": "9f3e027e"
   },
   {
    "part": "6",
    "kind": "fix",
    "what": "Status owns a plain pointer (GCC 14 inlining)",
-   "effect": "row scans \u22123.9% instructions in CI",
+   "effect": "row scans −3.9% instructions in CI",
    "commit": "4a29c980"
   },
   {
    "part": "7",
    "kind": "change",
    "what": "Index entries keep the row ID once; --gc-sections; MAPSQL_OMIT_NETWORK",
-   "effect": "indexes \u221210% space, library \u22125% (\u221212% without network)",
+   "effect": "indexes −10% space, library −5% (−12% without network)",
    "commit": "5bb8c3f7"
   },
   {
    "part": "8",
    "kind": "change",
    "what": "Allocations out of the hot paths; counted-only DML",
-   "effect": "lookup 23\u21925 allocations, loads +48\u201364%",
+   "effect": "lookup 23→5 allocations, loads +48–64%",
    "commit": "c28e9850"
   },
   {
    "part": "8",
    "kind": "change",
    "what": "WAL frames written together; checkpoint runs",
-   "effect": "bulk-load kernel time \u221235%",
+   "effect": "bulk-load kernel time −35%",
    "commit": "d365ee58"
   },
   {
    "part": "9",
    "kind": "fix",
    "what": "Text DECIMALs bound with one type per scale",
-   "effect": "TPC-H lineitem load 2\u00d7",
+   "effect": "TPC-H lineitem load 2×",
    "commit": "965e3a9d"
   },
   {
    "part": "9",
    "kind": "fix",
    "what": "OR factoring",
-   "effect": "TPC-H Q19 1,100\u00d7 at scale 0.01",
+   "effect": "TPC-H Q19 1,100× at scale 0.01",
    "commit": "6dedfff0"
   },
   {
@@ -103,14 +103,14 @@
    "part": "9.5",
    "kind": "fix",
    "what": "Correlated EXISTS / NOT EXISTS / scalar aggregates as joins",
-   "effect": "Q2, Q4, Q17, Q20\u2013Q22 now finish",
+   "effect": "Q2, Q4, Q17, Q20–Q22 now finish",
    "commit": "f2e58603"
   },
   {
    "part": "9.5",
    "kind": "fix",
    "what": "Join ordering from row counts and unique keys",
-   "effect": "Q8, Q9 now finish; Q5 7.5 s \u2192 0.48 s (SF1)",
+   "effect": "Q8, Q9 now finish; Q5 7.5 s → 0.48 s (SF1)",
    "commit": "f2e58603"
   },
   {
@@ -131,20 +131,20 @@
    "part": "9.5",
    "kind": "change",
    "what": "Parallel hash joins and parallel build sides",
-   "effect": "Q3 0.22 \u2192 0.05 s at 16 cores (SF1)",
+   "effect": "Q3 0.22 → 0.05 s at 16 cores (SF1)",
    "commit": "f2e58603"
   },
   {
    "part": "9.5",
    "kind": "change",
    "what": "Key filters from hash joins into probe-side scans",
-   "effect": "Q17 0.48 \u2192 0.12 s, Q2 0.065 \u2192 0.034 s (SF1)",
+   "effect": "Q17 0.48 → 0.12 s, Q2 0.065 → 0.034 s (SF1)",
    "commit": "f2e58603"
   },
   {
    "part": "9.5",
    "kind": "change",
-   "what": "Top-N for ORDER BY \u2026 LIMIT",
+   "what": "Top-N for ORDER BY … LIMIT",
    "effect": "",
    "commit": "f2e58603"
   },
@@ -152,7 +152,7 @@
    "part": "9.5",
    "kind": "fix",
    "what": "OR across tables also filters each table",
-   "effect": "Q7 0.92 \u2192 0.24 s (SF1)",
+   "effect": "Q7 0.92 → 0.24 s (SF1)",
    "commit": "f2e58603"
   },
   {
@@ -166,15 +166,78 @@
    "part": "9.6",
    "kind": "change",
    "what": "Index nested-loop joins",
-   "effect": "a post's thread 2.17 \u2192 0.014 s (sample)",
+   "effect": "a post's thread 2.17 → 0.014 s (sample)",
    "commit": "5fe040e0"
   },
   {
    "part": "9.6",
    "kind": "fix",
-   "what": "Index joins only for small probe sides (\u2264 20,000 estimated, a lookup costed as 100 scanned rows), hashing the table after 100,000 lookups",
-   "effect": "TPC-H SF10 Q8, Q9, Q10 had run 20\u00d7 slower through lookups",
-   "commit": "pending"
+   "what": "Index joins only for small probe sides (≤ 20,000 estimated, a lookup costed as 100 scanned rows), hashing the table after 100,000 lookups",
+   "effect": "TPC-H SF10 Q8, Q9, Q10 had run 20× slower through lookups",
+   "commit": "f0dfa1df"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "Pages read outside the buffer pool's and page store's locks; filters in place",
+   "effect": "TPC-H SF10 column Q19 65 → 1.21 s, Q9 55 → 1.79 s at 16 cores",
+   "commit": "46282b3b"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "Cheaper prepares and projections (decorrelation only with subqueries, columns swapped through)",
+   "effect": "CI row/prepare +7.4% → +2.0%",
+   "commit": "41c6f46d"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "String hash always inlined; column text read without FixedSize",
+   "effect": "CI column/group +4.0% → −12.2%, column/filter −19.7% instructions",
+   "commit": "57f6a7f2"
+  },
+  {
+   "part": "9.6",
+   "kind": "change",
+   "what": "Index order under a top-N: scans read the index in order and stop early; index joins take each row's first n matches",
+   "effect": "home feed 0.154 → 0.132 s (sample)",
+   "commit": "3de8a02e"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "Lookups test deleted bits in place; cheaper top-N cuts and LIMIT batches",
+   "effect": "timeline 0.0148 → 0.0095 s, feed → 0.085 s (sample; SQLite 0.0108, 0.132)",
+   "commit": "b4865187"
+  },
+  {
+   "part": "9.6",
+   "kind": "change",
+   "what": "Correlated subqueries keep their operators between runs",
+   "effect": "likes and the viewer's 0.0076 → 0.0054 s (sample)",
+   "commit": "728f4025"
+  },
+  {
+   "part": "9.6",
+   "kind": "change",
+   "what": "Correlated subqueries look the outer row's value up in an index",
+   "effect": "→ 0.0042 s (SQLite 0.0041); an UPDATE with one per row 51.8 → 0.15 s",
+   "commit": "a7c51dc1"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "Other connections' commits refresh tables instead of reloading the catalog; commits list dirty frames",
+   "effect": "mapsqld 16 clients 4.4k → 6.3k commits/s (PostgreSQL 13.2k)",
+   "commit": "b97810aa"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "Ordered index scans fetch rows as a top-N asks (backwards too); index joins hand on each probe batch under a top-N",
+   "effect": "a tag's latest posts 0.148 → 0.0175 s at full size (SQLite 0.0194)",
+   "commit": "3b689128"
   }
  ]
 }
