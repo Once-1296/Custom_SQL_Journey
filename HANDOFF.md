@@ -1,4 +1,4 @@
-# Handoff: MapSQL v3 (parts 1–9.6 pushed; sessions C–E left: 9.6's leftovers and Part 10, docs, release)
+# Handoff: MapSQL v3 (parts 1–10 pushed; sessions D–E left: final benchmarks, docs, release)
 
 This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL 2.2.0 is
 released** (the whole v2 roadmap; sections 1–12 below describe v2 and are still the reference for
@@ -6,10 +6,9 @@ how the code fits together). **v3, speed and footprint, is nearly done**: the us
 plan are in `ROADMAP.md` ("v3: speed and footprint"), and **section v3 below is where the work
 stands and how to finish it**. Read section v3 first, then sections 1, 5 and 11.
 
-Written 2026-12-24; v3 status as of 2026-12-31 (session B continued, v3.8g: implementation done, a quiet-machine gate and the push left; before that 2026-12-30, the end of session B's first part, v3.8f; before that 2026-12-29 17:30 (end of the session that finished Part 8's
-follow-up and Part 9 and pushed parts 7–9 for CI; CI passed on all three)). **What is left of v3**,
-in the user's order (2026-12-29): Part 9.5 (the planner), Part 9.6 (social workloads: win them),
-Part 10 (hardening), the docs, and the v3.0 release with automatic publishing. **The goals that
+Written 2026-12-24; v3 status as of 2026-12-31 evening (session C, v3.8h: 9.6's leftovers and Part 10 done and pushed on `v3/part_10`; before that session B, v3.8g and v3.8f). **What is left of v3**,
+in the user's order (2026-12-29): session C's carried items, the final benchmarks and the docs
+(session D), and the v3.0 release with automatic publishing (session E). **The goals that
 decide what "done" means are in v3.0 below: read them before any part.** v3.1's headline is
 AI-era data (vectors), after the release. **The prompt for the next session is at the very end of
 this file**; this is more than one session's work, so each session updates this file and its
@@ -87,7 +86,10 @@ and its prompt, and appending its fixes and major changes to `tools/perf/dashboa
    **Session B's first part stopped at a checkpoint on the user's request (v3.8f)**; its
    continuation (v3.8g) did the rest of the implementation and the long runs: what is left is
    v3.8g's "Left for session B" (a quiet-machine gate, the dashboard, the push).
-2. **Session C: Part 10** (v3.9), with the larger social dataset (ROADMAP item 10).
+2. **Session C: Part 10** (v3.9), with the larger social dataset (ROADMAP item 10). **Done**
+   (v3.8h): 9.6's leftovers, the time limit and interrupt, the campaigns, the security review,
+   2.2.0's fixture, the 3x social set (`social3`), the gate; pushed as `v3/part_10`. Its
+   "Carried to session D" list goes first in session D.
 3. **Session D: the final benchmarks, the dashboard's final results and change log, the docs**
    (v3.9b), and the release plan shown to the user.
 4. **Session E: the 3.0.0 release** after the user's yes (v3.9c), clean-up (v3.11), the v3.1
@@ -903,6 +905,144 @@ mark-as-read by 2x), the per-query cost (results kept as `Value` rows, code size
 smaller reads still behind (thread, likes and the viewer's, who liked, followers), most
 followed, the loads, and `mapsql_bench`'s "lookup, with an index" (~5% behind Part 9).
 
+### v3.8h Session C (2026-12-31): 9.6's leftovers and Part 10, done and pushed
+
+**Commits** on `v3/part_10` (branched from `v3/part_9_6`; pushed 2026-12-31 with the user's
+approval; `v3/part_9` and `v3/part_9_5` deleted, both contained in it), each message with its
+numbers: `aead18a9` (the server's sync thread), `9e3b57f7` (changed pages by binary search, the
+header kept), `0436fead` (a batch's NULLs share a plan), `68c63ae6` (B+tree indexes built in key
+order), `7bc0c4cc` (parallel top-N), `4e63cbfb` (statement time limit and `mapsql_interrupt`),
+`40bf5ddb` + `8cdc87f6` (the 2.2.0 fixture), `55435326` (`social.py --copies`, the dataset
+`social3`), `9c422b48` (`SO_EXCLUSIVEADDRUSE` on Windows), `70392889` (the evaluator's
+constant-fill bug the differential found), `e66784d3` (a time-limit test), then this handoff.
+Tests: dev and release 1,083, asan and asan-clang 1,071, all passing.
+
+**What changed**:
+
+- **The server's sync thread** (`server/server.cpp`): `mapsqld` used to run each round as
+  execute, sync, answer. Now a sync thread syncs the log on request (`PageStore::SyncLog` syncs
+  without the store's lock, the commits it covers having been written as they committed;
+  `PageStore::Durable()` says how far), and wakes the loop through `Socket::Pair` (socketpair,
+  or a checked loopback pair on Windows). Each answer is tagged with the newest commit when it
+  was made and goes out once `Durable()` reaches it; between requests the loop starts a sync if
+  commits wait. With one connection it syncs inline (the hand-offs cost 15% there). First version
+  re-tagged waiting answers on every round and gained nothing: the tag is set only when output is
+  made. 16 clients 6.0k -> 8.8k commits/s on the test bench NVMe (PostgreSQL 13.2k), 4 clients
+  2.3k -> 2.9k, 1 client 1.3k.
+- **`PageStore::ChangedPages`** walked every remembered commit (up to 1M pages' worth) on every
+  transaction's `Begin`: 14% of a statement through `mapsqld` at 16 clients, growing with every
+  commit. Binary search now; and `Pager::Begin` reads the header again only when page 0 changed.
+  16 clients on tmpfs (syncs free) 20.7k -> 60.2k commits/s.
+- **Batches with NULLs** (`Session::ExecuteBatch`): a NULL-able column's untyped NULLs made rows
+  "unlike", so the batch ran a statement per row and bound most rows again (notifications loaded
+  at 8.2 us a row). A NULL now fits any type, and the plan is bound with each column's first
+  value that isn't NULL. Notifications on the sample 0.81 -> 0.20 s (SQLite 0.11).
+- **`CREATE INDEX`** reads only the key's columns and inserts a B+tree's entries sorted (slices
+  of up to 512 MB), so each is appended to the last leaf: follows' index 0.279 -> 0.179 s on the
+  sample (SQLite 0.084).
+- **Parallel top-N** (`SortOperator`): ORDER BY ... LIMIT over a splittable scan keeps each
+  chunk's first rows on worker threads and merges them in chunk order. Most followed (column)
+  37 -> 14 ms at 16 threads (SQLite 53, PostgreSQL 50, DuckDB 7). What is left there: reading
+  `name` for 1.57M rows to keep 20 (23 ms of the 37 on one thread): late materialization.
+- **Statement time limit and interrupt** (v3.0's security goal): `Database::SetStatementTimeout`
+  / `DatabaseOptions::statement_timeout`, `Database::Interrupt`, checked
+  (`Database::CheckRunning`, a relaxed atomic load; the clock only when a limit is set) at each
+  row group a scan reads, each batch a join makes, each chunk a parallel worker takes, each
+  `WHILE` and `FOR` iteration; `kInterrupted` / `MAPSQL_INTERRUPTED` (16); C API
+  `mapsql_interrupt`, `mapsql_statement_timeout`, URI `?statement_timeout=MS`; `mapsqld
+  --statement-timeout MS` (60 s by default; a server's connection answers both C calls with
+  `MAPSQL_NOT_SUPPORTED`). Python maps 16 to `OperationalError`. Decisions in
+  `docs/decisions.md` (Part 10 rows). Tests: `tests/unit/engine/statement_limit_test.cpp`,
+  `ServerTest`, `capi_test.c`, Python; each check's removal fails one.
+- **2.x files**: `tests/data/v2_2_0_layouts.db`, made by the `v2.2.0` tag's shell (every layout,
+  old B+tree entries, hash and zone-map indexes, a view, routines, an overflow chain),
+  `FormatCompatTest` with 2.2.0's own answers before and after changes, and
+  `TableIndex::CheckStructure`.
+- **`social3`** (the user's choice: three times, not ten; ten needs 150-190 GB across every
+  engine): `social.py --copies 3`, 4.7M users, 3.6M posts, 5.4M comments; follows and likes drawn
+  across the copies. TPC-H scale 10 and 1 were deleted for the disk.
+
+**Security review of what v3 changed** (Part 10; section 11's style; severity for a server
+reachable from a network):
+
+| # | Change | Finding | Severity | Status |
+|---|---|---|---|---|
+| 13 | Statements had no end (section 11's open issue) | An endless statement stalled `mapsqld` | High | **Fixed** (`4e63cbfb`): 60 s limit by default, `mapsql_interrupt` embedded. Still: a logged-in user can keep the server busy 60 s per statement (one request at a time); per-connection execution threads would end that |
+| 14 | `Socket::Listen` (since v2, found now) | On Windows `SO_REUSEADDR` lets another program bind `mapsqld`'s port and take its connections (and, without a pinned key, collect SCRAM proofs) | Medium | **Fixed** (`9c422b48`): `SO_EXCLUSIVEADDRUSE` |
+| 15 | Hash joins and GROUP BY (Part 6, 9.5) | Keys hash with a fixed function: chosen keys can share buckets and make a join or GROUP BY quadratic | Low | **Open**: bounded by the time limit on a server; a per-process random seed is the fix (output order doesn't depend on hashes); v3.1 |
+| 16 | `CREATE INDEX` in key order (session C) | Holds up to 512 MB of entries while it sorts | Low | **By design**: one statement at a time on a server; the limit stops a huge build |
+| 17 | Group commit's sync thread (session C) | An answer must not leave before the sync covering what it saw; a failed sync must not answer | — | **Reviewed**: tagged answers, `ServerTest.AnAnswerWaitsForTheSyncOfWhatItToldOfWhileOtherRequestsRun` (a held log sync), TSan clean |
+| 18 | Pages read without the store's lock (9.6), the log synced without it (session C) | A checkpoint or log restart racing a reader or a sync | — | **Reviewed**: a checkpoint writes only pages at or before the oldest snapshot; a sync's target commits were written before it; crash and model campaigns at scale |
+| 19 | Parallel scans, joins, aggregates, top-N (6, 9.5, session C) | Data races between workers sharing the pool | — | **Reviewed**: TSan on the pool, parallel, join, top-N and limit tests; only outside writing transactions |
+| 20 | B+tree keyed values, key-length hints (2, 7) | A damaged file | Low | **Tested** as damage (`BTreeTest`), and 2.2.0's files (`FormatCompatTest`). No fuzzer reads database files: files are trusted input today; a page fuzzer would be v3.1's |
+| 21 | Wide DECIMALs (9.5), in-place UPDATE (3), WAL batching (8) | Wrong answers or lost commits | — | Campaigns (below) |
+| 22 | `mapsql_interrupt` (session C) | Called while the connection closes | Low | **Documented**: like SQLite's, the caller must not close the connection meanwhile |
+| 23 | Expression evaluator (since 2.x, found by the differential) | A constant inside AND/OR read NULL on a batch after one that skipped it: wrong answers | — | **Fixed** (`70392889`) |
+
+**Campaigns** (`/mnt/test_bench/mapsql-v3/session-c-runs2.sh`, logs in `mapsql-v3/session-c/`):
+the four fuzzers (parser, JSON, statement, server) 60 minutes with 2 workers each, no crash,
+leak or timeout (corpora 9.5k, 7.3k, 4.2k, 2.0k inputs, in `mapsql-v3/fuzz/run-*`); the SQLite
+differential on 4 seeds x 3M queries found **11 wrong answers, all on PAX tables with 3-row
+groups and in 2.2.0 too**: the evaluator's constant-fill bug, fixed in `70392889` with
+`ExpressionEvaluatorTest.AConstantSkippedOnASmallerBatchFills...`, after which the same four
+seeds ran again clean (12M queries, 0 differences, `session-c/differential-fix-*.log`); the randomized suites (crash,
+model, equivalence, batch, parallel, limit, fixture) at scale 100 on 3 seeds pass but for one
+new time-limit test that assumed a 64M-row join outlasts 1 s (fixed, `e66784d3`). CI's GCC 14
+counts (`tools/perf/ci14/run.sh check HEAD`): all 18 within 3%, column filter -20.8%, column
+GROUP BY -13.0%, row/index +2.1%, row/prepare +2.4%. `tools/verify.sh` passes all four builds
+(dev and release 1,083 tests, asan and asan-clang 1,071).
+
+**The gate** (quiet machine, binaries in `mapsql-v3/bin-c/`): synthetic suites against Part 9.6
+(`39417c64`), best of 3 rounds (`mapsql-v3/gate-c/`): median 1.002 over 74; faster: row "delete
+the oldest tenth" 2.0x, row "update by key" 1.48x, hybrid "update an order's status" 1.11x;
+slower: "insert, one commit for all" (bimodal, v3.3) and four 16-thread column aggregates
+(revenue of shipped orders -22%, revenue by region -8%, filtered aggregate -8%, aggregate by
+group -6%), whose GCC 14 counts are no worse. **Re-checked** after the runs (`mapsql-v3/gate-c2/`, 4 rounds,
+against the final build): the four aggregates are level (0.98-1.06; revenue of shipped orders
++3%, its rounds tighter than 9.6's), so that was noise; median 1.002 over 74, 9 faster and 3
+slower by >5% (PAX update by key, row insert with one commit, hybrid update of an order's
+status: the noisy ones of v3.3).
+
+**Social, full size** (`results-social.json`; before: `session-c/results-social-before.json`;
+every answer the same as SQLite's): MapSQL's better layout is fastest of all five engines on 21
+of 36 query x thread pairs: profile (now ahead of SQLite, 4.9 vs 6.4 ms), feed (0.21 s,
+PostgreSQL 1.33), timeline, unread notifications, who to follow, trending week and month, a
+follow and a comment at 1 core; behind: thread 1.28x SQLite (1 core), likes and the viewer's
+1.12x, who liked 1.08x, latest followers 1.02x, a tag's latest posts 1.02x (all ahead at 16),
+most followed 1.73x DuckDB at 16 (was 3.6x), the writes 1.0-1.4x PostgreSQL and mark
+notifications read 1.6-1.7x. Loads: row layout 124 -> 74 s (notifications 39 -> 12.8, indexes
+37.7 -> 20.7), column 134 -> 86 s; SQLite 43, PostgreSQL 38, DuckDB 53.
+
+**social3** (`results-social3.json`, `load-social3.json`; 4.7M users, 3.6M posts, 5.4M
+comments, 34.7M follows, 10.6M likes, 14.2M notifications; every answer the same): fastest on 16
+of 36: the feed (0.19 s, PostgreSQL 1.40), timeline, who to follow, trending and every 16-core
+read but a tag's posts and most followed. What scales worse than the rivals: **a tag's latest
+posts** (level at 1x, 2.38x SQLite at 3x, 1.66x PostgreSQL at 16: look at its plan), **mark
+notifications read** 2.5-3.6x PostgreSQL, the other writes 1.2-1.8x (bigger trees, whole pages
+logged per commit), the small reads 1.16-1.27x SQLite at 1 core, most followed 1.32x DuckDB at
+16. Loads: MapSQL row 257 s, column 287, PostgreSQL 147, SQLite 165, DuckDB 178 (follows as
+fast as DuckDB; notifications 37 s vs 15-18 and indexes 77 vs 64 are the gap).
+
+**Super User** (MapSQL only, against session B's): every answer the same, but a median 1.19x
+slower and some 1-core lookups 2-2.5x, the 1-core pass first (cold) and 16 cores 1.17x: the page
+cache, after `social3` and the reload pushed the 12 GB files out. **Re-run warm** (a warming pass, then best of 3): median 1.003 over 32
+pairs against session B, lookups level again (a user by id 5.0 -> 4.4 ms at 1 core), top users
+by reputation 0.52x at 16; still slower at 1 core only: a post's votes by type 2.7 -> 5.1 ms and
+top tags 0.2 -> 0.4 ms (both level at 16 cores, which run just after: likely the cache again;
+confirm in session D's idle-machine run).
+
+**Disk** (the user's choice, 2026-12-31): TPC-H scale 10 and 1, `dev1/` and Super User's TSVs
+(remade from `superuser.com.7z` by `superuser.py`) deleted; `social3`'s TSVs deleted after
+loading; 14 GB free. Session D reloads TPC-H scale 10 (~35 min) for the final run.
+
+**Carried to session D** (before its final benchmark run): a tag's latest posts at scale (its
+plan), the commit path (whole pages logged: mark notifications read 2.5-3.6x PostgreSQL at 3x),
+the per-query cost of the small reads, late materialization for most followed (DuckDB 1.3-1.7x
+at 16 cores, 5-9x at 1), loads (notifications and index builds), the hash seed (finding 15),
+the many-writers gap (8.8k vs PostgreSQL's 13.2k commits/s: per-connection execution would be
+the next step), the fuzzers' totals (`-print_final_stats`). The progress page for these runs:
+https://claude.ai/artifact/6LPXQztw1sMAVcaALYk3Gs (a Data artifact; its rows are in its store).
+
 ### v3.8d v3.1: AI-era data (after the v3.0 release; not planned in detail)
 
 Goal 1's second domain, chosen by the user for v3.1. Plan it with the user before building (a
@@ -922,7 +1062,7 @@ language's usual choice):
 - a suite of embeddings (a public set such as a few million 384- or 768-dimension vectors, on
   the test bench), queries checked against an exact answer, recall measured for the index.
 
-### v3.9 Part 10: hardening (not started)
+### v3.9 Part 10: hardening (done in session C, v3.8h)
 
 Branch `v3/part_10` from `v3/part_9_5`. The long differential (against SQLite), crash-recovery
 and fuzzing campaigns in release builds (`MAPSQL_TEST_SCALE`, the fuzz preset's
@@ -1975,6 +2115,9 @@ candidates, beyond v3:
 
 ## 11. Security review
 
+v3's own review (Part 10, findings 13-23: the time limit, Windows' `SO_EXCLUSIVEADDRUSE`, the
+unseeded hash, and what was reviewed) is in v3.8h's table. Below is v2's.
+
 Found while building Parts 6 and 7. On 2026-12-25 the user asked for 1 to 7 to be fixed, and the
 rest where they matter; they chose in-house Noise-style encryption for 1 and a superuser flag for
 3. Severity is for a server reachable from a network. Status as of the commits on `v2/part_7`:
@@ -2031,42 +2174,48 @@ repository and ask the user.
 
 ## Prompt for the next session
 
-Paste this to resume (written 2026-12-31 during session B's continuation; each session
-rewrites it for the next):
+Paste this to resume (written 2026-12-31 at the end of session C; each session rewrites it for
+the next):
 
 ```
-Resume MapSQL v3 (ROADMAP.md, "The rest of v3, in sessions"). Read HANDOFF.md section "v3.
-Where the work stands" first: v3.0 "The goals", v3.1 (the session order), then v3.8g (session
-B's continuation: what it did, its results, "Left for session B" and "Carried to session C"),
-v3.8f, v3.9 (Part 10), v3.3, then sections 1, 5 and 11.
+Resume MapSQL v3 (ROADMAP.md, "The rest of v3, in sessions"): session D. Read HANDOFF.md section
+"v3. Where the work stands" first: v3.0 "The goals", v3.1 (the session order), then v3.8h
+(session C: what it did, its results, the security review, "Carried to session D"), v3.9b (the
+docs), v3.9c (the release, for the plan), v3.3 (how a gate works), v3.6 (the dashboard), then
+sections 1, 5 and 11.
 
-State: Part 9.6 is done on v3/part_9_6 (last code commit 39417c64), pushed with v3/part_9_5
-(1009b781) on 2026-12-31. On the full
-social set MapSQL is fastest of SQLite, DuckDB and PostgreSQL on the feed, timeline, unread
-notifications, who to follow, trending and most writes, and behind on six smaller reads, most
-followed, mark-as-read and many writers through mapsqld (6.3k commits/s at 16 clients against
-PostgreSQL's 13.2k). Data: /mnt/test_bench/mapsql-v3/ (TPC-H scale 10, Super User and social
-loaded in every engine; ~7 GB free).
+State: Parts 9.5, 9.6 and 10 are done and pushed: v3/part_10 (from v3/part_9_6; GitHub's v3
+branches are v3/part_9_6 and v3/part_10). Check CI on v3/part_10 with `gh run list` first and fix
+it if it failed. Data: /mnt/test_bench/mapsql-v3/ (social and social3 loaded in every engine,
+Super User loaded; TPC-H deleted for the disk, reload scale 10 for the final run; ~14 GB free).
 
-Session B is done and pushed (v3/part_9_5, v3/part_9_6; check that CI passed on both with
-`gh run list`, and fix it first if not). Branch v3/part_10 from v3/part_9_6.
-
-Then session C: first v3.8g's "Carried to session C" (the server's sync thread so execution
-and syncs overlap, the per-query cost, the smaller social reads, most followed, the loads),
-measured on the full social set against every rival; then Part 10 (v3.9): statement timeout
-and mapsql_interrupt, the long differential, crash and fuzzing campaigns in the background,
-the security review of everything v3 changed, 2.x file fixtures, the larger social dataset
-(ten times, ROADMAP item 10; TPC-H scale 10's databases may go first for disk), the gate, and
-the push of v3/part_10 (branch it from v3/part_9_6) after asking me.
+Session D, in this order:
+1. v3.8h's "Carried to session D", measured on social and social3 against every rival: a tag's
+   latest posts at scale (its plan: 2.38x SQLite at social3), the commit path (whole pages
+   logged; mark notifications read 2.5-3.6x PostgreSQL), the small reads' per-query cost, late
+   materialization for most followed, the loads (notifications, index builds), the hash seed
+   (security finding 15). Take what pays; leave the rest written down for v3.1.
+2. The final v3.0 benchmark run on an idle machine: every suite and engine at 1 and 16 cores,
+   TPC-H scale 10 reloaded (~35 min) and run with every engine (~2-2.5 h), social, social3,
+   Super User, the bindings, the synthetic suites against 2.2, GCC 14 counts.
+3. The dashboard's final results and change log (v3.6; tools/perf/dashboard/changes.json with
+   sessions A-D's fixes).
+4. The docs (v3.9b): performance guide, a v3 results page with charts, the reference pages
+   (c-api.md has the time limit already), internals, release notes for 3.0.0, README; build the
+   site and check every page and link. Never edit documentation/.
+5. The release plan (v3.9c) shown to me for a yes, with the questions: npm's trusted publisher
+   (it was pending until 2026-12-31 12:29 UTC), the Go module path (/v3 or a v2.x tag), what
+   goes on main, which branches stay.
 
 Before starting any run that can take an hour or more, tell me what it is, the fixes so far,
-what is left and the expected time, and wait; I stop my own work for timed runs. Give every
-run over ~1 h watchdogs that check it about every 30 minutes (alive, stage, log growing,
-errors, disk). If the session runs long, stop at a completed item (never mid-build), commit,
-and update the handoff.
+what is left and the expected time; I said in session C that runs may start without waiting
+when I'm away, so start them, with watchdogs that check about every 30 minutes (alive, stage,
+log growing, errors, disk) and a progress page I can watch (like session C's Data artifact,
+https://claude.ai/artifact/6LPXQztw1sMAVcaALYk3Gs). If the session runs long, stop at a completed
+item (never mid-build), commit, and update the handoff.
 
 Start the sleep blocker if it isn't running (v3.1 step 0) and run git worktree prune. Prove
 1-2% wins with instruction counts; show the benchmarks improve before each push. Before ending,
-update HANDOFF.md (a new v3.8h or v3.9 section, and this prompt) and ROADMAP.md's status.
+update HANDOFF.md (a new v3.8i or v3.9b section, and this prompt) and ROADMAP.md's status.
 Keep 2-3 v3 branches; never open PRs; never edit documentation/.
 ```
