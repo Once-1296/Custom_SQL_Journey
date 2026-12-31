@@ -608,6 +608,18 @@ bool IsNullAt(const MiniPage &mini, std::uint32_t row) noexcept
     return (std::to_integer<unsigned>(mini.bytes[1 + row / 8]) >> (row % 8) & 1) != 0;
 }
 
+// The bytes stored at position `i` (a row, or a dictionary entry) of a variable-size column's
+// mini-page, which isn't NULL.
+StoredField VariableFieldAt(const MiniPage &mini, std::size_t i) noexcept
+{
+    const std::byte *entry = mini.bytes.data() + mini.values + i * kEntrySize;
+    const std::uint32_t data = LoadLe<std::uint32_t>(entry);
+    const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
+    return {.null = false,
+            .overflow = (length & kColumnOverflowFlag) != 0,
+            .bytes = mini.bytes.subspan(data, length & ~kColumnOverflowFlag)};
+}
+
 // The bytes stored at position `i` (a row, or a dictionary entry), which isn't NULL.
 StoredField StoredFieldAt(const MiniPage &mini, std::size_t i) noexcept
 {
@@ -618,12 +630,7 @@ StoredField StoredFieldAt(const MiniPage &mini, std::size_t i) noexcept
                 .bytes = mini.bytes.subspan(mini.values + i * mini.type.FixedSize(),
                                             mini.type.FixedSize())};
     }
-    const std::byte *entry = mini.bytes.data() + mini.values + i * kEntrySize;
-    const std::uint32_t data = LoadLe<std::uint32_t>(entry);
-    const std::uint32_t length = LoadLe<std::uint32_t>(entry + 4);
-    return {.null = false,
-            .overflow = (length & kColumnOverflowFlag) != 0,
-            .bytes = mini.bytes.subspan(data, length & ~kColumnOverflowFlag)};
+    return VariableFieldAt(mini, i);
 }
 
 // The value stored at position `i` (a row, or a dictionary entry).
@@ -727,7 +734,7 @@ Status ColumnPage::ReadColumnInto(std::span<const std::byte> page,
                 PutFixed(out, at, kind, mini.bytes.data() + mini.values + position * width));
             continue;
         }
-        const StoredField field = StoredFieldAt(mini, position);
+        const StoredField field = VariableFieldAt(mini, position);
         if (!field.overflow)
         {
             out.AssignString(at,

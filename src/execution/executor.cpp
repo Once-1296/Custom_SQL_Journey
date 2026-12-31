@@ -4,6 +4,7 @@
 #include "catalog/database.h"
 #include "common/casting.h"
 #include "common/checked_math.h"
+#include "common/hot.h"
 #include "common/int128.h"
 #include "execution/cast.h"
 #include "types/number.h"
@@ -176,8 +177,9 @@ std::uint64_t MixKeyBits(std::uint64_t bits) noexcept
 }
 
 // A hash of a string's bytes, eight at a time: group keys are mostly short, and calling the
-// standard library's hash for each row cost a sixth of a GROUP BY.
-std::uint64_t HashKeyBytes(std::string_view text) noexcept
+// standard library's hash for each row cost a sixth of a GROUP BY. Always inlined: GCC 14 stopped
+// inlining it into the GROUP BY's loop once hash joins called it too (+4% on a string GROUP BY).
+MAPSQL_ALWAYS_INLINE std::uint64_t HashKeyBytes(std::string_view text) noexcept
 {
     // Fixed-size loads only (overlapping at the ends), which compile to plain moves.
     const auto load64 = [&](std::size_t at)
