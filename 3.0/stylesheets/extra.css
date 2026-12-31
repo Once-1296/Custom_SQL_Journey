@@ -1,0 +1,691 @@
+/* MapSQL's documentation site: the theme's colours, the home page, and the benchmark charts
+   (tools/docs/charts.py makes their HTML; docs/javascripts/charts.js their tooltips). */
+
+/* ----- Colours ----------------------------------------------------------------------------- */
+
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #16233f;
+  --md-primary-fg-color--light: #23345a;
+  --md-primary-fg-color--dark: #0e182d;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255, 255, 255, 0.72);
+  --md-accent-fg-color: #2a78d6;
+  --md-accent-fg-color--transparent: rgba(42, 120, 214, 0.1);
+  --md-typeset-a-color: #2563c4;
+  --mapsql-hero-from: #16233f;
+  --mapsql-hero-to: #1d4f91;
+  --mapsql-card-border: rgba(22, 35, 63, 0.12);
+  --mapsql-card-hover: rgba(42, 120, 214, 0.45);
+  --mapsql-soft: #f5f7fb;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 222;
+  --md-default-bg-color: #15171c;
+  --md-default-bg-color--light: rgba(21, 23, 28, 0.54);
+  --md-code-bg-color: #1c1f26;
+  --md-primary-fg-color: #0f1216;
+  --md-primary-fg-color--light: #1b1f26;
+  --md-primary-fg-color--dark: #0a0c0f;
+  --md-accent-fg-color: #5b9cf0;
+  --md-accent-fg-color--transparent: rgba(91, 156, 240, 0.12);
+  --md-typeset-a-color: #74abf3;
+  --mapsql-hero-from: #101622;
+  --mapsql-hero-to: #173763;
+  --mapsql-card-border: rgba(255, 255, 255, 0.1);
+  --mapsql-card-hover: rgba(91, 156, 240, 0.5);
+  --mapsql-soft: #1a1d24;
+}
+
+/* ----- Type and blocks --------------------------------------------------------------------- */
+
+.md-typeset {
+  font-size: 0.78rem;
+  line-height: 1.65;
+}
+
+.md-typeset h1 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset h2 {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin-top: 2em;
+}
+
+.md-typeset code {
+  font-size: 0.85em;
+  border-radius: 0.25rem;
+}
+
+.md-typeset pre > code {
+  border-radius: 0.5rem;
+}
+
+.md-typeset .highlight {
+  border-radius: 0.5rem;
+}
+
+/* Tables: hairlines, a soft header, numbers that line up. */
+.md-typeset table:not([class]) {
+  border: 1px solid var(--mapsql-card-border);
+  border-radius: 0.5rem;
+  font-size: 0.72rem;
+  box-shadow: none;
+}
+
+.md-typeset table:not([class]) th {
+  background: var(--mapsql-soft);
+  font-weight: 600;
+}
+
+.md-typeset table:not([class]) td,
+.md-typeset table:not([class]) th {
+  padding: 0.55em 0.9em;
+}
+
+.md-typeset table:not([class]) td {
+  font-variant-numeric: tabular-nums;
+}
+
+.md-typeset table:not([class]) tr:hover {
+  background: var(--md-accent-fg-color--transparent);
+  box-shadow: none;
+}
+
+/* Cards on the home page and section pages. */
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid > .card {
+  border: 1px solid var(--mapsql-card-border);
+  border-radius: 0.6rem;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid > .card:hover {
+  border-color: var(--mapsql-card-hover);
+  box-shadow: 0 0.3rem 1.2rem rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+}
+
+.md-typeset .grid.cards .twemoji,
+.md-typeset .grid.cards .lg {
+  color: var(--md-accent-fg-color);
+}
+
+.md-typeset .md-button {
+  border-radius: 0.4rem;
+  font-weight: 600;
+}
+
+/* ----- The home page ----------------------------------------------------------------------- */
+
+.mapsql-hero {
+  margin: -0.4rem 0 1.6rem;
+  padding: 2.2rem 2rem 2rem;
+  border-radius: 0.9rem;
+  background:
+    radial-gradient(60rem 18rem at 100% 0%, rgba(91, 156, 240, 0.35), transparent 60%),
+    linear-gradient(135deg, var(--mapsql-hero-from), var(--mapsql-hero-to));
+  color: #ffffff;
+}
+
+.md-typeset .mapsql-hero h1 {
+  margin: 0 0 0.4rem;
+  color: #ffffff;
+  font-size: 2.3rem;
+  font-weight: 750;
+}
+
+.md-typeset .mapsql-hero p {
+  max-width: 38rem;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 0.92rem;
+}
+
+.md-typeset .mapsql-hero .md-button {
+  margin: 0.6rem 0.4rem 0 0;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.md-typeset .mapsql-hero .md-button--primary {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #16233f;
+}
+
+.md-typeset .mapsql-hero .md-button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+.md-typeset .mapsql-hero .md-button--primary:hover {
+  background: #e8f0fc;
+  color: #16233f;
+}
+
+.mapsql-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+.mapsql-badges span {
+  padding: 0.15rem 0.55rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 1rem;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.64rem;
+  letter-spacing: 0.02em;
+}
+
+/* The layout picture on the home page: one table, four ways to store it. */
+.layout-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.8rem;
+  margin: 1rem 0 1.4rem;
+}
+
+.layout-card {
+  padding: 0.8rem;
+  border: 1px solid var(--mapsql-card-border);
+  border-radius: 0.6rem;
+}
+
+.layout-card b {
+  display: block;
+  font-size: 0.74rem;
+}
+
+.layout-card small {
+  display: block;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.64rem;
+  line-height: 1.4;
+}
+
+.layout-card svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.5rem;
+}
+
+.layout-card .cell {
+  fill: var(--md-default-fg-color--lightest);
+}
+
+.layout-card .g1 { fill: #2a78d6; }
+.layout-card .g2 { fill: #eb6834; }
+.layout-card .g3 { fill: #1baf7a; }
+
+[data-md-color-scheme="slate"] .layout-card .g1 { fill: #3987e5; }
+[data-md-color-scheme="slate"] .layout-card .g2 { fill: #d95926; }
+[data-md-color-scheme="slate"] .layout-card .g3 { fill: #199e70; }
+
+/* ----- Headline numbers (stat tiles) ------------------------------------------------------- */
+
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.8rem, 1fr));
+  gap: 0.7rem;
+  margin: 1rem 0 1.2rem;
+}
+
+.kpi {
+  padding: 0.8rem 0.9rem 0.75rem;
+  border: 1px solid var(--mapsql-card-border);
+  border-radius: 0.6rem;
+  background: var(--md-default-bg-color);
+  outline: none;
+}
+
+.kpi:hover,
+.kpi:focus-visible {
+  border-color: var(--mapsql-card-hover);
+}
+
+.kpi-value {
+  display: block;
+  color: var(--md-default-fg-color);
+  font-size: 1.75rem;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.kpi-label {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.kpi-note {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--md-default-fg-color--lighter);
+  font-size: 0.6rem;
+}
+
+/* ----- Charts ------------------------------------------------------------------------------ */
+
+.md-typeset .viz {
+  /* Validated with the dataviz palette checker on these surfaces, in both themes. */
+  --viz-surface: var(--md-default-bg-color);
+  --viz-good: #2a78d6;
+  --viz-bad: #e34948;
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --viz-3: #1baf7a;
+  --viz-seq-1: #86b6ef;
+  --viz-seq-2: #3987e5;
+  --viz-seq-3: #184f95;
+  --viz-then: #86b6ef;
+  --viz-now: #184f95;
+  --viz-grid: #ebeae5;
+  --viz-axis: #c3c2b7;
+  --viz-one: #898781;
+  --viz-ink: var(--md-default-fg-color);
+  --viz-ink-2: var(--md-default-fg-color--light);
+  --viz-muted: #77756f;
+  --viz-hover: rgba(42, 120, 214, 0.07);
+  /* Material centres a figure and fits it to its content; a chart takes the column's width. */
+  text-align: left;
+  display: block;
+  width: auto;
+  max-width: none;
+  margin: 1.4em 0 1.8em;
+  padding: 1rem 1.1rem 0.6rem;
+  border: 1px solid var(--mapsql-card-border);
+  border-radius: 0.7rem;
+  background: var(--viz-surface);
+}
+
+[data-md-color-scheme="slate"] .md-typeset .viz {
+  --viz-good: #3987e5;
+  --viz-bad: #e66767;
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --viz-3: #199e70;
+  --viz-seq-1: #184f95;
+  --viz-seq-2: #3987e5;
+  --viz-seq-3: #9ec5f4;
+  --viz-then: #184f95;
+  --viz-now: #9ec5f4;
+  --viz-grid: #26292f;
+  --viz-axis: #3d4047;
+  --viz-one: #898781;
+  --viz-muted: #9d9b94;
+  --viz-hover: rgba(91, 156, 240, 0.08);
+}
+
+.md-typeset .viz-head {
+  display: block;
+  max-width: none;
+  margin: 0 0 0.5rem;
+  font-style: normal;
+  text-align: left;
+}
+
+.viz-title {
+  display: block;
+  color: var(--viz-ink);
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.viz-sub {
+  display: block;
+  color: var(--viz-ink-2);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.viz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.2rem 0 0.6rem;
+  color: var(--viz-ink-2);
+  font-size: 0.66rem;
+}
+
+.viz-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.viz-swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+}
+
+.viz-swatch--good { background: var(--viz-good); }
+.viz-swatch--bad { background: var(--viz-bad); }
+.viz-swatch--seq-1 { background: var(--viz-seq-1); }
+.viz-swatch--seq-2 { background: var(--viz-seq-2); }
+.viz-swatch--seq-3 { background: var(--viz-seq-3); }
+.viz-swatch--dot-1, .viz-swatch--dot-2, .viz-swatch--dot-3,
+.viz-swatch--then, .viz-swatch--now { border-radius: 50%; }
+.viz-swatch--dot-1 { background: var(--viz-1); }
+.viz-swatch--dot-2 { background: var(--viz-2); }
+.viz-swatch--dot-3 { background: var(--viz-3); }
+.viz-swatch--then { background: var(--viz-then); }
+.viz-swatch--now { background: var(--viz-now); }
+.viz-swatch--one {
+  width: 2px;
+  height: 0.85rem;
+  border-radius: 0;
+  background: var(--viz-one);
+}
+
+.viz-rows {
+  display: grid;
+}
+
+.viz-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 15rem) minmax(0, 1fr) 3.6rem;
+  align-items: center;
+  column-gap: 0.7rem;
+  min-height: 1.6rem;
+  border-radius: 0.3rem;
+  outline: none;
+}
+
+.viz-row:not(.viz-row--axis):hover,
+.viz-row:focus-visible {
+  background: var(--viz-hover);
+}
+
+.viz-row:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--md-accent-fg-color);
+}
+
+.viz-label {
+  color: var(--viz-ink-2);
+  font-size: 0.68rem;
+  line-height: 1.25;
+  text-align: right;
+}
+
+.viz-value {
+  color: var(--viz-muted);
+  font-size: 0.64rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-track {
+  position: relative;
+  height: 1.45rem;
+}
+
+.viz-grid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--viz-grid);
+}
+
+.viz-grid--one {
+  background: var(--viz-one);
+}
+
+.viz-row--axis {
+  min-height: 1.1rem;
+}
+
+.viz-row--axis .viz-track {
+  height: 1.1rem;
+}
+
+.viz-tick {
+  position: absolute;
+  top: 0.1rem;
+  transform: translateX(-50%);
+  color: var(--viz-muted);
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.viz-tick--one {
+  color: var(--viz-ink-2);
+  font-weight: 600;
+}
+
+/* A tick at the very start (0, or 1× on a scale that starts there) sits right of its line. */
+.viz-tick[style="left:0.00%"] {
+  transform: none;
+}
+
+.viz-group {
+  grid-column: 1 / -1;
+  margin: 0.7rem 0 0.15rem;
+  padding-bottom: 0.15rem;
+  border-bottom: 1px solid var(--viz-grid);
+  color: var(--viz-ink);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.viz-bar {
+  position: absolute;
+  top: 50%;
+  height: 0.62rem;
+  transform: translateY(-50%);
+}
+
+.viz-bar--good {
+  background: var(--viz-good);
+  border-radius: 0 4px 4px 0;
+}
+
+.viz-bar--bad {
+  background: var(--viz-bad);
+  border-radius: 4px 0 0 4px;
+}
+
+.viz-bar--cat-1, .viz-swatch--cat-1 { background: var(--viz-1); }
+.viz-bar--cat-2, .viz-swatch--cat-2 { background: var(--viz-2); }
+.viz-bar--cat-3, .viz-swatch--cat-3 { background: var(--viz-3); }
+.viz-bar--seq-1 { background: var(--viz-seq-1); }
+.viz-bar--seq-2 { background: var(--viz-seq-2); }
+.viz-bar--seq-3 { background: var(--viz-seq-3); }
+
+.viz-tip-label {
+  position: absolute;
+  top: 50%;
+  transform: translate(0.3rem, -50%);
+  color: var(--viz-ink);
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.viz-tip-label--left {
+  transform: translate(-0.3rem, -50%);
+}
+
+/* Grouped bars: three thin bars per row, one per table size. */
+.viz-row--grouped .viz-track {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  height: auto;
+  padding: 0.3rem 0;
+}
+
+.viz-subrow {
+  position: relative;
+  height: 0.42rem;
+}
+
+.viz-subrow .viz-bar {
+  top: 0;
+  height: 100%;
+  transform: none;
+  border-radius: 0 4px 4px 0;
+}
+
+.viz-subrow .viz-tip-label {
+  font-size: 0.56rem;
+}
+
+/* Dots (with a ring of the surface, and a hit area bigger than the dot) and dumbbells. */
+.viz-dot {
+  position: absolute;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--viz-surface);
+  transform: translate(-50%, -50%);
+}
+
+.viz-dot::after {
+  content: "";
+  position: absolute;
+  inset: -0.35rem;
+  border-radius: 50%;
+}
+
+.viz-dot:hover {
+  box-shadow: 0 0 0 2px var(--viz-surface), 0 0 0 4px var(--viz-axis);
+}
+
+.viz-dot--1 { background: var(--viz-1); }
+.viz-dot--2 { background: var(--viz-2); }
+.viz-dot--3 { background: var(--viz-3); }
+.viz-dot--then { background: var(--viz-then); }
+.viz-dot--now { background: var(--viz-now); }
+
+.viz-link {
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: var(--viz-axis);
+}
+
+.viz-note {
+  margin: 0.6rem 0 0;
+  color: var(--viz-ink-2);
+  font-size: 0.64rem;
+}
+
+.md-typeset .viz-table {
+  margin: 0.7rem 0 0.2rem;
+  border: none;
+  box-shadow: none;
+  background: none;
+  font-size: 0.66rem;
+}
+
+.md-typeset .viz-table > summary {
+  padding: 0.25rem 0 0.25rem 1.2rem;
+  background: none;
+  color: var(--viz-ink-2);
+  font-weight: 500;
+}
+
+.md-typeset .viz-table > summary::before {
+  top: 0.35rem;
+  left: 0;
+  background-color: var(--viz-ink-2);
+}
+
+.md-typeset .viz-table > summary::after {
+  display: none;
+}
+
+.md-typeset .viz-table table {
+  display: table;
+  width: 100%;
+  margin: 0.4rem 0 0.6rem;
+  font-size: 0.64rem;
+}
+
+.md-typeset .viz-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-tooltip {
+  position: fixed;
+  z-index: 10;
+  max-width: 17rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--mapsql-card-border);
+  border-radius: 0.45rem;
+  background: var(--md-default-bg-color);
+  box-shadow: 0 0.4rem 1.4rem rgba(0, 0, 0, 0.16);
+  color: var(--md-default-fg-color);
+  font-size: 0.62rem;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.viz-tooltip-head {
+  margin-bottom: 0.2rem;
+  color: var(--md-default-fg-color--light);
+  font-weight: 600;
+}
+
+.viz-tooltip-row b {
+  margin-right: 0.4rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-tooltip-row span {
+  color: var(--md-default-fg-color--light);
+}
+
+/* On a phone: the label above its track, the track the full width. */
+@media screen and (max-width: 40em) {
+  .viz-row {
+    grid-template-columns: minmax(0, 1fr) 3rem;
+    padding-top: 0.25rem;
+  }
+
+  .viz-label {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .viz-row--axis .viz-label {
+    display: none;
+  }
+
+  .mapsql-hero {
+    padding: 1.5rem 1.2rem;
+  }
+
+  .md-typeset .mapsql-hero h1 {
+    font-size: 1.8rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .viz-bar,
+  .viz-dot,
+  .viz-swatch {
+    forced-color-adjust: none;
+  }
+}

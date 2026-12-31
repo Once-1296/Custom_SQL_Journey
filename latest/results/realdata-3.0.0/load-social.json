@@ -1,0 +1,182 @@
+{
+ "sqlite": {
+  "engine": "sqlite",
+  "tables": {
+   "users": {
+    "rows": 1574446,
+    "seconds": 1.484
+   },
+   "posts": {
+    "rows": 1203753,
+    "seconds": 1.871
+   },
+   "comments": {
+    "rows": 1810576,
+    "seconds": 3.197
+   },
+   "follows": {
+    "rows": 11553816,
+    "seconds": 9.373
+   },
+   "likes": {
+    "rows": 3529607,
+    "seconds": 2.74
+   },
+   "post_tags": {
+    "rows": 1434695,
+    "seconds": 0.758
+   },
+   "notifications": {
+    "rows": 4745830,
+    "seconds": 4.742
+   }
+  },
+  "index_seconds": 16.879,
+  "analyze_seconds": 1.556,
+  "seconds": 42.621
+ },
+ "duckdb": {
+  "engine": "duckdb",
+  "tables": {
+   "users": {
+    "rows": 1574446,
+    "seconds": 2.578
+   },
+   "posts": {
+    "rows": 1203753,
+    "seconds": 3.402
+   },
+   "comments": {
+    "rows": 1810576,
+    "seconds": 5.438
+   },
+   "follows": {
+    "rows": 11553816,
+    "seconds": 19.593
+   },
+   "likes": {
+    "rows": 3529607,
+    "seconds": 6.306
+   },
+   "post_tags": {
+    "rows": 1434695,
+    "seconds": 1.071
+   },
+   "notifications": {
+    "rows": 4745830,
+    "seconds": 7.542
+   }
+  },
+  "index_seconds": 7.372,
+  "analyze_seconds": 0.0,
+  "seconds": 53.321
+ },
+ "mapsql": {
+  "engine": "mapsql",
+  "tables": {
+   "users": {
+    "rows": 1574446,
+    "seconds": 2.969
+   },
+   "posts": {
+    "rows": 1203753,
+    "seconds": 3.128
+   },
+   "comments": {
+    "rows": 1810576,
+    "seconds": 5.112
+   },
+   "follows": {
+    "rows": 11553816,
+    "seconds": 21.633
+   },
+   "likes": {
+    "rows": 3529607,
+    "seconds": 6.33
+   },
+   "post_tags": {
+    "rows": 1434695,
+    "seconds": 1.488
+   },
+   "notifications": {
+    "rows": 4745830,
+    "seconds": 12.783
+   }
+  },
+  "index_seconds": 20.712,
+  "analyze_seconds": 0.0,
+  "seconds": 74.167
+ },
+ "mapsql-column": {
+  "engine": "mapsql-column",
+  "tables": {
+   "users": {
+    "rows": 1574446,
+    "seconds": 4.443
+   },
+   "posts": {
+    "rows": 1203753,
+    "seconds": 4.177
+   },
+   "comments": {
+    "rows": 1810576,
+    "seconds": 6.423
+   },
+   "follows": {
+    "rows": 11553816,
+    "seconds": 25.362
+   },
+   "likes": {
+    "rows": 3529607,
+    "seconds": 7.897
+   },
+   "post_tags": {
+    "rows": 1434695,
+    "seconds": 2.289
+   },
+   "notifications": {
+    "rows": 4745830,
+    "seconds": 15.538
+   }
+  },
+  "index_seconds": 19.624,
+  "analyze_seconds": 0.0,
+  "seconds": 85.766
+ },
+ "postgres": {
+  "engine": "postgres",
+  "tables": {
+   "users": {
+    "rows": 1574446,
+    "seconds": 1.524
+   },
+   "posts": {
+    "rows": 1203753,
+    "seconds": 1.702
+   },
+   "comments": {
+    "rows": 1810576,
+    "seconds": 3.031
+   },
+   "follows": {
+    "rows": 11553816,
+    "seconds": 8.781
+   },
+   "likes": {
+    "rows": 3529607,
+    "seconds": 2.583
+   },
+   "post_tags": {
+    "rows": 1434695,
+    "seconds": 0.408
+   },
+   "notifications": {
+    "rows": 4745830,
+    "seconds": 4.376
+   }
+  },
+  "index_seconds": 13.811,
+  "analyze_seconds": 1.479,
+  "seconds": 37.722
+ }
+}

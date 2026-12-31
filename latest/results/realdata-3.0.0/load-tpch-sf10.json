@@ -1,0 +1,162 @@
+{
+ "duckdb": {
+  "engine": "duckdb",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.005
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.003
+   },
+   "part": {
+    "rows": 2000000,
+    "seconds": 5.33
+   },
+   "supplier": {
+    "rows": 100000,
+    "seconds": 0.219
+   },
+   "partsupp": {
+    "rows": 8000000,
+    "seconds": 29.514
+   },
+   "customer": {
+    "rows": 1500000,
+    "seconds": 6.492
+   },
+   "orders": {
+    "rows": 15000000,
+    "seconds": 41.625
+   },
+   "lineitem": {
+    "rows": 59986052,
+    "seconds": 187.921
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 0.0,
+  "seconds": 271.129
+ },
+ "postgres": {
+  "engine": "postgres",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.001
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.001
+   },
+   "part": {
+    "rows": 2000000,
+    "seconds": 3.006
+   },
+   "supplier": {
+    "rows": 100000,
+    "seconds": 0.154
+   },
+   "partsupp": {
+    "rows": 8000000,
+    "seconds": 11.386
+   },
+   "customer": {
+    "rows": 1500000,
+    "seconds": 2.466
+   },
+   "orders": {
+    "rows": 15000000,
+    "seconds": 23.792
+   },
+   "lineitem": {
+    "rows": 59986052,
+    "seconds": 132.421
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 7.57,
+  "seconds": 180.812
+ },
+ "mapsql": {
+  "engine": "mapsql",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.003
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.003
+   },
+   "part": {
+    "rows": 2000000,
+    "seconds": 7.064
+   },
+   "supplier": {
+    "rows": 100000,
+    "seconds": 0.34
+   },
+   "partsupp": {
+    "rows": 8000000,
+    "seconds": 28.393
+   },
+   "customer": {
+    "rows": 1500000,
+    "seconds": 5.653
+   },
+   "orders": {
+    "rows": 15000000,
+    "seconds": 67.263
+   },
+   "lineitem": {
+    "rows": 59986052,
+    "seconds": 389.085
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 0.0,
+  "seconds": 497.823
+ },
+ "mapsql-column": {
+  "engine": "mapsql-column",
+  "tables": {
+   "region": {
+    "rows": 5,
+    "seconds": 0.006
+   },
+   "nation": {
+    "rows": 25,
+    "seconds": 0.005
+   },
+   "part": {
+    "rows": 2000000,
+    "seconds": 12.848
+   },
+   "supplier": {
+    "rows": 100000,
+    "seconds": 0.48
+   },
+   "partsupp": {
+    "rows": 8000000,
+    "seconds": 41.568
+   },
+   "customer": {
+    "rows": 1500000,
+    "seconds": 10.621
+   },
+   "orders": {
+    "rows": 15000000,
+    "seconds": 112.232
+   },
+   "lineitem": {
+    "rows": 59986052,
+    "seconds": 1225.418
+   }
+  },
+  "index_seconds": 0.0,
+  "analyze_seconds": 0.0,
+  "seconds": 1403.217
+ }
+}

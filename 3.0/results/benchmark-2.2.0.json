@@ -1,0 +1,3212 @@
+[
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 0.523107,
+  "operations": 100000,
+  "rate": 191166
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 0.84865,
+  "operations": 100000,
+  "rate": 117834
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 0.631769,
+  "operations": 100000,
+  "rate": 158286
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 0.170818,
+  "operations": 100000,
+  "rate": 585419
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 7.99156,
+  "operations": 100000,
+  "rate": 12513.2
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 12.8423,
+  "operations": 100000,
+  "rate": 7786.79
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 1.43263,
+  "operations": 100000,
+  "rate": 69801.8
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 1.31108,
+  "operations": 100000,
+  "rate": 76272.7
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.286722,
+  "operations": 100000,
+  "rate": 348770
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.579946,
+  "operations": 100000,
+  "rate": 172430
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.348811,
+  "operations": 100000,
+  "rate": 286688
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.192337,
+  "operations": 100000,
+  "rate": 519921
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.325994,
+  "operations": 100000,
+  "rate": 306755
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.37139,
+  "operations": 100000,
+  "rate": 269259
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.599137,
+  "operations": 100000,
+  "rate": 166907
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.506935,
+  "operations": 100000,
+  "rate": 197264
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.195394,
+  "operations": 300,
+  "rate": 1535.36
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.19391,
+  "operations": 300,
+  "rate": 1547.11
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.161419,
+  "operations": 300,
+  "rate": 1858.52
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.434919,
+  "operations": 300,
+  "rate": 689.783
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.660765,
+  "operations": 300,
+  "rate": 454.019
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.651111,
+  "operations": 300,
+  "rate": 460.751
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.183142,
+  "operations": 300,
+  "rate": 1638.08
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.168951,
+  "operations": 300,
+  "rate": 1775.67
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00311645,
+  "operations": 300,
+  "rate": 96263.5
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00407658,
+  "operations": 300,
+  "rate": 73591.2
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00236156,
+  "operations": 300,
+  "rate": 127034
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00188143,
+  "operations": 300,
+  "rate": 159453
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.0210031,
+  "operations": 300,
+  "rate": 14283.6
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.113641,
+  "operations": 300,
+  "rate": 2639.89
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.0097385,
+  "operations": 300,
+  "rate": 30805.5
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00873033,
+  "operations": 300,
+  "rate": 34363
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.0563485,
+  "operations": 20000,
+  "rate": 354934
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.0682896,
+  "operations": 20000,
+  "rate": 292870
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.0623628,
+  "operations": 20000,
+  "rate": 320704
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.0502277,
+  "operations": 20000,
+  "rate": 398187
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 3.00382,
+  "operations": 12497,
+  "rate": 4160.37
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 3.00262,
+  "operations": 11585,
+  "rate": 3858.3
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.20494,
+  "operations": 20000,
+  "rate": 97589.7
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.202027,
+  "operations": 20000,
+  "rate": 98996.8
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.03629,
+  "operations": 1105,
+  "rate": 363.931
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 1.06732,
+  "operations": 2000,
+  "rate": 1873.84
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 1.43768,
+  "operations": 2000,
+  "rate": 1391.13
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.02665,
+  "operations": 1025,
+  "rate": 338.658
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 0.834636,
+  "operations": 2000,
+  "rate": 2396.25
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 0.956568,
+  "operations": 2000,
+  "rate": 2090.81
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.0527,
+  "operations": 929,
+  "rate": 304.32
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.04325,
+  "operations": 929,
+  "rate": 305.266
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.0708767,
+  "operations": 20000,
+  "rate": 282180
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.0731415,
+  "operations": 20000,
+  "rate": 273442
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.0741141,
+  "operations": 20000,
+  "rate": 269854
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.0272705,
+  "operations": 20000,
+  "rate": 733394
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 3.00095,
+  "operations": 10209,
+  "rate": 3401.92
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 3.00005,
+  "operations": 8737,
+  "rate": 2912.28
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.297648,
+  "operations": 20000,
+  "rate": 67193.4
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.293193,
+  "operations": 20000,
+  "rate": 68214.4
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.172963,
+  "operations": 5000,
+  "rate": 28907.9
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.302111,
+  "operations": 5000,
+  "rate": 16550.2
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.218818,
+  "operations": 5000,
+  "rate": 22850.1
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.039809,
+  "operations": 5000,
+  "rate": 125600
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 2.58571,
+  "operations": 5000,
+  "rate": 1933.71
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 2.84032,
+  "operations": 5000,
+  "rate": 1760.36
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.105808,
+  "operations": 5000,
+  "rate": 47255.5
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.10654,
+  "operations": 5000,
+  "rate": 46930.7
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.165297,
+  "operations": 5000,
+  "rate": 30248.6
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.148325,
+  "operations": 5000,
+  "rate": 33709.8
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.0979238,
+  "operations": 5000,
+  "rate": 51060.1
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.114184,
+  "operations": 5000,
+  "rate": 43788.9
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 1.87553,
+  "operations": 5000,
+  "rate": 2665.91
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 2.09508,
+  "operations": 5000,
+  "rate": 2386.54
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.152453,
+  "operations": 5000,
+  "rate": 32796.9
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.163938,
+  "operations": 5000,
+  "rate": 30499.4
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.198681,
+  "operations": 2000000.0,
+  "rate": 10066400.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.10696,
+  "operations": 2000000.0,
+  "rate": 18698600.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.11589,
+  "operations": 2000000.0,
+  "rate": 17257700.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.605502,
+  "operations": 2000000.0,
+  "rate": 3303040.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.0297271,
+  "operations": 2000000.0,
+  "rate": 67278600.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.0347738,
+  "operations": 2000000.0,
+  "rate": 57514600.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.253736,
+  "operations": 2000000.0,
+  "rate": 7882210.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.254109,
+  "operations": 2000000.0,
+  "rate": 7870640.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.17361,
+  "operations": 2000000.0,
+  "rate": 11520100.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.078753,
+  "operations": 2000000.0,
+  "rate": 25395900.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.0926702,
+  "operations": 2000000.0,
+  "rate": 21581900.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.108006,
+  "operations": 2000000.0,
+  "rate": 18517500.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.019378,
+  "operations": 2000000.0,
+  "rate": 103210000.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.0197994,
+  "operations": 2000000.0,
+  "rate": 101013000.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.114782,
+  "operations": 2000000.0,
+  "rate": 17424300.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.114321,
+  "operations": 2000000.0,
+  "rate": 17494600.0
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.878269,
+  "operations": 200,
+  "rate": 227.721
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.225806,
+  "operations": 200,
+  "rate": 885.717
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.278781,
+  "operations": 200,
+  "rate": 717.408
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.653075,
+  "operations": 200,
+  "rate": 306.244
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.0956171,
+  "operations": 200,
+  "rate": 2091.68
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.105513,
+  "operations": 200,
+  "rate": 1895.5
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 1.00933,
+  "operations": 200,
+  "rate": 198.151
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 1.01241,
+  "operations": 200,
+  "rate": 197.548
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.894034,
+  "operations": 2000,
+  "rate": 2237.05
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.259875,
+  "operations": 2000,
+  "rate": 7696.01
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.316917,
+  "operations": 2000,
+  "rate": 6310.8
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.129787,
+  "operations": 2000,
+  "rate": 15409.8
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.982362,
+  "operations": 2000,
+  "rate": 2035.91
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 1.06957,
+  "operations": 2000,
+  "rate": 1869.91
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.193461,
+  "operations": 2000,
+  "rate": 10338
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.192533,
+  "operations": 2000,
+  "rate": 10387.8
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.141206,
+  "operations": 10000,
+  "rate": 70818.4
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.138184,
+  "operations": 10000,
+  "rate": 72367.4
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "MapSQL pax",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.06071,
+  "operations": 10000,
+  "rate": 164717
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.109018,
+  "operations": 10000,
+  "rate": 91727.8
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.108512,
+  "operations": 10000,
+  "rate": 92155.3
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.0769437,
+  "operations": 10000,
+  "rate": 129965
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.010649,
+  "operations": 10000,
+  "rate": 939058
+ },
+ {
+  "suite": "main",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.0105957,
+  "operations": 10000,
+  "rate": 943778
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 5.78078,
+  "operations": 1000000.0,
+  "rate": 172987
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 9.09282,
+  "operations": 1000000.0,
+  "rate": 109977
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 6.27232,
+  "operations": 1000000.0,
+  "rate": 159431
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 1.06636,
+  "operations": 1000000.0,
+  "rate": 937773
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 77.7187,
+  "operations": 1000000.0,
+  "rate": 12866.9
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 115.82,
+  "operations": 1000000.0,
+  "rate": 8634.11
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 13.9281,
+  "operations": 1000000.0,
+  "rate": 71797.2
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 12.9696,
+  "operations": 1000000.0,
+  "rate": 77103.3
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 2.43828,
+  "operations": 1000000.0,
+  "rate": 410125
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 4.20738,
+  "operations": 1000000.0,
+  "rate": 237678
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 3.13972,
+  "operations": 1000000.0,
+  "rate": 318500
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 0.950253,
+  "operations": 1000000.0,
+  "rate": 1052350.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 2.10341,
+  "operations": 1000000.0,
+  "rate": 475420
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 2.36062,
+  "operations": 1000000.0,
+  "rate": 423617
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 6.60167,
+  "operations": 1000000.0,
+  "rate": 151477
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "bulk load, batches of 1,000 (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 5.37528,
+  "operations": 1000000.0,
+  "rate": 186037
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.208776,
+  "operations": 300,
+  "rate": 1436.95
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.230563,
+  "operations": 300,
+  "rate": 1301.16
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.225575,
+  "operations": 300,
+  "rate": 1329.93
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.410671,
+  "operations": 300,
+  "rate": 730.511
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.72504,
+  "operations": 300,
+  "rate": 413.77
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.674577,
+  "operations": 300,
+  "rate": 444.723
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.193785,
+  "operations": 300,
+  "rate": 1548.11
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "insert, a commit each",
+  "unit": "commits/s",
+  "seconds": 0.159793,
+  "operations": 300,
+  "rate": 1877.43
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00352792,
+  "operations": 300,
+  "rate": 85035.9
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00369583,
+  "operations": 300,
+  "rate": 81172.5
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00365524,
+  "operations": 300,
+  "rate": 82073.9
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00169079,
+  "operations": 300,
+  "rate": 177432
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.020516,
+  "operations": 300,
+  "rate": 14622.7
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.207509,
+  "operations": 300,
+  "rate": 1445.72
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00989238,
+  "operations": 300,
+  "rate": 30326.4
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "insert, one commit for all",
+  "unit": "rows/s",
+  "seconds": 0.00913003,
+  "operations": 300,
+  "rate": 32858.6
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.241695,
+  "operations": 20000,
+  "rate": 82748.8
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.303491,
+  "operations": 20000,
+  "rate": 65899.7
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.355832,
+  "operations": 20000,
+  "rate": 56206.4
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.0657806,
+  "operations": 20000,
+  "rate": 304041
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 3.00103,
+  "operations": 13329,
+  "rate": 4441.48
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 3.00059,
+  "operations": 12689,
+  "rate": 4228.83
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.301217,
+  "operations": 20000,
+  "rate": 66397.2
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "lookup by primary key",
+  "unit": "queries/s",
+  "seconds": 0.277689,
+  "operations": 20000,
+  "rate": 72023.1
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.35951,
+  "operations": 49,
+  "rate": 14.5855
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.05121,
+  "operations": 593,
+  "rate": 194.349
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.35642,
+  "operations": 65,
+  "rate": 19.3658
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.13916,
+  "operations": 81,
+  "rate": 25.8031
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.01834,
+  "operations": 1937,
+  "rate": 641.743
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 1.45787,
+  "operations": 2000,
+  "rate": 1371.87
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.35057,
+  "operations": 97,
+  "rate": 28.9503
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "lookup, no index (scan)",
+  "unit": "queries/s",
+  "seconds": 3.04121,
+  "operations": 193,
+  "rate": 63.4616
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.164682,
+  "operations": 20000,
+  "rate": 121446
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.281118,
+  "operations": 20000,
+  "rate": 71144.6
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.274595,
+  "operations": 20000,
+  "rate": 72834.5
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.026487,
+  "operations": 20000,
+  "rate": 755086
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 3.00191,
+  "operations": 10337,
+  "rate": 3443.47
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 3.00171,
+  "operations": 9169,
+  "rate": 3054.59
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 0.208945,
+  "operations": 20000,
+  "rate": 95719.1
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "lookup, with an index",
+  "unit": "queries/s",
+  "seconds": 1.06059,
+  "operations": 20000,
+  "rate": 18857.4
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.226057,
+  "operations": 5000,
+  "rate": 22118.3
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.385277,
+  "operations": 5000,
+  "rate": 12977.7
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.268439,
+  "operations": 5000,
+  "rate": 18626.2
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.0466725,
+  "operations": 5000,
+  "rate": 107129
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 2.62859,
+  "operations": 5000,
+  "rate": 1902.16
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 3.00144,
+  "operations": 4961,
+  "rate": 1652.87
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.180913,
+  "operations": 5000,
+  "rate": 27637.6
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "range of 100 keys",
+  "unit": "queries/s",
+  "seconds": 0.170923,
+  "operations": 5000,
+  "rate": 29252.9
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.345603,
+  "operations": 5000,
+  "rate": 14467.5
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.502864,
+  "operations": 5000,
+  "rate": 9943.04
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.321854,
+  "operations": 5000,
+  "rate": 15535
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.164442,
+  "operations": 5000,
+  "rate": 30405.9
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 1.8673,
+  "operations": 5000,
+  "rate": 2677.66
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 2.08419,
+  "operations": 5000,
+  "rate": 2399.02
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.260708,
+  "operations": 5000,
+  "rate": 19178.6
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "update by key",
+  "unit": "rows/s",
+  "seconds": 0.122014,
+  "operations": 5000,
+  "rate": 40978.7
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 2.73245,
+  "operations": 20000000.0,
+  "rate": 7319430.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 1.03306,
+  "operations": 20000000.0,
+  "rate": 19359900.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 2.02103,
+  "operations": 20000000.0,
+  "rate": 9895930.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 5.87698,
+  "operations": 17000000.0,
+  "rate": 2892640.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.157575,
+  "operations": 20000000.0,
+  "rate": 126923000.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.0912593,
+  "operations": 20000000.0,
+  "rate": 219156000.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 2.56136,
+  "operations": 20000000.0,
+  "rate": 7808340.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "aggregate by group",
+  "unit": "rows scanned/s",
+  "seconds": 0.878383,
+  "operations": 20000000.0,
+  "rate": 22769100.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 2.50506,
+  "operations": 20000000.0,
+  "rate": 7983840.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.785818,
+  "operations": 20000000.0,
+  "rate": 25451200.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 1.76071,
+  "operations": 20000000.0,
+  "rate": 11359100.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 1.13929,
+  "operations": 20000000.0,
+  "rate": 17554700.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.118056,
+  "operations": 20000000.0,
+  "rate": 169411000.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.0638422,
+  "operations": 20000000.0,
+  "rate": 313273000.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 1.20186,
+  "operations": 20000000.0,
+  "rate": 16640900.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "filtered aggregate",
+  "unit": "rows scanned/s",
+  "seconds": 0.434205,
+  "operations": 20000000.0,
+  "rate": 46061200.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 3.90602,
+  "operations": 49,
+  "rate": 12.5447
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 2.09145,
+  "operations": 200,
+  "rate": 95.6276
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 3.81724,
+  "operations": 65,
+  "rate": 17.028
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 3.04321,
+  "operations": 81,
+  "rate": 26.6167
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.0964172,
+  "operations": 200,
+  "rate": 2074.32
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 0.110415,
+  "operations": 200,
+  "rate": 1811.35
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 3.23057,
+  "operations": 65,
+  "rate": 20.1203
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "time window, no index",
+  "unit": "queries/s",
+  "seconds": 3.14719,
+  "operations": 161,
+  "rate": 51.1567
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 1.02261,
+  "operations": 2000,
+  "rate": 1955.78
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.34725,
+  "operations": 2000,
+  "rate": 5759.54
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.564986,
+  "operations": 2000,
+  "rate": 3539.91
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.136711,
+  "operations": 2000,
+  "rate": 14629.4
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.97916,
+  "operations": 2000,
+  "rate": 2042.57
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 1.12877,
+  "operations": 2000,
+  "rate": 1771.84
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.263803,
+  "operations": 2000,
+  "rate": 7581.4
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "time window, zone map or index",
+  "unit": "queries/s",
+  "seconds": 0.238204,
+  "operations": 2000,
+  "rate": 8396.15
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.974605,
+  "operations": 100000,
+  "rate": 102606
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 1.1232,
+  "operations": 100000,
+  "rate": 89031
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "MapSQL pax",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.968583,
+  "operations": 100000,
+  "rate": 103244
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.734661,
+  "operations": 100000,
+  "rate": 136117
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.354943,
+  "operations": 100000,
+  "rate": 281735
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.378363,
+  "operations": 100000,
+  "rate": 264296
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.0911134,
+  "operations": 100000,
+  "rate": 1097530.0
+ },
+ {
+  "suite": "main",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "delete a tenth",
+  "unit": "rows/s",
+  "seconds": 0.269324,
+  "operations": 100000,
+  "rate": 371300
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 2.59119,
+  "operations": 100000,
+  "rate": 38592.3
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 4.8613,
+  "operations": 100000,
+  "rate": 20570.6
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL hybrid",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 2.62619,
+  "operations": 100000,
+  "rate": 38078
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 0.664026,
+  "operations": 100000,
+  "rate": 150597
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 31.5629,
+  "operations": 100000,
+  "rate": 3168.28
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 45.3978,
+  "operations": 100000,
+  "rate": 2202.75
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 3.0094,
+  "operations": 100000,
+  "rate": 33229.3
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "bulk load (one transaction)",
+  "unit": "rows/s",
+  "seconds": 2.70908,
+  "operations": 100000,
+  "rate": 36912.9
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 1.03845,
+  "operations": 100000,
+  "rate": 96297
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 1.09874,
+  "operations": 100000,
+  "rate": 91013.1
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL hybrid",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 0.877706,
+  "operations": 100000,
+  "rate": 113933
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 0.240997,
+  "operations": 100000,
+  "rate": 414944
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 3.00435,
+  "operations": 9153,
+  "rate": 3046.58
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 3.00371,
+  "operations": 8417,
+  "rate": 2802.21
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 1.33941,
+  "operations": 100000,
+  "rate": 74659.6
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "fetch an order's hot columns",
+  "unit": "queries/s",
+  "seconds": 1.39393,
+  "operations": 100000,
+  "rate": 71739.8
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 0.192887,
+  "operations": 5000,
+  "rate": 25921.9
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 0.752386,
+  "operations": 5000,
+  "rate": 6645.53
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL hybrid",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 0.261938,
+  "operations": 5000,
+  "rate": 19088.5
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 0.213728,
+  "operations": 5000,
+  "rate": 23394.2
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 2.31923,
+  "operations": 5000,
+  "rate": 2155.89
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 2.52601,
+  "operations": 5000,
+  "rate": 1979.41
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 0.200113,
+  "operations": 5000,
+  "rate": 24985.9
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "update an order's status",
+  "unit": "rows/s",
+  "seconds": 0.250795,
+  "operations": 5000,
+  "rate": 19936.6
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 2.17009,
+  "operations": 100000,
+  "rate": 46081
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 3.00041,
+  "operations": 39249,
+  "rate": 13081.2
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL hybrid",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 2.20139,
+  "operations": 100000,
+  "rate": 45425.8
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 0.308143,
+  "operations": 100000,
+  "rate": 324524
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 3.00875,
+  "operations": 1569,
+  "rate": 521.479
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 3.00621,
+  "operations": 1537,
+  "rate": 511.275
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 2.29792,
+  "operations": 100000,
+  "rate": 43517.6
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "fetch a whole order",
+  "unit": "queries/s",
+  "seconds": 2.60252,
+  "operations": 100000,
+  "rate": 38424.3
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 1.04854,
+  "operations": 2000000.0,
+  "rate": 1907420.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 0.0811221,
+  "operations": 2000000.0,
+  "rate": 24654200.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL hybrid",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 0.15073,
+  "operations": 2000000.0,
+  "rate": 13268700.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 0.894834,
+  "operations": 2000000.0,
+  "rate": 2235050.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 0.0191888,
+  "operations": 2000000.0,
+  "rate": 104227000.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 0.0241114,
+  "operations": 2000000.0,
+  "rate": 82948400.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 0.449815,
+  "operations": 2000000.0,
+  "rate": 4446270.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "revenue by region",
+  "unit": "rows scanned/s",
+  "seconds": 0.450312,
+  "operations": 2000000.0,
+  "rate": 4441360.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL row",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 1.05303,
+  "operations": 2000000.0,
+  "rate": 1899270.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL column",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 0.0771633,
+  "operations": 2000000.0,
+  "rate": 25919100.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "MapSQL hybrid",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 0.148568,
+  "operations": 2000000.0,
+  "rate": 13461800.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "SQLite 3.55.0",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 0.536752,
+  "operations": 2000000.0,
+  "rate": 3726120.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 0.0185221,
+  "operations": 2000000.0,
+  "rate": 107979000.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 0.0188612,
+  "operations": 2000000.0,
+  "rate": 106038000.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 0.308499,
+  "operations": 2000000.0,
+  "rate": 6483000.0
+ },
+ {
+  "suite": "wide",
+  "rows": 100000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "revenue of shipped orders",
+  "unit": "rows scanned/s",
+  "seconds": 0.308157,
+  "operations": 2000000.0,
+  "rate": 6490200.0
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "ingest, 1,000 events a commit",
+  "unit": "rows/s",
+  "seconds": 5.70114,
+  "operations": 1000000.0,
+  "rate": 175404
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "ingest, 1,000 events a commit",
+  "unit": "rows/s",
+  "seconds": 7.19437,
+  "operations": 1000000.0,
+  "rate": 138998
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "ingest, 1,000 events a commit",
+  "unit": "rows/s",
+  "seconds": 2.99192,
+  "operations": 1000000.0,
+  "rate": 334233
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "ingest, 1,000 events a commit",
+  "unit": "rows/s",
+  "seconds": 306.51,
+  "operations": 1000000.0,
+  "rate": 3262.54
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "ingest, 1,000 events a commit",
+  "unit": "rows/s",
+  "seconds": 405.353,
+  "operations": 1000000.0,
+  "rate": 2466.99
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "ingest, 1,000 events a commit",
+  "unit": "rows/s",
+  "seconds": 16.3852,
+  "operations": 1000000.0,
+  "rate": 61030.6
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "ingest, 1,000 events a commit",
+  "unit": "rows/s",
+  "seconds": 15.2536,
+  "operations": 1000000.0,
+  "rate": 65558.3
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 1.83752,
+  "operations": 1000000.0,
+  "rate": 544211
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 2.62028,
+  "operations": 1000000.0,
+  "rate": 381638
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 2.6014,
+  "operations": 1000000.0,
+  "rate": 384409
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 3.42111,
+  "operations": 1000000.0,
+  "rate": 292303
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 2.84068,
+  "operations": 1000000.0,
+  "rate": 352028
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 3.872,
+  "operations": 1000000.0,
+  "rate": 258264
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "ingest, a batch of 1,000 a commit (MapSQL's batch call)",
+  "unit": "rows/s",
+  "seconds": 3.93875,
+  "operations": 1000000.0,
+  "rate": 253888
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "average of the last 1%",
+  "unit": "queries/s",
+  "seconds": 1.17176,
+  "operations": 2000,
+  "rate": 1706.83
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "average of the last 1%",
+  "unit": "queries/s",
+  "seconds": 0.465068,
+  "operations": 2000,
+  "rate": 4300.45
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "average of the last 1%",
+  "unit": "queries/s",
+  "seconds": 0.98383,
+  "operations": 2000,
+  "rate": 2032.87
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "average of the last 1%",
+  "unit": "queries/s",
+  "seconds": 1.20876,
+  "operations": 2000,
+  "rate": 1654.58
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "average of the last 1%",
+  "unit": "queries/s",
+  "seconds": 1.58335,
+  "operations": 2000,
+  "rate": 1263.14
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "average of the last 1%",
+  "unit": "queries/s",
+  "seconds": 1.52249,
+  "operations": 2000,
+  "rate": 1313.64
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "average of the last 1%",
+  "unit": "queries/s",
+  "seconds": 1.58262,
+  "operations": 2000,
+  "rate": 1263.73
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "average and alarms of a quarter",
+  "unit": "queries/s",
+  "seconds": 2.17572,
+  "operations": 200,
+  "rate": 91.9236
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "average and alarms of a quarter",
+  "unit": "queries/s",
+  "seconds": 0.730855,
+  "operations": 200,
+  "rate": 273.652
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "average and alarms of a quarter",
+  "unit": "queries/s",
+  "seconds": 2.60583,
+  "operations": 200,
+  "rate": 76.751
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "average and alarms of a quarter",
+  "unit": "queries/s",
+  "seconds": 0.253706,
+  "operations": 200,
+  "rate": 788.313
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "average and alarms of a quarter",
+  "unit": "queries/s",
+  "seconds": 0.215195,
+  "operations": 200,
+  "rate": 929.388
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "average and alarms of a quarter",
+  "unit": "queries/s",
+  "seconds": 3.15295,
+  "operations": 177,
+  "rate": 56.1378
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "average and alarms of a quarter",
+  "unit": "queries/s",
+  "seconds": 3.14763,
+  "operations": 177,
+  "rate": 56.2328
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "a quarter's events, peak and energy",
+  "unit": "queries/s",
+  "seconds": 0.795156,
+  "operations": 2000,
+  "rate": 2515.23
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "a quarter's events, peak and energy",
+  "unit": "queries/s",
+  "seconds": 0.654736,
+  "operations": 2000,
+  "rate": 3054.67
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "a quarter's events, peak and energy",
+  "unit": "queries/s",
+  "seconds": 3.22892,
+  "operations": 193,
+  "rate": 59.7723
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "a quarter's events, peak and energy",
+  "unit": "queries/s",
+  "seconds": 3.00921,
+  "operations": 1921,
+  "rate": 638.373
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "a quarter's events, peak and energy",
+  "unit": "queries/s",
+  "seconds": 2.65216,
+  "operations": 2000,
+  "rate": 754.103
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "a quarter's events, peak and energy",
+  "unit": "queries/s",
+  "seconds": 3.28878,
+  "operations": 145,
+  "rate": 44.0894
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "a quarter's events, peak and energy",
+  "unit": "queries/s",
+  "seconds": 3.27065,
+  "operations": 145,
+  "rate": 44.3337
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "a quarter's report by sensor",
+  "unit": "queries/s",
+  "seconds": 2.10017,
+  "operations": 100,
+  "rate": 47.6152
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "a quarter's report by sensor",
+  "unit": "queries/s",
+  "seconds": 1.2187,
+  "operations": 100,
+  "rate": 82.0547
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "a quarter's report by sensor",
+  "unit": "queries/s",
+  "seconds": 3.06212,
+  "operations": 49,
+  "rate": 16.002
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "a quarter's report by sensor",
+  "unit": "queries/s",
+  "seconds": 0.227559,
+  "operations": 100,
+  "rate": 439.447
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "a quarter's report by sensor",
+  "unit": "queries/s",
+  "seconds": 0.19918,
+  "operations": 100,
+  "rate": 502.058
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "a quarter's report by sensor",
+  "unit": "queries/s",
+  "seconds": 2.63884,
+  "operations": 100,
+  "rate": 37.8954
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "a quarter's report by sensor",
+  "unit": "queries/s",
+  "seconds": 2.63025,
+  "operations": 100,
+  "rate": 38.0192
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL row",
+  "workload": "retention: delete the oldest tenth",
+  "unit": "rows/s",
+  "seconds": 0.0912224,
+  "operations": 100000,
+  "rate": 1096220.0
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "MapSQL column",
+  "workload": "retention: delete the oldest tenth",
+  "unit": "rows/s",
+  "seconds": 0.0190615,
+  "operations": 100000,
+  "rate": 5246190.0
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "SQLite 3.55.0",
+  "workload": "retention: delete the oldest tenth",
+  "unit": "rows/s",
+  "seconds": 0.0375698,
+  "operations": 100000,
+  "rate": 2661710.0
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 1 core",
+  "workload": "retention: delete the oldest tenth",
+  "unit": "rows/s",
+  "seconds": 0.185891,
+  "operations": 100000,
+  "rate": 537951
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "DuckDB 2.0.1, 16 cores",
+  "workload": "retention: delete the oldest tenth",
+  "unit": "rows/s",
+  "seconds": 0.0672989,
+  "operations": 100000,
+  "rate": 1485910.0
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 1 core",
+  "workload": "retention: delete the oldest tenth",
+  "unit": "rows/s",
+  "seconds": 0.066545,
+  "operations": 100000,
+  "rate": 1502740.0
+ },
+ {
+  "suite": "timeseries",
+  "rows": 1000000,
+  "engine": "PostgreSQL 18.7, 16 cores",
+  "workload": "retention: delete the oldest tenth",
+  "unit": "rows/s",
+  "seconds": 0.176981,
+  "operations": 100000,
+  "rate": 565032
+ }
+]

@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/">
       
       
       
@@ -1197,6 +1197,8 @@
       
         
       
+        
+      
     
     
     
@@ -1294,6 +1296,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1714,6 +1744,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1802,6 +1836,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2001,7 +2091,7 @@ dependencies.</p>
 </code></pre></div>
 </div>
 <div class="tabbed-block">
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>go<span class="w"> </span>get<span class="w"> </span>github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>go<span class="w"> </span>get<span class="w"> </span>github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nx">db</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">sql</span><span class="p">.</span><span class="nx">Open</span><span class="p">(</span><span class="s">"mapsql"</span><span class="p">,</span><span class="w"> </span><span class="s">"file:shop.db"</span><span class="p">)</span>
 </code></pre></div>
@@ -2036,14 +2126,15 @@ your process or a server over the network (<code>mapsql://ada@db.example.com/sho
 table into another. <a href="guide/layouts/">Choosing a layout</a> says which fits what.</p>
 <h2 id="how-it-compares">How it compares<a class="headerlink" href="#how-it-compares" title="Permanent link">&para;</a></h2>
 <p>Measured against SQLite on the same machine, with the same durability (every commit synced), at a
-million rows:</p>
-<div class="kpi-row"><div class="kpi" data-tip-head="a quarter&#x27;s summary of time-ordered events" data-tip="3.16 k queries/s&#9;MapSQL (column)&#10;59.2 queries/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">53×</span><span class="kpi-label">faster at a quarter&#x27;s summary of time-ordered events</span><span class="kpi-note">column layout, 1,000,000 rows</span></div><div class="kpi" data-tip-head="a report over a 48-column table" data-tip="24.6 M rows scanned/s&#9;MapSQL (column)&#10;2.33 M rows scanned/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">10.6×</span><span class="kpi-label">faster at a report over a 48-column table</span><span class="kpi-note">column layout, 1,000,000 rows</span></div><div class="kpi" data-tip-head="aggregation by group" data-tip="18.5 M rows scanned/s&#9;MapSQL (column)&#10;2.87 M rows scanned/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">6.4×</span><span class="kpi-label">faster at aggregation by group</span><span class="kpi-note">column layout, 1,000,000 rows</span></div><div class="kpi" data-tip-head="retention deletes" data-tip="3.44 M rows/s&#9;MapSQL (row)&#10;980 k rows/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">3.5×</span><span class="kpi-label">faster at retention deletes</span><span class="kpi-note">row layout, 1,000,000 rows</span></div><div class="kpi" data-tip-head="synced commits, one row each" data-tip="1.65 k commits/s&#9;MapSQL (row)&#10;757 commits/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">2.2×</span><span class="kpi-label">faster at synced commits, one row each</span><span class="kpi-note">row layout, 1,000,000 rows</span></div></div>
+million rows (the wide table at 100,000):</p>
+<div class="kpi-row"><div class="kpi" data-tip-head="a quarter&#x27;s summary of time-ordered events" data-tip="4.51 k queries/s&#9;MapSQL (column)&#10;60.4 queries/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">75×</span><span class="kpi-label">faster at a quarter&#x27;s summary of time-ordered events</span><span class="kpi-note">column layout, 1,000,000 rows</span></div><div class="kpi" data-tip-head="a report over a 48-column table" data-tip="120 M rows scanned/s&#9;MapSQL (column)&#10;2.22 M rows scanned/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">54×</span><span class="kpi-label">faster at a report over a 48-column table</span><span class="kpi-note">column layout, 100,000 rows</span></div><div class="kpi" data-tip-head="aggregation by group" data-tip="131 M rows scanned/s&#9;MapSQL (column)&#10;2.88 M rows scanned/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">46×</span><span class="kpi-label">faster at aggregation by group</span><span class="kpi-note">column layout, 1,000,000 rows</span></div><div class="kpi" data-tip-head="retention deletes" data-tip="5.8 M rows/s&#9;MapSQL (column)&#10;1.41 M rows/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">4.1×</span><span class="kpi-label">faster at retention deletes</span><span class="kpi-note">column layout, 1,000,000 rows</span></div><div class="kpi" data-tip-head="synced commits, one row each" data-tip="1.83 k commits/s&#9;MapSQL (pax)&#10;662 commits/s&#9;SQLite 3.55.0" tabindex="0"><span class="kpi-value">2.8×</span><span class="kpi-label">faster at synced commits, one row each</span><span class="kpi-note">pax layout, 1,000,000 rows</span></div></div>
 
-<figure class="viz viz--versus" aria-label="Against SQLite, a selection"><figcaption class="viz-head"><span class="viz-title">Against SQLite, a selection</span><span class="viz-sub">1,000,000 rows · MapSQL's best layout (named on the right) against SQLite 3.55.0, both syncing every commit · log scale</span></figcaption><div class="viz-legend"><span class="viz-key"><span class="viz-swatch viz-swatch--good"></span>MapSQL faster</span><span class="viz-key"><span class="viz-swatch viz-swatch--bad"></span>SQLite faster</span></div><div class="viz-rows viz-rows--diverging"><div class="viz-row viz-row--axis" aria-hidden="true"><span class="viz-label"></span><span class="viz-track"><span class="viz-tick" style="left:8.00%">100×</span><span class="viz-tick" style="left:29.00%">10×</span><span class="viz-tick viz-tick--one" style="left:50.00%">1×</span><span class="viz-tick" style="left:71.00%">10×</span><span class="viz-tick" style="left:92.00%">100×</span></span><span class="viz-value"></span></div><div class="viz-group">Main suite: a ten-column sales table</div><div class="viz-row" tabindex="0" data-tip-head="aggregate by group" data-tip="6.4× faster&#9;MapSQL against SQLite&#10;18.5 M rows scanned/s&#9;MapSQL (column layout)&#10;2.87 M rows scanned/s&#9;SQLite 3.55.0"><span class="viz-label">aggregate by group</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:17.00%"></span><span class="viz-tip-label" style="left:67.00%">6.4×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="insert, a commit each" data-tip="2.2× faster&#9;MapSQL against SQLite&#10;1.65 k commits/s&#9;MapSQL (row layout)&#10;757 commits/s&#9;SQLite 3.55.0"><span class="viz-label">insert, a commit each</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:7.08%"></span><span class="viz-tip-label" style="left:57.08%">2.2×</span></span><span class="viz-value">row</span></div><div class="viz-row" tabindex="0" data-tip-head="filtered aggregate" data-tip="1.4× faster&#9;MapSQL against SQLite&#10;25.4 M rows scanned/s&#9;MapSQL (column layout)&#10;17.7 M rows scanned/s&#9;SQLite 3.55.0"><span class="viz-label">filtered aggregate</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:3.31%"></span><span class="viz-tip-label" style="left:53.31%">1.4×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="bulk load, batches of 1,000" data-tip="2.5× slower&#9;MapSQL against SQLite&#10;418 k rows/s&#9;MapSQL (row layout)&#10;1.03 M rows/s&#9;SQLite 3.55.0"><span class="viz-label">bulk load, batches of 1,000</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--bad" style="right:50.00%;width:8.25%"></span><span class="viz-tip-label viz-tip-label--left" style="right:58.25%">2.5×</span></span><span class="viz-value">row</span></div><div class="viz-row" tabindex="0" data-tip-head="lookup by primary key" data-tip="3.6× slower&#9;MapSQL against SQLite&#10;81 k queries/s&#9;MapSQL (row layout)&#10;290 k queries/s&#9;SQLite 3.55.0"><span class="viz-label">lookup by primary key</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--bad" style="right:50.00%;width:11.62%"></span><span class="viz-tip-label viz-tip-label--left" style="right:61.62%">3.6×</span></span><span class="viz-value">row</span></div><div class="viz-group">Wide suite: a 48-column orders table</div><div class="viz-row" tabindex="0" data-tip-head="revenue by region" data-tip="10.6× faster&#9;MapSQL against SQLite&#10;24.6 M rows scanned/s&#9;MapSQL (column layout)&#10;2.33 M rows scanned/s&#9;SQLite 3.55.0"><span class="viz-label">revenue by region</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:21.49%"></span><span class="viz-tip-label" style="left:71.49%">10.6×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="fetch an order&#x27;s hot columns" data-tip="27× slower&#9;MapSQL against SQLite&#10;10.3 k queries/s&#9;MapSQL (row layout)&#10;275 k queries/s&#9;SQLite 3.55.0"><span class="viz-label">fetch an order&#x27;s hot columns</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--bad" style="right:50.00%;width:29.93%"></span><span class="viz-tip-label viz-tip-label--left" style="right:79.93%">27×</span></span><span class="viz-value">row</span></div><div class="viz-group">Timeseries suite: events in time order</div><div class="viz-row" tabindex="0" data-tip-head="a quarter&#x27;s count, peak, energy" data-tip="53× faster&#9;MapSQL against SQLite&#10;3.16 k queries/s&#9;MapSQL (column layout)&#10;59.2 queries/s&#9;SQLite 3.55.0"><span class="viz-label">a quarter&#x27;s count, peak, energy</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:36.27%"></span><span class="viz-tip-label" style="left:86.27%">53×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="retention: delete oldest tenth" data-tip="3.5× faster&#9;MapSQL against SQLite&#10;3.44 M rows/s&#9;MapSQL (row layout)&#10;980 k rows/s&#9;SQLite 3.55.0"><span class="viz-label">retention: delete oldest tenth</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:11.45%"></span><span class="viz-tip-label" style="left:61.45%">3.5×</span></span><span class="viz-value">row</span></div></div><details class="viz-table"><summary>The numbers</summary><table><thead><tr><th>Workload</th><th class=num>MapSQL (layout)</th><th class=num>SQLite 3.55.0</th><th class=num>Unit</th><th class=num>MapSQL</th></tr></thead><tbody><tr><td>aggregate by group</td><td class=num>18.5 M (column)</td><td class=num>2.87 M</td><td class=num>rows scanned/s</td><td class=num>6.4× faster</td></tr><tr><td>insert, a commit each</td><td class=num>1.65 k (row)</td><td class=num>757</td><td class=num>commits/s</td><td class=num>2.2× faster</td></tr><tr><td>filtered aggregate</td><td class=num>25.4 M (column)</td><td class=num>17.7 M</td><td class=num>rows scanned/s</td><td class=num>1.4× faster</td></tr><tr><td>bulk load, batches of 1,000</td><td class=num>418 k (row)</td><td class=num>1.03 M</td><td class=num>rows/s</td><td class=num>2.5× slower</td></tr><tr><td>lookup by primary key</td><td class=num>81 k (row)</td><td class=num>290 k</td><td class=num>queries/s</td><td class=num>3.6× slower</td></tr><tr><td>revenue by region</td><td class=num>24.6 M (column)</td><td class=num>2.33 M</td><td class=num>rows scanned/s</td><td class=num>10.6× faster</td></tr><tr><td>fetch an order&#x27;s hot columns</td><td class=num>10.3 k (row)</td><td class=num>275 k</td><td class=num>queries/s</td><td class=num>27× slower</td></tr><tr><td>a quarter&#x27;s count, peak, energy</td><td class=num>3.16 k (column)</td><td class=num>59.2</td><td class=num>queries/s</td><td class=num>53× faster</td></tr><tr><td>retention: delete oldest tenth</td><td class=num>3.44 M (row)</td><td class=num>980 k</td><td class=num>rows/s</td><td class=num>3.5× faster</td></tr></tbody></table></details></figure>
+<figure class="viz viz--versus" aria-label="Against SQLite, a selection"><figcaption class="viz-head"><span class="viz-title">Against SQLite, a selection</span><span class="viz-sub">rows: main 1,000,000, wide 100,000, timeseries 1,000,000 · MapSQL's best layout (named on the right) against SQLite 3.55.0, both syncing every commit · log scale</span></figcaption><div class="viz-legend"><span class="viz-key"><span class="viz-swatch viz-swatch--good"></span>MapSQL faster</span><span class="viz-key"><span class="viz-swatch viz-swatch--bad"></span>SQLite faster</span></div><div class="viz-rows viz-rows--diverging"><div class="viz-row viz-row--axis" aria-hidden="true"><span class="viz-label"></span><span class="viz-track"><span class="viz-tick" style="left:8.00%">100×</span><span class="viz-tick" style="left:29.00%">10×</span><span class="viz-tick viz-tick--one" style="left:50.00%">1×</span><span class="viz-tick" style="left:71.00%">10×</span><span class="viz-tick" style="left:92.00%">100×</span></span><span class="viz-value"></span></div><div class="viz-group">Main suite: a ten-column sales table</div><div class="viz-row" tabindex="0" data-tip-head="aggregate by group" data-tip="46× faster&#9;MapSQL against SQLite&#10;131 M rows scanned/s&#9;MapSQL (column layout)&#10;2.88 M rows scanned/s&#9;SQLite 3.55.0"><span class="viz-label">aggregate by group</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:34.84%"></span><span class="viz-tip-label" style="left:84.84%">46×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="filtered aggregate" data-tip="13.9× faster&#9;MapSQL against SQLite&#10;240 M rows scanned/s&#9;MapSQL (column layout)&#10;17.2 M rows scanned/s&#9;SQLite 3.55.0"><span class="viz-label">filtered aggregate</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:24.02%"></span><span class="viz-tip-label" style="left:74.02%">13.9×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="insert, a commit each" data-tip="2.8× faster&#9;MapSQL against SQLite&#10;1.83 k commits/s&#9;MapSQL (pax layout)&#10;662 commits/s&#9;SQLite 3.55.0"><span class="viz-label">insert, a commit each</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:9.27%"></span><span class="viz-tip-label" style="left:59.27%">2.8×</span></span><span class="viz-value">pax</span></div><div class="viz-row" tabindex="0" data-tip-head="lookup by primary key" data-tip="1.3× faster&#9;MapSQL against SQLite&#10;413 k queries/s&#9;MapSQL (column layout)&#10;306 k queries/s&#9;SQLite 3.55.0"><span class="viz-label">lookup by primary key</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:2.73%"></span><span class="viz-tip-label" style="left:52.73%">1.3×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="bulk load, batches of 1,000" data-tip="2.0× slower&#9;MapSQL against SQLite&#10;601 k rows/s&#9;MapSQL (row layout)&#10;1.22 M rows/s&#9;SQLite 3.55.0"><span class="viz-label">bulk load, batches of 1,000</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--bad" style="right:50.00%;width:6.49%"></span><span class="viz-tip-label viz-tip-label--left" style="right:56.49%">2.0×</span></span><span class="viz-value">row</span></div><div class="viz-group">Wide suite: a 48-column orders table</div><div class="viz-row" tabindex="0" data-tip-head="revenue by region" data-tip="54× faster&#9;MapSQL against SQLite&#10;120 M rows scanned/s&#9;MapSQL (column layout)&#10;2.22 M rows scanned/s&#9;SQLite 3.55.0"><span class="viz-label">revenue by region</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:36.36%"></span><span class="viz-tip-label" style="left:86.36%">54×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="fetch an order&#x27;s hot columns" data-tip="1.4× faster&#9;MapSQL against SQLite&#10;555 k queries/s&#9;MapSQL (hybrid layout)&#10;401 k queries/s&#9;SQLite 3.55.0"><span class="viz-label">fetch an order&#x27;s hot columns</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:2.96%"></span><span class="viz-tip-label" style="left:52.96%">1.4×</span></span><span class="viz-value">hybrid</span></div><div class="viz-group">Timeseries suite: events in time order</div><div class="viz-row" tabindex="0" data-tip-head="a quarter&#x27;s count, peak, energy" data-tip="75× faster&#9;MapSQL against SQLite&#10;4.51 k queries/s&#9;MapSQL (column layout)&#10;60.4 queries/s&#9;SQLite 3.55.0"><span class="viz-label">a quarter&#x27;s count, peak, energy</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:39.34%"></span><span class="viz-tip-label" style="left:89.34%">75×</span></span><span class="viz-value">column</span></div><div class="viz-row" tabindex="0" data-tip-head="retention: delete oldest tenth" data-tip="4.1× faster&#9;MapSQL against SQLite&#10;5.8 M rows/s&#9;MapSQL (column layout)&#10;1.41 M rows/s&#9;SQLite 3.55.0"><span class="viz-label">retention: delete oldest tenth</span><span class="viz-track"><span class="viz-grid" style="left:8.00%"></span><span class="viz-grid" style="left:29.00%"></span><span class="viz-grid viz-grid--one" style="left:50.00%"></span><span class="viz-grid" style="left:71.00%"></span><span class="viz-grid" style="left:92.00%"></span><span class="viz-bar viz-bar--good" style="left:50.00%;width:12.88%"></span><span class="viz-tip-label" style="left:62.88%">4.1×</span></span><span class="viz-value">column</span></div></div><details class="viz-table"><summary>The numbers</summary><table><thead><tr><th>Workload</th><th class=num>MapSQL (layout)</th><th class=num>SQLite 3.55.0</th><th class=num>Unit</th><th class=num>MapSQL</th></tr></thead><tbody><tr><td>aggregate by group</td><td class=num>131 M (column)</td><td class=num>2.88 M</td><td class=num>rows scanned/s</td><td class=num>46× faster</td></tr><tr><td>filtered aggregate</td><td class=num>240 M (column)</td><td class=num>17.2 M</td><td class=num>rows scanned/s</td><td class=num>13.9× faster</td></tr><tr><td>insert, a commit each</td><td class=num>1.83 k (pax)</td><td class=num>662</td><td class=num>commits/s</td><td class=num>2.8× faster</td></tr><tr><td>lookup by primary key</td><td class=num>413 k (column)</td><td class=num>306 k</td><td class=num>queries/s</td><td class=num>1.3× faster</td></tr><tr><td>bulk load, batches of 1,000</td><td class=num>601 k (row)</td><td class=num>1.22 M</td><td class=num>rows/s</td><td class=num>2.0× slower</td></tr><tr><td>revenue by region</td><td class=num>120 M (column)</td><td class=num>2.22 M</td><td class=num>rows scanned/s</td><td class=num>54× faster</td></tr><tr><td>fetch an order&#x27;s hot columns</td><td class=num>555 k (hybrid)</td><td class=num>401 k</td><td class=num>queries/s</td><td class=num>1.4× faster</td></tr><tr><td>a quarter&#x27;s count, peak, energy</td><td class=num>4.51 k (column)</td><td class=num>60.4</td><td class=num>queries/s</td><td class=num>75× faster</td></tr><tr><td>retention: delete oldest tenth</td><td class=num>5.8 M (column)</td><td class=num>1.41 M</td><td class=num>rows/s</td><td class=num>4.1× faster</td></tr></tbody></table></details></figure>
 
-<p>SQLite stays faster at single-row work on big tables (lookups by key, bulk loading in one
-transaction). MapSQL's strengths are scans, aggregates, time ranges, layouts and commits:
-<a href="results/benchmarks/">every number</a>, and <a href="results/case-studies/">where MapSQL fits</a>.</p>
+<p>3.0 is level with SQLite on lookups and ahead on commits, scans, aggregates and time ranges;
+SQLite stays faster at bulk loading and ranges of keys. Against DuckDB and PostgreSQL too, and on
+real data (a social network, Super User, TPC-H): <a href="results/benchmark-3.0.0/">the 3.0.0 results</a>,
+<a href="results/benchmarks/">every chart</a>, and <a href="results/case-studies/">where MapSQL fits</a>.</p>
 <h2 id="whats-inside">What's inside<a class="headerlink" href="#whats-inside" title="Permanent link">&para;</a></h2>
 <div class="grid cards">
 <ul>
@@ -2055,7 +2146,7 @@ transaction). MapSQL's strengths are scans, aggregates, time ranges, layouts and
 <li>
 <p><span class="twemoji lg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M8 3a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2H3v2h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2v-2H8v-5a2 2 0 0 0-2-2 2 2 0 0 0 2-2V5h2V3m6 0a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1v2h-1a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2v-2h2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5h-2V3z"/></svg></span> <strong>SQL</strong></p>
 <p>Joins of every kind, correlated subqueries, <code>GROUP BY</code>/<code>HAVING</code>, set operations, CTEs, views,
-constraints with cascades. Compared with SQLite on 18 million random queries.</p>
+constraints with cascades. Compared with SQLite on more than 30 million random queries.</p>
 </li>
 <li>
 <p><span class="twemoji lg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m10 17-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9m-6-8L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5z"/></svg></span> <strong>Transactions</strong></p>
@@ -2064,8 +2155,9 @@ crashing at every one of its I/O points. <a href="guide/transactions/">Guide</a>
 </li>
 <li>
 <p><span class="twemoji lg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 3h6v4H3zm12 7h6v4h-6zm0 7h6v4h-6zm-2-4H7v5h6v2H5V9h2v2h6z"/></svg></span> <strong>Indexes</strong></p>
-<p>B+tree, hash and zone maps, chosen by the optimizer and kept by every change.
-<a href="guide/indexes/">Guide</a></p>
+<p>B+tree, hash and zone maps, chosen by the planner, which also turns subqueries into joins,
+orders joins and runs scans, joins and aggregates on every core.
+<a href="guide/indexes/">Guide</a> · <a href="internals/planner/">Planner</a></p>
 </li>
 <li>
 <p><span class="twemoji lg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17.8 20c-.4 1.2-1.5 2-2.8 2H5c-1.7 0-3-1.3-3-3v-1h12.2c.4 1.2 1.5 2 2.8 2zM19 2c1.7 0 3 1.3 3 3v1h-2V5c0-.6-.4-1-1-1s-1 .4-1 1v13h-1c-.6 0-1-.4-1-1v-1H5V5c0-1.7 1.3-3 3-3zM8 6v2h7V6zm0 4v2h6v-2z"/></svg></span> <strong>Scripting</strong></p>
@@ -2090,10 +2182,12 @@ program. <a href="languages/">Languages</a></p>
 </ul>
 </div>
 <h2 id="the-project">The project<a class="headerlink" href="#the-project" title="Permanent link">&para;</a></h2>
-<p>MapSQL is version 2 of <em>Custom SQL Journey</em>, a learning project that became a database people can
-use. Version 1 (<code>bsql</code>) and its story live on at <a href="../">the v1 site</a>. The
-<a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md">roadmap</a> records every
-part and every decision; <a href="decisions/">Decisions</a> collects them.</p>
+<p>MapSQL is versions 2 and 3 of <em>Custom SQL Journey</em>, a learning project that became a database
+people can use: 2 built it, 3 made it fast. Version 1 (<code>bsql</code>) and its story live on at
+<a href="../">the v1 site</a>. The <a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v3.0.0/ROADMAP.md">roadmap</a>
+records every part and every decision; <a href="decisions/">Decisions</a> collects them, and
+<a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/main/plans/v4.0.md">the v4.0 plans</a> say
+what comes next.</p>
 
 
 

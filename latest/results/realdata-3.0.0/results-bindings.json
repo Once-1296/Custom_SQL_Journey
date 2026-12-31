@@ -1,0 +1,352 @@
+[
+ {
+  "language": "python",
+  "store": "mapsql",
+  "query": "a user by id",
+  "seconds": 0.008624,
+  "rows": 2000
+ },
+ {
+  "language": "python",
+  "store": "mapsql",
+  "query": "a post's comments",
+  "seconds": 0.012547,
+  "rows": 5874
+ },
+ {
+  "language": "python",
+  "store": "mapsql",
+  "query": "a user's top posts",
+  "seconds": 0.012772,
+  "rows": 4770
+ },
+ {
+  "language": "python",
+  "store": "mapsql",
+  "query": "votes by type",
+  "seconds": 0.229412,
+  "rows": 14
+ },
+ {
+  "language": "python",
+  "store": "mapsql",
+  "query": "bump a user's views",
+  "seconds": 0.023894,
+  "rows": 0
+ },
+ {
+  "language": "python",
+  "store": "sqlite",
+  "query": "a user by id",
+  "seconds": 0.010177,
+  "rows": 2000
+ },
+ {
+  "language": "python",
+  "store": "sqlite",
+  "query": "a post's comments",
+  "seconds": 0.014721,
+  "rows": 5874
+ },
+ {
+  "language": "python",
+  "store": "sqlite",
+  "query": "a user's top posts",
+  "seconds": 0.02143,
+  "rows": 4770
+ },
+ {
+  "language": "python",
+  "store": "sqlite",
+  "query": "votes by type",
+  "seconds": 1.004051,
+  "rows": 14
+ },
+ {
+  "language": "python",
+  "store": "sqlite",
+  "query": "bump a user's views",
+  "seconds": 0.023417,
+  "rows": 0
+ },
+ {
+  "language": "javascript",
+  "store": "mapsql",
+  "query": "a user by id",
+  "seconds": 0.00696,
+  "rows": 2000
+ },
+ {
+  "language": "javascript",
+  "store": "mapsql",
+  "query": "a post's comments",
+  "seconds": 0.01306,
+  "rows": 5874
+ },
+ {
+  "language": "javascript",
+  "store": "mapsql",
+  "query": "a user's top posts",
+  "seconds": 0.01179,
+  "rows": 4770
+ },
+ {
+  "language": "javascript",
+  "store": "mapsql",
+  "query": "votes by type",
+  "seconds": 0.232598,
+  "rows": 14
+ },
+ {
+  "language": "javascript",
+  "store": "mapsql",
+  "query": "bump a user's views",
+  "seconds": 0.022339,
+  "rows": 0
+ },
+ {
+  "language": "javascript",
+  "store": "sqlite",
+  "query": "a user by id",
+  "seconds": 0.006209,
+  "rows": 2000
+ },
+ {
+  "language": "javascript",
+  "store": "sqlite",
+  "query": "a post's comments",
+  "seconds": 0.025333,
+  "rows": 5874
+ },
+ {
+  "language": "javascript",
+  "store": "sqlite",
+  "query": "a user's top posts",
+  "seconds": 0.03241,
+  "rows": 4770
+ },
+ {
+  "language": "javascript",
+  "store": "sqlite",
+  "query": "votes by type",
+  "seconds": 0.915674,
+  "rows": 14
+ },
+ {
+  "language": "javascript",
+  "store": "sqlite",
+  "query": "bump a user's views",
+  "seconds": 0.02179,
+  "rows": 0
+ },
+ {
+  "language": "go",
+  "store": "mapsql",
+  "query": "a user by id",
+  "seconds": 0.009048,
+  "rows": 2000
+ },
+ {
+  "language": "go",
+  "store": "mapsql",
+  "query": "a post's comments",
+  "seconds": 0.013827,
+  "rows": 5874
+ },
+ {
+  "language": "go",
+  "store": "mapsql",
+  "query": "a user's top posts",
+  "seconds": 0.014199,
+  "rows": 4770
+ },
+ {
+  "language": "go",
+  "store": "mapsql",
+  "query": "votes by type",
+  "seconds": 0.229774,
+  "rows": 14
+ },
+ {
+  "language": "go",
+  "store": "mapsql",
+  "query": "bump a user's views",
+  "seconds": 0.025844,
+  "rows": 0
+ },
+ {
+  "language": "go",
+  "store": "sqlite",
+  "query": "a user by id",
+  "seconds": 0.010776,
+  "rows": 2000
+ },
+ {
+  "language": "go",
+  "store": "sqlite",
+  "query": "a post's comments",
+  "seconds": 0.013914,
+  "rows": 5874
+ },
+ {
+  "language": "go",
+  "store": "sqlite",
+  "query": "a user's top posts",
+  "seconds": 0.020877,
+  "rows": 4770
+ },
+ {
+  "language": "go",
+  "store": "sqlite",
+  "query": "votes by type",
+  "seconds": 0.978337,
+  "rows": 14
+ },
+ {
+  "language": "go",
+  "store": "sqlite",
+  "query": "bump a user's views",
+  "seconds": 0.028954,
+  "rows": 0
+ },
+ {
+  "language": "rust",
+  "store": "mapsql",
+  "query": "a user by id",
+  "seconds": 0.004462,
+  "rows": 2000
+ },
+ {
+  "language": "rust",
+  "store": "mapsql",
+  "query": "a post's comments",
+  "seconds": 0.006968,
+  "rows": 5874
+ },
+ {
+  "language": "rust",
+  "store": "mapsql",
+  "query": "a user's top posts",
+  "seconds": 0.007729,
+  "rows": 4770
+ },
+ {
+  "language": "rust",
+  "store": "mapsql",
+  "query": "votes by type",
+  "seconds": 0.236465,
+  "rows": 14
+ },
+ {
+  "language": "rust",
+  "store": "mapsql",
+  "query": "bump a user's views",
+  "seconds": 0.020082,
+  "rows": 0
+ },
+ {
+  "language": "rust",
+  "store": "sqlite",
+  "query": "a user by id",
+  "seconds": 0.00675,
+  "rows": 2000
+ },
+ {
+  "language": "rust",
+  "store": "sqlite",
+  "query": "a post's comments",
+  "seconds": 0.009023,
+  "rows": 5874
+ },
+ {
+  "language": "rust",
+  "store": "sqlite",
+  "query": "a user's top posts",
+  "seconds": 0.017335,
+  "rows": 4770
+ },
+ {
+  "language": "rust",
+  "store": "sqlite",
+  "query": "votes by type",
+  "seconds": 0.940141,
+  "rows": 14
+ },
+ {
+  "language": "rust",
+  "store": "sqlite",
+  "query": "bump a user's views",
+  "seconds": 0.025156,
+  "rows": 0
+ },
+ {
+  "language": "cpp",
+  "store": "mapsql",
+  "query": "a user by id",
+  "seconds": 0.003964,
+  "rows": 2000
+ },
+ {
+  "language": "cpp",
+  "store": "mapsql",
+  "query": "a post's comments",
+  "seconds": 0.006438,
+  "rows": 5874
+ },
+ {
+  "language": "cpp",
+  "store": "mapsql",
+  "query": "a user's top posts",
+  "seconds": 0.007214,
+  "rows": 4770
+ },
+ {
+  "language": "cpp",
+  "store": "mapsql",
+  "query": "votes by type",
+  "seconds": 0.228243,
+  "rows": 14
+ },
+ {
+  "language": "cpp",
+  "store": "mapsql",
+  "query": "bump a user's views",
+  "seconds": 0.021512,
+  "rows": 0
+ },
+ {
+  "language": "cpp",
+  "store": "sqlite",
+  "query": "a user by id",
+  "seconds": 0.006653,
+  "rows": 2000
+ },
+ {
+  "language": "cpp",
+  "store": "sqlite",
+  "query": "a post's comments",
+  "seconds": 0.008981,
+  "rows": 5874
+ },
+ {
+  "language": "cpp",
+  "store": "sqlite",
+  "query": "a user's top posts",
+  "seconds": 0.016499,
+  "rows": 4770
+ },
+ {
+  "language": "cpp",
+  "store": "sqlite",
+  "query": "votes by type",
+  "seconds": 0.974427,
+  "rows": 14
+ },
+ {
+  "language": "cpp",
+  "store": "sqlite",
+  "query": "bump a user's views",
+  "seconds": 0.025457,
+  "rows": 0
+ }
+]

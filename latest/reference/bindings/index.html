@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/reference/bindings/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/reference/bindings/">
       
       
         <link rel="prev" href="../c-api/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1785,6 +1815,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1873,6 +1907,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2105,7 +2195,7 @@
 of them take the same URIs (<code>file:PATH</code>, <code>PATH</code>, <code>:memory:</code>, <code>mapsql://USER@HOST[:PORT]</code> with a
 password), report the same errors (a code name such as <code>ConstraintViolation</code>, the message, and
 the byte offset in the statement), and behave the same embedded and against a
-<a href="../server/">server</a>. The <a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/examples/README.md">examples</a> are one program written in all six,
+<a href="../server/">server</a>. The <a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v3.0.0/examples/README.md">examples</a> are one program written in all six,
 and the test suite checks that each prints the same output in both modes.</p>
 <table>
 <thead>
@@ -2138,7 +2228,7 @@ and the test suite checks that each prints the same output in both modes.</p>
 </tr>
 <tr>
 <td>Go</td>
-<td><code>go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2</code></td>
+<td><code>go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3</code></td>
 <td>a <code>database/sql</code> driver named <code>mapsql</code></td>
 </tr>
 <tr>
@@ -2177,7 +2267,7 @@ one needs nothing else, on Linux, macOS (13.3 or later) and Windows alike:</p>
 <td>none needed</td>
 </tr>
 <tr>
-<td>the Go module <code>.../bindings/go/v2</code></td>
+<td>the Go module <code>.../bindings/go/v3</code></td>
 <td>cgo compiles <code>mapsql_amalgamation.cpp</code>, which the module's release tags carry</td>
 <td>none needed</td>
 </tr>
@@ -2322,8 +2412,7 @@ precision and scale are filled in) and <code>rowcount</code> (-1 for a statement
 <p>Transactions follow PEP 249: autocommit is off, so the first statement after connecting,
 <code>commit()</code> or <code>rollback()</code> starts a transaction (an implicit <code>BEGIN</code>, which isn't sent before your
 own <code>BEGIN</code>, <code>COMMIT</code>, <code>ROLLBACK</code>, <code>SAVEPOINT</code> or <code>RELEASE</code>), <code>commit()</code> makes it permanent,
-<code>rollback()</code> undoes it, and closing without committing rolls back. <code>connect(uri,
-autocommit=True)</code> (or setting <code>db.autocommit</code>) makes each statement commit by itself instead.
+<code>rollback()</code> undoes it, and closing without committing rolls back. <code>connect(uri, autocommit=True)</code> (or setting <code>db.autocommit</code>) makes each statement commit by itself instead.
 <code>db.in_transaction</code> says whether one is open. <code>executescript</code> commits what is open first, then
 runs the script as written, as <code>sqlite3</code> does. <code>with mapsql.connect(...) as db:</code> commits when the
 block ends normally, rolls back if it raises, and closes. Errors follow PEP 249's classes (<code>IntegrityError</code> for a constraint,
@@ -2357,7 +2446,7 @@ Errors are <code>MapsqlError</code>s with <code>code</code> (the name), <code>er
 <h2 id="go">Go<a class="headerlink" href="#go" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="p">(</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">    </span><span class="s">"database/sql"</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nx">mapsql</span><span class="w"> </span><span class="s">"github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nx">mapsql</span><span class="w"> </span><span class="s">"github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3"</span>
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="p">)</span>
 <a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
 <a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="nx">db</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">sql</span><span class="p">.</span><span class="nx">Open</span><span class="p">(</span><span class="s">"mapsql"</span><span class="p">,</span><span class="w"> </span><span class="s">"file:shop.db"</span><span class="p">)</span>
@@ -2375,8 +2464,8 @@ Errors are <code>MapsqlError</code>s with <code>code</code> (the name), <code>er
 none; <code>RowsAffected</code> counts them all, and a row's values go in as <code>Exec</code> takes them (<code>sql.Named</code>
 for <code>:name</code> parameters).</p>
 <p><code>database/sql</code> keeps a pool of connections, and each connection to <code>:memory:</code> is a database of
-its own: call <code>db.SetMaxOpenConns(1)</code> for an in-memory database. The module path ends in <code>/v2</code>,
-as Go asks of a version 2. Without build tags cgo compiles MapSQL into the program from the
+its own: call <code>db.SetMaxOpenConns(1)</code> for an in-memory database. The module path ends in <code>/v3</code>,
+as Go asks of a version 3. Without build tags cgo compiles MapSQL into the program from the
 amalgamation (on Windows, with MinGW-w64's GCC; the C++ runtime is linked in). The tag
 <code>mapsql_shared</code> links the shared library <code>libmapsql</code> instead, and <code>mapsql_static</code> the static
 <code>libmapsql_core</code>: show cgo the header and library with <code>CPATH</code> and <code>LIBRARY_PATH</code> (cgo's
@@ -2556,9 +2645,9 @@ and the Go module's path).</p>
 <td>They load on glibc 2.28 and later, the same systems Node 18+ runs on</td>
 </tr>
 <tr>
-<td>The Go module is <code>.../bindings/go/v2</code> in the same repository, tagged <code>bindings/go/vX.Y.Z</code></td>
+<td>The Go module is <code>.../bindings/go/v3</code> in the same repository, tagged <code>bindings/go/vX.Y.Z</code></td>
 <td>A repository of its own; <code>+incompatible</code> versions</td>
-<td>Go requires <code>/v2</code> for a major version 2; a subdirectory module keeps everything in one place</td>
+<td>Go requires <code>/vN</code> for a major version N of 2 or more; a subdirectory module keeps everything in one place</td>
 </tr>
 <tr>
 <td>The amalgamation is committed for Go only on a release's tag, as <code>bindings/go/mapsql_amalgamation.cpp</code> in the package's own folder</td>

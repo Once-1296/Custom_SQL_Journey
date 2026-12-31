@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/results/testing/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/results/testing/">
       
       
         <link rel="prev" href="../apps/">
@@ -1108,6 +1108,8 @@
       
         
       
+        
+      
     
     
     
@@ -1208,6 +1210,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1386,6 +1416,28 @@
     <span class="md-ellipsis">
       
         What the 2.0 work found
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-30-campaign" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The 3.0 campaign
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#security-review-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Security review (3.0)
       
     </span>
   </a>
@@ -1752,6 +1804,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1840,6 +1896,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2017,6 +2129,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#the-30-campaign" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The 3.0 campaign
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#security-review-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Security review (3.0)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2036,10 +2170,10 @@
 
 <h1 id="testing-campaigns">Testing campaigns<a class="headerlink" href="#testing-campaigns" title="Permanent link">&para;</a></h1>
 <p>MapSQL is tested by its spec (golden files and sqllogictest files a person reviewed), by about
-920 unit and integration tests run on five platforms for every push, and by the long campaigns on
-this page, run for the 2.0 release in a release build (and the fuzzers under ASan and UBSan).
-Most of the campaign ran while the last performance work was going on; a final round on the
-released code repeated each kind of run.</p>
+1,080 unit and integration tests run on five platforms for every push, and by the long campaigns on
+this page, run in a release build (and the fuzzers under ASan and UBSan). The 2.0 release had the
+first campaign; <a href="#the-30-campaign">3.0's</a> repeated every kind of run after v3's speed work, which
+changed most of the engine's hot paths.</p>
 <h2 id="the-test-suite-on-every-push">The test suite, on every push<a class="headerlink" href="#the-test-suite-on-every-push" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2050,8 +2184,16 @@ released code repeated each kind of run.</p>
 </thead>
 <tbody>
 <tr>
-<td>Linux GCC, Linux GCC + ASan + UBSan, Linux Clang + ASan + UBSan, macOS Clang, Windows MSVC</td>
-<td>the whole suite, about 970 tests, warnings as errors</td>
+<td>Linux GCC, Linux GCC + ASan + UBSan, Linux Clang + ASan + UBSan, Linux Clang + TSan, macOS Clang, Windows MSVC</td>
+<td>the whole suite, about 1,080 tests, warnings as errors</td>
+</tr>
+<tr>
+<td>Linux GCC without the network code (<code>MAPSQL_OMIT_NETWORK</code>)</td>
+<td>the suite that applies, about 920 tests</td>
+</tr>
+<tr>
+<td>Instruction counts (Cachegrind, GCC 14)</td>
+<td>18 workloads; the job fails if one executes 3% more than <code>tests/bench/instructions.json</code> says (3.0)</td>
 </tr>
 <tr>
 <td><code>tests/sql/*.test</code> (18 files)</td>
@@ -2238,6 +2380,163 @@ second open of a file in the same process was refused (a relative path's registr
 race with a connection that was closing), now fixed and tested; and the slow paths the
 <a href="../benchmarks/">benchmarks page</a> describes. Part 10's privilege tests had found, just before, a
 read snapshot left open after a rollback.</p>
+<h2 id="the-30-campaign">The 3.0 campaign<a class="headerlink" href="#the-30-campaign" title="Permanent link">&para;</a></h2>
+<p>v3 rewrote much of what runs per row: in-place updates, batched index fetches, parallel scans,
+joins, aggregates and top-N, a new B+tree entry format, wide DECIMAL sums, the planner's
+decorrelation and join ordering. So before 3.0 every kind of campaign ran again, in release
+builds, on the code as released (the last runs on the final commit).</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th style="text-align: right;">Size</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Differential against SQLite, 4 seeds</td>
+<td style="text-align: right;">12,000,000 queries</td>
+<td><strong>11 wrong answers</strong>, all on PAX tables with 3-row groups, and in 2.2.0 too: fixed (below)</td>
+</tr>
+<tr>
+<td>The same 4 seeds after the fix</td>
+<td style="text-align: right;">12,000,000 queries</td>
+<td>0 differences</td>
+</tr>
+<tr>
+<td>Final round, on the released code, 2 new seeds</td>
+<td style="text-align: right;">6,000,000 queries</td>
+<td>0 differences</td>
+</tr>
+<tr>
+<td>Crash, model, equivalence, batch, parallel-scan, time-limit and file-format suites at <code>MAPSQL_TEST_SCALE=100</code>, 3 seeds</td>
+<td style="text-align: right;"></td>
+<td>passed, but for one new test that assumed a 64M-row join outlasts 1 s (fixed)</td>
+</tr>
+<tr>
+<td>The same suites on the released code, 1 new seed</td>
+<td style="text-align: right;">43 tests</td>
+<td>passed</td>
+</tr>
+<tr>
+<td><code>mapsql_parser_fuzzer</code>, 60 minutes, 2 workers</td>
+<td style="text-align: right;">3,528,719 inputs</td>
+<td>0 problems</td>
+</tr>
+<tr>
+<td><code>mapsql_json_fuzzer</code>, 60 minutes, 2 workers</td>
+<td style="text-align: right;">94,448,690 inputs</td>
+<td>0 problems</td>
+</tr>
+<tr>
+<td><code>mapsql_statement_fuzzer</code>, 60 minutes, 2 workers</td>
+<td style="text-align: right;">965,508 inputs</td>
+<td>0 problems</td>
+</tr>
+<tr>
+<td><code>mapsql_server_fuzzer</code>, 60 minutes, 2 workers</td>
+<td style="text-align: right;">341,866 inputs</td>
+<td>0 problems</td>
+</tr>
+<tr>
+<td>ThreadSanitizer on the parallel, join, top-N, time-limit and server tests (CI)</td>
+<td style="text-align: right;">every push</td>
+<td>clean</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What the differential found.</strong> Inside an <code>AND</code> or <code>OR</code>, a constant that the evaluator skipped on
+one batch (because no row needed it) kept the shorter fill of that batch, and a later, larger
+batch read NULL past it. Only PAX tables with tiny row groups made batches of different sizes
+in one scan, which is why no test had met it and 2.2.0 has it too. Fixed in 3.0, with
+<code>ExpressionEvaluatorTest.AConstantSkippedOnASmallerBatchFillsTheRowsABiggerOneBringsBack</code>.</p>
+<p><strong>Files from 2.2.0.</strong> <code>tests/data/v2_2_0_layouts.db</code> was made by the <code>v2.2.0</code> tag's shell: every
+layout, B+tree entries in 2.x's format, hash and zone-map indexes, a view, routines and an
+overflow chain. <code>FormatCompatTest</code> opens it in 3.0, checks 2.2.0's own answers before and after
+changes, and runs <code>Check()</code> on every table and index.</p>
+<h2 id="security-review-30">Security review (3.0)<a class="headerlink" href="#security-review-30" title="Permanent link">&para;</a></h2>
+<p>Everything v3 changed was reviewed for what it exposes, in the style of 2.0's review (the
+<a href="../../reference/server/">server reference</a> has that one). Severity is for a server reachable from
+a network.</p>
+<table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Finding</th>
+<th>Severity</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Statements had no end</td>
+<td>An endless statement stalled <code>mapsqld</code></td>
+<td>High</td>
+<td><strong>Fixed</strong>: a 60 s limit by default, <code>mapsql_interrupt</code> embedded. A logged-in user can still keep the server busy for the limit per statement; per-connection execution would end that (v4.0)</td>
+</tr>
+<tr>
+<td><code>Socket::Listen</code> (since 2.0, found in 3.0)</td>
+<td>On Windows <code>SO_REUSEADDR</code> let another program bind <code>mapsqld</code>'s port and take its connections</td>
+<td>Medium</td>
+<td><strong>Fixed</strong>: <code>SO_EXCLUSIVEADDRUSE</code></td>
+</tr>
+<tr>
+<td>Hash joins and GROUP BY</td>
+<td>Keys hashed with a fixed function could be chosen to share buckets and make a join quadratic</td>
+<td>Low</td>
+<td><strong>Fixed</strong>: a seed per process from the OS's random source</td>
+</tr>
+<tr>
+<td><code>CREATE INDEX</code> in key order</td>
+<td>Holds up to 512 MB of entries while it sorts</td>
+<td>Low</td>
+<td>By design: one statement at a time on a server, and the time limit stops a huge build</td>
+</tr>
+<tr>
+<td>The server's sync thread</td>
+<td>An answer must not leave before the sync that covers what it saw, and a failed sync must not answer</td>
+<td>—</td>
+<td>Reviewed and tested (a held log sync), ThreadSanitizer clean</td>
+</tr>
+<tr>
+<td>Pages read without the store's lock, the log synced without it</td>
+<td>A checkpoint or a log restart racing a reader or a sync</td>
+<td>—</td>
+<td>Reviewed: a checkpoint writes only pages no snapshot can need; the crash and model campaigns ran at scale</td>
+</tr>
+<tr>
+<td>Parallel scans, joins, aggregates, top-N</td>
+<td>Data races between workers sharing the cache</td>
+<td>—</td>
+<td>Reviewed; ThreadSanitizer on every push; only outside writing transactions</td>
+</tr>
+<tr>
+<td>B+tree keyed values, key-length hints</td>
+<td>A damaged file</td>
+<td>Low</td>
+<td>Tested as damage, and with 2.2.0's files. Database files are trusted input: no fuzzer reads them yet (v4.0)</td>
+</tr>
+<tr>
+<td>Wide DECIMALs, in-place UPDATE, batched log frames</td>
+<td>Wrong answers or lost commits</td>
+<td>—</td>
+<td>The differential, crash and model campaigns above</td>
+</tr>
+<tr>
+<td><code>mapsql_interrupt</code></td>
+<td>Called while the connection closes</td>
+<td>Low</td>
+<td>Documented: as with SQLite's, the caller must not close the connection meanwhile</td>
+</tr>
+<tr>
+<td>The expression evaluator (since 2.x)</td>
+<td>A constant inside AND/OR could read NULL: wrong answers</td>
+<td>—</td>
+<td><strong>Fixed</strong> (found by the differential)</td>
+</tr>
+</tbody>
+</table>
 
 
 

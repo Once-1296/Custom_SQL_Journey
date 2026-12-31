@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/reference/statements/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/reference/statements/">
       
       
         <link rel="prev" href="../functions/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1802,6 +1832,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1890,6 +1924,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2322,8 +2412,7 @@ thousand rows commits once, at its end, or not at all.</p>
 changes permanent or <code>ROLLBACK</code> undoes them. When <code>COMMIT</code> returns, the changes are on stable
 storage. A statement that fails inside a transaction changes nothing, and the transaction goes on
 with its earlier changes intact.</p>
-<p><strong>Savepoints.</strong> Inside a transaction, <code>SAVEPOINT name</code> marks a point to return to. <code>ROLLBACK TO
-name</code> undoes everything since that point (the savepoint stays, so it can be rolled back to
+<p><strong>Savepoints.</strong> Inside a transaction, <code>SAVEPOINT name</code> marks a point to return to. <code>ROLLBACK TO name</code> undoes everything since that point (the savepoint stays, so it can be rolled back to
 again); <code>RELEASE name</code> forgets the savepoint, and those made after it, keeping their changes. Two
 savepoints may share a name: the most recent one counts.</p>
 <p><strong><code>TRY</code></strong> runs its block as if inside a savepoint: when a statement in it fails, everything the
@@ -2399,8 +2488,7 @@ process").</p>
 <a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a><span class="k">privilege     </span><span class="o">=</span> <span class="p">(</span> <span class="s2">"SELECT"</span> <span class="p">|</span> <span class="s2">"INSERT"</span> <span class="p">|</span> <span class="s2">"UPDATE"</span> <span class="p">|</span> <span class="s2">"REFERENCES"</span> <span class="p">)</span> <span class="p">[</span> <span class="s2">"("</span> <span class="k">name </span><span class="p">{</span> <span class="s2">","</span> <span class="k">name </span><span class="p">}</span> <span class="s2">")"</span> <span class="p">]</span>
 <a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>              <span class="p">|</span> <span class="s2">"DELETE"</span> <span class="p">|</span> <span class="s2">"CREATE"</span> <span class="p">|</span> <span class="s2">"ALTER"</span> <span class="p">|</span> <span class="s2">"DROP"</span> <span class="p">|</span> <span class="s2">"TRUNCATE"</span> <span class="p">;</span>
 </code></pre></div>
-<p>The second forms of <code>GRANT</code> and <code>REVOKE</code> give or take away membership of roles: <code>GRANT analyst TO
-ada</code>. Part 10 added <code>ON DATABASE</code> and the column lists.</p>
+<p>The second forms of <code>GRANT</code> and <code>REVOKE</code> give or take away membership of roles: <code>GRANT analyst TO ada</code>. Part 10 added <code>ON DATABASE</code> and the column lists.</p>
 <p>A user is a <strong>superuser</strong> or not (<code>NOSUPERUSER</code>, the default for a new user). Each option can be
 given once; <code>ALTER USER</code> changes only the options it names, so <code>ALTER USER ada WITH SUPERUSER</code>
 keeps the password. Only a superuser may create or drop users, change another user, or make or
@@ -2416,8 +2504,7 @@ needs privileges, which come from three places:</p>
 <li><strong>Grants.</strong> <code>GRANT SELECT, INSERT ON orders TO ada</code> gives the user or role <code>ada</code> those
   privileges on <code>orders</code>, adding to what it had. <code>WITH GRANT OPTION</code> lets the grantee grant them
   on. <code>REVOKE</code> takes them away (with columns, those columns of a grant limited to columns).</li>
-<li><strong>Roles.</strong> A role is a name to hang privileges on: <code>CREATE ROLE analyst</code>, <code>GRANT SELECT ON
-  orders TO analyst</code>, <code>GRANT analyst TO ada</code>. A user has the privileges of every role it belongs
+<li><strong>Roles.</strong> A role is a name to hang privileges on: <code>CREATE ROLE analyst</code>, <code>GRANT SELECT ON orders TO analyst</code>, <code>GRANT analyst TO ada</code>. A user has the privileges of every role it belongs
   to, directly or through other roles (a cycle of roles is refused). Users and roles share one
   namespace, and a role can't log in. Only superusers create, drop, grant and revoke roles.</li>
 </ul>
@@ -2484,8 +2571,7 @@ so <code>count(*)</code> needs it too. A view is read with its owner's privilege
 and <code>DELETE</code> need their privilege on the target table (for the columns given values, when it is
 limited to columns), plus <code>SELECT</code> on what their expressions read. Functions and procedures run
 with their caller's privileges; dropping one is for its owner or a superuser. <code>GRANT</code> and
-<code>REVOKE</code> of privileges are for the object's owner, superusers, and holders of the privilege <code>WITH
-GRANT OPTION</code>.</p>
+<code>REVOKE</code> of privileges are for the object's owner, superusers, and holders of the privilege <code>WITH GRANT OPTION</code>.</p>
 <p><strong>Errors.</strong> A statement that lacks a privilege fails with <code>PermissionDenied</code> before it changes
 anything (or, for a foreign key, is undone): "ada may not SELECT the column salary of staff", "ada
 may not DELETE from orders", "ada may not CREATE in this database", "only a superuser can create

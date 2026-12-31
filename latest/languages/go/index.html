@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/languages/go/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/languages/go/">
       
       
         <link rel="prev" href="../javascript/">
@@ -1180,6 +1180,8 @@
       
         
       
+        
+      
     
     
     
@@ -1277,6 +1279,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1697,6 +1727,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1785,6 +1819,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -1928,9 +2018,9 @@
 <p>A <code>database/sql</code> driver over cgo, registered as <code>mapsql</code>. Parameters are positional (<code>?</code>) or
 <code>sql.Named</code>; <code>db.Exec</code> without arguments also runs scripts. DECIMAL comes back as exact text
 (<code>mapsql.Decimal</code>), DATE and TIMESTAMP as <code>time.Time</code> in UTC.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>go<span class="w"> </span>get<span class="w"> </span>github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>go<span class="w"> </span>get<span class="w"> </span>github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nx">mapsql</span><span class="w"> </span><span class="s">"github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nx">mapsql</span><span class="w"> </span><span class="s">"github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3"</span>
 </code></pre></div>
 <p>cgo compiles MapSQL into your program the first time (about a minute; Go caches it after that),
 so a C++20 compiler is all it needs: GCC or Clang, and on Windows MinGW-w64's GCC. To link a
@@ -1943,7 +2033,7 @@ connection to <code>:memory:</code> is a database of its own: use <code>db.SetMa
 <h2 id="a-complete-program">A complete program<a class="headerlink" href="#a-complete-program" title="Permanent link">&para;</a></h2>
 <p>The shop example: tables, positional and named parameters, exact decimals and dates, a
 report, an update, a constraint error, and an integer too big for a double.
-It prints exactly <a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/examples/expected.txt"><code>examples/expected.txt</code></a>,
+It prints exactly <a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v3.0.0/examples/expected.txt"><code>examples/expected.txt</code></a>,
 embedded and against a server, on every build.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1">// The shop example in Go (examples/README.md): shop URI, with MAPSQL_PASSWORD for a server.</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">package</span><span class="w"> </span><span class="nx">main</span>
@@ -1956,7 +2046,7 @@ embedded and against a server, on every build.</p>
 <a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">    </span><span class="s">"os"</span>
 <a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">    </span><span class="s">"time"</span>
 <a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>
-<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">    </span><span class="nx">mapsql</span><span class="w"> </span><span class="s">"github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">    </span><span class="nx">mapsql</span><span class="w"> </span><span class="s">"github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3"</span>
 <a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="p">)</span>
 <a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>
 <a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="kd">func</span><span class="w"> </span><span class="nx">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>

@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/reference/layouts/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/reference/layouts/">
       
       
         <link rel="prev" href="../statements/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1802,6 +1832,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1890,6 +1924,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2419,9 +2509,9 @@ files by name, such as <code>*.layout.json</code>, which keeps the files valid f
 <td>A unit for deletes, appends and (in Part 8) zone maps, small enough for tests</td>
 </tr>
 <tr>
-<td>Deletes are bits in a delete bitmap; an update deletes and appends</td>
+<td>Deletes are bits in a delete bitmap; an update deletes and appends, unless it can change the row in place (3.0)</td>
 <td>Rewriting pages in place</td>
-<td>Append-only blocks stay simple in every layout</td>
+<td>Append-only blocks stay simple in every layout; an update that changes no indexed column and fits where the old values were needn't move the row</td>
 </tr>
 <tr>
 <td>Unknown keys are errors</td>

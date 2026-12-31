@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/internals/storage/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/internals/storage/">
       
       
         <link rel="prev" href="../../reference/server/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1625,6 +1655,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1928,6 +1962,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2301,7 +2391,7 @@ database file is the same on every machine.</p>
 <tr>
 <td>13</td>
 <td>3</td>
-<td>Reserved, 0, except in a table root page, where byte 13 is the table's record version (below)</td>
+<td>Reserved, 0, except byte 13 of a table root page, the table's record version (below), and of a B+tree page, its flags (Indexes)</td>
 </tr>
 </tbody>
 </table>
@@ -2567,13 +2657,19 @@ rolled-back transaction, or from before the log last started over, which had ano
 the last of them carries the commit mark. The log is synced, and only then does COMMIT return and
 the new versions become visible to transactions that start afterwards. A read-only transaction
 writes nothing.</p>
+<p>Frames wait in memory and go to the file several at a time, in one write: up to 64, or all of a
+transaction's frames before its commit mark. The commit frame is written last, on its own. If a
+write of the earlier frames fails, the commit mark is certainly not on disk, and COMMIT can be
+tried again; a failed write of the commit frame may have reached the disk, so it stops the
+database until it is opened again (and recovery decides).</p>
 <p><strong>Recovery.</strong> Opening a database reads its log from the start. Valid frames up to the last commit
 mark are the committed ones; anything after them is a transaction that never committed. Those
 frames are copied into the database file (the newest frame of each page wins), the file is synced,
 and the log is emptied. A log whose header is damaged, or whose page size or database ID isn't the
 database's, is ignored; so is any log beside an empty database file, which starts a new database.</p>
 <p><strong>Checkpoints.</strong> When a commit leaves 1,000 frames or more in the log, the committing connection
-copies the newest committed version of each logged page into the database file and syncs it. A
+copies the newest committed version of each logged page into the database file (each run of
+consecutive pages in one write) and syncs it. A
 reader whose snapshot is older than the latest commit (an open transaction, say) needs the pages
 as they were: the copy stops at the oldest snapshot in use, and the rest waits for the next
 checkpoint. Once everything is copied and no reader needs the log, the log is emptied; its next
@@ -2874,10 +2970,13 @@ part of the row group.</p>
 </tbody>
 </table>
 <p>The delete bitmap has a bit per row of the row group (<em>row_group_size</em> bits, rounded up to bytes),
-set for deleted rows. Rows are only ever appended; an update deletes the old row and appends the
-new one. A row's ID is its row group's number × <em>row_group_size</em> + its position in the row group.
-Row IDs are internal: SQL never shows them, and a row gets a new ID when it is updated or when its
-table's layout changes.</p>
+set for deleted rows. Rows are appended at the end. An update changes a row where it is when no
+column of a B+tree or hash index changes and the new values fit: a row-format group's new record
+in its page (replacing the old cell), a column-format group's fixed-size, plain-encoded values in
+their mini-page. Otherwise it deletes the old row and appends the new one. A row's ID is its row
+group's number × <em>row_group_size</em> + its position in the row group. Row IDs are internal: SQL
+never shows them, and a row gets a new ID when an update moves it or when its table's layout
+changes.</p>
 <p><strong>Row block pages</strong> (type 8) are slotted pages chained through their next-page field. Each cell is
 the record of one row's values for the group's columns, in row order.</p>
 <p><strong>Column block pages</strong> (type 9) each hold a run of rows of the row group:</p>
@@ -2963,7 +3062,7 @@ through the file header's root slots (<code>src/catalog/database.h</code>):</p>
 <tr>
 <td>6</td>
 <td><code>mapsql_settings</code></td>
-<td><code>name TEXT, value TEXT</code>; holds <code>password_iterations</code>, <code>catalog_version</code> (2), and the server's <code>server_key</code> and <code>login_secret</code> in hexadecimal</td>
+<td><code>name TEXT, value TEXT</code>; holds <code>password_iterations</code>, <code>catalog_version</code> (4), and the server's <code>server_key</code> and <code>login_secret</code> in hexadecimal</td>
 </tr>
 <tr>
 <td>7</td>
@@ -2973,8 +3072,11 @@ through the file header's root slots (<code>src/catalog/database.h</code>):</p>
 </tbody>
 </table>
 <p>Slots 2 to 7 came after the first file format; opening an older file adds the tables it lacks (and
-indexes for its keys). <code>catalog_version</code> counts changes to a system table's columns: a file without
-it has <code>mapsql_users</code> without <code>superuser</code>, and its users move to the new table when it opens.
+indexes for its keys). <code>catalog_version</code> counts changes to a system table's columns and to the format: a file without
+it has <code>mapsql_users</code> without <code>superuser</code>, and its users move to the new table when it opens;
+version 3 allows compact records (2.1) and version 4 B+tree key-length hints (3.0). Opening a file
+raises its version to the current one, so an older MapSQL refuses it from then on instead of
+misreading it.
 <code>layout</code> holds the normalized layout JSON, so a database file describes itself completely. Names
 starting with <code>mapsql_</code> are reserved.</p>
 <h2 id="indexes">Indexes<a class="headerlink" href="#indexes" title="Permanent link">&para;</a></h2>
@@ -3010,15 +3112,28 @@ big-endian), so entries are distinct and a key's rows are in ID order.</p>
 <tr>
 <td>22</td>
 <td>2</td>
-<td>Reserved, 0</td>
+<td>Key-length hint: 1 + the length every key in the node has, or 0 (lengths differ, or MapSQL 2.x wrote the node)</td>
 </tr>
 <tr>
 <td>24</td>
 <td></td>
-<td>Entries, one after another: key length (2 bytes), key, then the row ID (8, a leaf) or a child page (4, an inner node)</td>
+<td>Entries, one after another: key length (2 bytes), key, then the row ID (8, a leaf, unless the key holds it) or a child page (4, an inner node)</td>
 </tr>
 </tbody>
 </table>
+<p>Byte 13 of every node holds the tree's flags. Bit 0 says the tree's leaf keys end with their
+values, so a leaf stores none after them: an index's entry already ends with its row ID, which
+2.x stored a second time as the value. Every index made by 3.0 sets it, which takes 8 of a
+BIGINT index's 27 bytes per entry; trees from 2.x files keep their values and the bit clear. Every
+node of a tree has the same bit, read from the root when the tree is opened; a node that differs
+is damage.</p>
+<p>With the key-length hint, entry <em>i</em> starts at a fixed stride (24 + <em>i</em> × (2 + length + 8, 0 or 4)),
+so a lookup binary-searches the node; without it, the entries are walked one by one. Every
+change keeps the hint right: writing a whole node sets it, inserting a key of another length
+clears it, and erasing a key leaves it. An index on one integer column has keys of one length (a
+tag, 8 bytes, then the row ID), so all its nodes have the hint. MapSQL 2.x left these bytes at 0
+and wouldn't keep the hint when changing a node, which is why opening a file marks its catalog as
+version 4, which 2.x refuses.</p>
 <p>The root page never moves. A key can be at most an eighth of the page, less what an entry needs
 besides the key: 499 bytes in 4 KiB pages, of which an index's key columns may use 491 (the rest is
 the row ID).</p>

@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/reference/server/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/reference/server/">
       
       
         <link rel="prev" href="../bindings/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1796,6 +1826,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1884,6 +1918,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2129,15 +2219,15 @@ connect with a <code>mapsql://USER@HOST:PORT</code> URI (see the <a href="../c-a
 key (below) knows it reaches this server and no other.</p>
 <h2 id="running-it">Running it<a class="headerlink" href="#running-it" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>mapsqld FILE --add-user NAME [--superuser]      add a user, or change their password
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>mapsqld FILE --password-iterations N            set the rounds for passwords set from now on
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>mapsqld FILE --show-key                         print the server's key
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>mapsqld --version | --help
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>mapsqld FILE [--listen ADDRESS] [--port PORT] [--statement-timeout MS]
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>                                                serve FILE
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>mapsqld FILE --password-iterations N            set the rounds for passwords set from now on
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>mapsqld FILE --show-key                         print the server's key
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>mapsqld --version | --help
 </code></pre></div>
 <p><code>--add-user</code> reads the password from standard input (without echo at a terminal), so it never
 appears in the shell's history or the process list. With <code>--superuser</code> the user becomes a
-superuser (an existing user otherwise keeps what they were). <code>CREATE USER name WITH PASSWORD
-'...'</code> in SQL does the same, on a connection as a superuser.</p>
+superuser (an existing user otherwise keeps what they were). <code>CREATE USER name WITH PASSWORD '...'</code> in SQL does the same, on a connection as a superuser.</p>
 <p><code>ADDRESS</code> is <code>127.0.0.1</code> (this machine only, the default), <code>0.0.0.0</code> (every IPv4 address of the
 machine), or one of its addresses. So a server is reachable from elsewhere only when you say so.
 <code>PORT</code> is 5480 by default. <code>mapsqld</code> runs until it gets Ctrl-C (SIGINT) or SIGTERM, then closes
@@ -2171,8 +2261,7 @@ an encrypted disk.</p>
 <p><code>CREATE USER ada WITH PASSWORD '...'</code> and <code>ALTER USER ... WITH PASSWORD '...'</code> carry the
 password in the statement's text. Over a server connection that text is encrypted, and MapSQL
 keeps no log of statements, but the text can still end up where you typed it: a script file, an
-application's own logs, or your shell's history when you run <code>mapsql shop.db -c "CREATE USER
-..."</code> (the <code>mapsql</code> shell itself keeps no history). Prefer <code>mapsqld FILE --add-user NAME</code>, which
+application's own logs, or your shell's history when you run <code>mapsql shop.db -c "CREATE USER ..."</code> (the <code>mapsql</code> shell itself keeps no history). Prefer <code>mapsqld FILE --add-user NAME</code>, which
 reads the password from standard input without echoing it.</p>
 <h2 id="encryption-and-the-servers-key">Encryption and the server's key<a class="headerlink" href="#encryption-and-the-servers-key" title="Permanent link">&para;</a></h2>
 <p>Every connection starts with a handshake that gives both sides keys nobody watching can learn
@@ -2192,8 +2281,8 @@ way the real server would, and the client stops before sending any statement. Bu
 server does get a proof it can try to guess the password from, offline. Pinning the key closes
 that gap: give clients the key the way you give them the address, through a channel you trust.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
-<p>One client, or many, can't take the server down; these limits are fixed for <code>mapsqld</code> (tests
-change them through <code>Server::Options</code>):</p>
+<p>One client, or many, can't take the server down; these limits are fixed for <code>mapsqld</code> but the
+last (tests change them through <code>Server::Options</code>):</p>
 <table>
 <thead>
 <tr>
@@ -2225,6 +2314,10 @@ change them through <code>Server::Options</code>):</p>
 <tr>
 <td>Failed logins from one address</td>
 <td>the first 3 are answered at once; then each answer waits 1 second, then 2, 4, 8, … up to 30 seconds. They are forgotten after 15 minutes without a failure</td>
+</tr>
+<tr>
+<td>A statement's time</td>
+<td>60 seconds (<code>--statement-timeout MS</code>, 0 for none); a statement that runs longer fails with <code>MAPSQL_INTERRUPTED</code>, and the connection goes on. The server runs one request at a time, so without it a statement that never ends (an endless <code>WHILE</code>) would stall every client</td>
 </tr>
 </tbody>
 </table>
@@ -2323,12 +2416,10 @@ sync, until it is opened again.</p>
 longer exists").</p>
 <p>A connection runs as the user who logged in. Only a <strong>superuser</strong> may create or drop users,
 change another user's password, or make or unmake a superuser; anyone may change their own
-password (<code>ALTER USER me WITH PASSWORD '...'</code>). Make the first superuser with <code>mapsqld FILE
---add-user NAME --superuser</code>. Users in a file from before superusers existed (Part 7) are not
+password (<code>ALTER USER me WITH PASSWORD '...'</code>). Make the first superuser with <code>mapsqld FILE --add-user NAME --superuser</code>. Users in a file from before superusers existed (Part 7) are not
 superusers until one is made this way.</p>
 <p>Everyone else gets what they are granted: a new user can log in but read and change nothing until
-a superuser grants it privileges (<code>GRANT SELECT ON orders TO ada</code>, <code>GRANT CREATE ON DATABASE TO
-ada</code> to let it make tables, which it then owns), directly or through roles. The statements chapter
+a superuser grants it privileges (<code>GRANT SELECT ON orders TO ada</code>, <code>GRANT CREATE ON DATABASE TO ada</code> to let it make tables, which it then owns), directly or through roles. The statements chapter
 ("Users, roles and privileges") has the rules.</p>
 <h2 id="decisions">Decisions<a class="headerlink" href="#decisions" title="Permanent link">&para;</a></h2>
 <p>The user chose, at the start of Part 6: logging in with a challenge (SCRAM), users stored in the

@@ -12,10 +12,10 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/decisions/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/decisions/">
       
       
-        <link rel="prev" href="../internals/protocol/">
+        <link rel="prev" href="../internals/profiling/">
       
       
         <link rel="next" href="../release-notes/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1623,6 +1653,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1711,6 +1745,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -1841,6 +1931,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#made-in-v3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made in v3
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1940,6 +2041,17 @@
     <span class="md-ellipsis">
       
         Made in Part 13
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#made-in-v3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made in v3
       
     </span>
   </a>
@@ -2137,6 +2249,451 @@ at its end; this page is the map.</p>
 </tr>
 </tbody>
 </table>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Instead of</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The site's root opens <code>/latest/</code>; v1's site, rebuilt with the version picker, is <code>/1.0/</code>, and its old pages redirect there</td>
+<td>Keep v1 at the root (Part 11)</td>
+<td>From the root nothing led to 2.x; now every version is one picker away, and old links still land</td>
+</tr>
+</tbody>
+</table>
+<h2 id="made-in-v3">Made in v3<a class="headerlink" href="#made-in-v3" title="Permanent link">&para;</a></h2>
+<p>The plan's decisions were accepted on 2026-12-28 and are in the roadmap's v3 section. These were
+made while building it, pending review:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Decision</th>
+<th>Instead of</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>A map of pages kept per transaction or statement is replaced, not cleared, once it has more than 64 buckets</td>
+<td><code>clear()</code></td>
+<td><code>clear()</code> zeroes every bucket even of an empty map; after a million-row load every later statement paid for a million buckets, and lookups ran at a fifth of their speed</td>
+</tr>
+<tr>
+<td>2</td>
+<td>CRC32C in blocks of three 680-byte lanes, joined with shift tables made at first use</td>
+<td>One stream; PCLMUL folding</td>
+<td>The crc32 instruction waits three cycles for its predecessor; three lanes keep it busy, and the tables need no instructions beyond SSE 4.2's</td>
+</tr>
+<tr>
+<td>2</td>
+<td>The buffer pool's page table is an open-addressing array, twice the frame count, with backward-shift deletion</td>
+<td><code>std::unordered_map</code></td>
+<td>A node per page meant a pointer chase per lookup and a malloc per miss; the array never grows because the pool never holds more pages than frames</td>
+</tr>
+<tr>
+<td>2</td>
+<td>A B+tree node records in its reserved header bytes that all its keys have one length; such nodes are binary-searched</td>
+<td>Walking every node; a new node format</td>
+<td>Integer keys all have one length, and 2.x nodes (hint 0) are still walked, so no file needs rewriting</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Opening a file marks its catalog as version 4, so MapSQL 2.x refuses it afterwards</td>
+<td>Hints only in trees made by 3.0</td>
+<td>2.x would change a node without keeping its hint; 2.1 did the same for compact records</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Aggregates and sorts start over for another run of a kept plan, keeping their evaluators; aggregates add a whole batch per aggregate</td>
+<td>Building them per run; row by row</td>
+<td>A count through an index spent a sixth of its time building operators, and the per-row call stopped the compiler inlining the update</td>
+</tr>
+<tr>
+<td>3</td>
+<td>An UPDATE that changes no column of a B+tree or hash index changes the row where it is, keeping its ID, when the new values fit: a row-format record in its page, fixed-size plain values in a column page; zone maps only widen</td>
+<td>Always deleting and appending (2.x)</td>
+<td>40% of an update was index entries removed and added again for keys that didn't change, and the row written twice</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Whether it fits is decided before anything is written (a new record is encoded first, its overflow chains freed again if any group can't take its values)</td>
+<td>Trying group by group</td>
+<td>A hybrid layout's groups change together or not at all, so a failure needs no undoing</td>
+</tr>
+<tr>
+<td>3</td>
+<td>A row-format record that grows past its page's free space moves the row, as before</td>
+<td>Leaving room in each page (a fill factor)</td>
+<td>Appends fill pages; growing values are rarer than changed numbers and flags, and a fill factor would cost every table space</td>
+</tr>
+<tr>
+<td>3</td>
+<td>The UPDATE's plan carries the columns its SET assigns; constraints whose key columns it doesn't assign skip the index lookup for a duplicate, and the table needn't read the old row</td>
+<td>Comparing each new row with the stored one</td>
+<td>Every other column of the new row is the stored value by construction; only a foreign key's action, which may change other columns, falls back to comparing</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Records are encoded into a buffer the table keeps, and a group holding every column in order takes the row as it is</td>
+<td>A fresh buffer and a copy of the values per row</td>
+<td>Inserts spent a tenth of their instructions on these copies</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>Status</code> is one pointer, null when OK, to a heap record of code, message and place</td>
+<td>Code, message and place inline (56 bytes)</td>
+<td>Nearly every function returns a Status, nearly always OK: making, moving and testing one is now a pointer's work. An error costs an allocation, and errors are rare by comparison</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Scans through an index read their rows a batch at a time straight into vectors (<code>TableStore::GetInto</code>), keeping each group's page while consecutive rows share it</td>
+<td>A <code>Get</code> per row into a row of Values</td>
+<td>A range of 100 keys had found, pinned and decoded its page again for every row: 78% fewer instructions per range</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>MAPSQL_ALWAYS_INLINE</code>, <code>MAPSQL_LIKELY</code> and <code>MAPSQL_UNLIKELY</code> (<code>common/hot.h</code>), each use backed by a measurement</td>
+<td>No annotations; many</td>
+<td>A helper called per value in a scan stopped being inlined when it got a second caller, costing a row scan 15%</td>
+</tr>
+<tr>
+<td>4</td>
+<td>No scan-resistant cache yet</td>
+<td>A ring of frames for scans</td>
+<td>A ring keeps lookups' pages, but a repeated scan of a column that fits the cache would then be read from the file every time; PostgreSQL limits its ring to tables over a quarter of the cache, which needs table sizes the store doesn't track. No workload measured needs it</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Values keep their bytes in <code>std::string</code></td>
+<td>22 bytes inline</td>
+<td>The workloads' texts are short (fit <code>std::string</code>'s 15 bytes) or longer than 22 (notes, details); allocations were taken out of the hot paths instead</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Preparing a statement parses it into the connection's parse cache, embedded and in the server, so its first run finds the tree</td>
+<td>Parsing to find the parameters, then again to run</td>
+<td>Every new statement was parsed twice: a fifth of preparing and running it</td>
+</tr>
+<tr>
+<td>5</td>
+<td>The green tree's tokens are separate objects; identical ones are no longer shared (Part 1's choice)</td>
+<td>Hash-consing tokens</td>
+<td>The hash table lookup per token, with a node allocated per distinct token, cost a tenth of preparing a statement, and its nodes outweighed the bytes sharing saved</td>
+</tr>
+<tr>
+<td>5</td>
+<td>The syntax tree stays lossless, red nodes and all, for every statement</td>
+<td>A separate lean parse to an AST for prepares</td>
+<td>The binder reads typed views over red nodes; a second AST would double the parser to save the red tree's 4%</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A GROUP BY of one column finds groups in a table of its own: open addressing on a hash of the value, a string compared with the group's own copy</td>
+<td>The AppendKey string per row in an <code>unordered_map</code></td>
+<td>Two thirds of a GROUP BY went to building and looking up those strings</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Strings compare once per row (and equality by length first); short ones without calling memcmp</td>
+<td><code>x &lt; y</code> then <code>y &lt; x</code></td>
+<td>Each comparison cost up to two memcmp calls</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Big full scans under an aggregate run on several threads (<code>threads</code>, one per core by default), in chunks of 8 row groups, each aggregated apart and merged in chunk order</td>
+<td>One thread; partials per thread</td>
+<td>Merging in chunk order keeps groups in scan order and exact aggregates exact whatever the thread count; per-thread partials would depend on it</td>
+</tr>
+<tr>
+<td>6</td>
+<td>REAL and DOUBLE sums and averages are added chunk by chunk when a scan runs in parallel, and can differ from a one-thread scan's in the last bits</td>
+<td>Always one thread for them; an exact summation</td>
+<td>The benchmark's GROUP BY sums DOUBLEs; DuckDB and PostgreSQL add in parallel the same way. <code>?threads=1</code> keeps 2.x's results to the bit</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A worker that meets an error gives the scan back to the connection's thread, which runs it as before</td>
+<td>Reporting the worker's error</td>
+<td>An integer sum's overflow and its message are then exactly a one-thread scan's</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>Status</code> owns a plain pointer, tested inline and freed out of line</td>
+<td>A <code>std::unique_ptr</code></td>
+<td>GCC 14 called the <code>unique_ptr</code>'s destructor, and every <code>Result</code>'s variant reset, out of line: two calls per row read, +3.9% instructions on row scans in CI. GCC 16 inlined them, so only CI's count showed it</td>
+</tr>
+<tr>
+<td>7</td>
+<td>A B+tree whose keys end with their values (every index's: the key, then the row ID) doesn't store the value again; a flag in each node's header byte 13 says so</td>
+<td>Prefix-compressed leaves; varint row IDs</td>
+<td>The row ID was stored twice in every entry: dropping the copy takes 8 of a BIGINT index's 27 bytes per entry (a million-row table with three indexes, 204 MB → 183 MB) and keeps entries at a fixed stride, which the binary search needs. 2.x trees keep their values and open as before</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Functions and data in sections of their own; the shared library linked with <code>--gc-sections</code> (<code>-dead_strip</code> on macOS)</td>
+<td>Link-time optimisation</td>
+<td>5% off the library, with no effect on code that is kept. LTO also inlines across files, which changes speed and needs its own measurement</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>MAPSQL_OMIT_NETWORK</code> builds MapSQL without the server, <code>mapsql://</code> connections, the wire protocol and Noise's cryptography. The C API keeps every function, and the network's functions answer <code>MAPSQL_NOT_SUPPORTED</code></td>
+<td>A separate embedded library; leaving the functions out</td>
+<td>Programs and bindings link either build unchanged. The embedded-only library is 12% smaller and has no network code to audit, and CI builds and tests it. The amalgamation stays whole, since the packages need the network</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Dictionaries stay opt-in per column</td>
+<td>Choosing a dictionary per page by default for low-cardinality text</td>
+<td>A dictionary page can't take an append in place, so column-layout inserts would slow down, and nothing reads codes yet: the default would trade insert speed for space alone. It belongs with dictionary codes in filters and GROUP BY, measured together</td>
+</tr>
+<tr>
+<td>6</td>
+<td>The workers read through the connection's cache, its fetches and releases under a mutex while they run; the page store already serializes reads</td>
+<td>A cache per worker; latch-free frames</td>
+<td>No copy of the cache per thread, and no change to how pages are evicted</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Only scans of narrow column-format groups (a column or two each) are split</td>
+<td>Row and PAX scans too, on fewer threads</td>
+<td>A row group of a row-format or PAX group is many pages, each through the shared cache's mutex: 125-byte rows gained 1.6x on 4 threads, 1 KB rows lost 37%, PAX lost too</td>
+</tr>
+<tr>
+<td>6</td>
+<td>No parallel scan through an index or a zone map, inside a writing transaction, or with subqueries, functions, routines or DISTINCT</td>
+<td>Wider eligibility</td>
+<td>Those leave few rows to read, write pages, or run code that isn't safe off the connection's thread</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A zone map's query bounds are encoded once per scan</td>
+<td>Encoding them per row group</td>
+<td>Two strings were built for each of a big table's row groups on every query</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Dictionary codes in filters and GROUP BY wait for Part 7's default dictionaries</td>
+<td>Now</td>
+<td>No benchmark table is dictionary-encoded yet, so codes would only add a path no workload takes</td>
+</tr>
+<tr>
+<td>8</td>
+<td>What a statement's run needs (its batches, key values, found row IDs, the rows an UPDATE writes, a table's fetch plan, row-group header and record buffers) is kept by the operator, table store or session that uses it, and cleared and filled again on the next run</td>
+<td>A per-statement arena; MapSQL's own <code>operator new</code>; jemalloc</td>
+<td>The allocations were standard containers owned by long-lived objects, rebuilt on every run of a kept plan: keeping them removes the allocation, its copy and its setup, which an arena would not (and an arena needs allocator-aware containers throughout). Replacing <code>operator new</code> would take over the host program's allocator. Allocations per operation: a key lookup 23 → 5, an index lookup 30 → 6, a range 60 → 11, an update 128 → 15, a column-layout insert 88 → 20 per row</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Kept buffers stay with a kept plan while its statement is cached: at most a batch (2,048 rows) per operator</td>
+<td>Freeing them after each run</td>
+<td>A prepared statement runs again and again; freeing would bring every allocation back. A connection keeps at most 64 statements (<code>ParseCache</code>), and a prepared statement its own</td>
+</tr>
+<tr>
+<td>8</td>
+<td>An INSERT, UPDATE or DELETE without RETURNING hands on only how many rows it changed (<code>PhysicalOperator::OnlyCounted</code>)</td>
+<td>Its rows, which the session only counted</td>
+<td>Copying every column of the changed rows to be counted was a third of an update's allocations</td>
+</tr>
+<tr>
+<td>8</td>
+<td>A materialized result that fits one batch goes out by swapping chunks, not copying them (<code>RowEmitter::SwapIn</code>)</td>
+<td><code>Identity()</code> order and a gather of every row</td>
+<td>An aggregate's one row, or a RETURNING's rows, were copied once more on their way out</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>FunctionRef</code> (<code>common/function_ref.h</code>) for a callable passed down a call and not kept</td>
+<td><code>std::function</code></td>
+<td>A <code>std::function</code> allocates for a lambda with more than two pointers' worth of captures; a reference to the caller's lambda never does. Used where a statement's run passed one</td>
+</tr>
+<tr>
+<td>8</td>
+<td>No Linux-specific I/O backend</td>
+<td><code>pwritev</code> for a commit's frames, <code>copy_file_range</code> for checkpoints, io_uring</td>
+<td>Measured: a commit is one <code>fdatasync</code> and three writes (frames are one <code>pwrite</code> each), already 2.2× SQLite's commit rate; bulk loads spend 3–10% of their time in the kernel, on page writes that must happen. Merging writes would save under 1% of a commit and a few percent of a load, for a second I/O path to maintain. The portable <code>File</code> stays the only one</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Query results stay vectors of Values (<code>StatementResult</code>)</td>
+<td>A columnar result</td>
+<td>Its rows, names and types are 4–5 of the allocations a lookup has left, but the C API, the server's protocol and the bindings read it: a change for its own part</td>
+</tr>
+<tr>
+<td>8</td>
+<td>The log's frames wait in memory and go to the file together (up to 64), through the portable <code>File</code>; the frames before a commit mark are written first, on their own</td>
+<td>One <code>pwrite</code> per frame; or the commit frame in the same write as the frames before it</td>
+<td>One write instead of dozens cuts a bulk load's kernel time by about a third (200,000 rows: 0.032–0.048 s → 0.022–0.027 s). A write holding the commit mark that fails may still have put the mark on disk, which stops the database; writing the earlier frames first keeps their failure an ordinary one that <code>Commit</code> can try again</td>
+</tr>
+<tr>
+<td>8</td>
+<td>A checkpoint writes each run of consecutive pages in one write, as the log has them (their checksums were checked on reading them)</td>
+<td>One write per page, setting each checksum again</td>
+<td>Fewer system calls, and no second CRC per page</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Filters narrow a kept <code>Selection</code> in place; a selection of all rows stays one while every row passes</td>
+<td>A new row list per filter per batch</td>
+<td>Two allocations a range lookup, and no list or copy at all when every row passes: index lookups −3%, ranges −2%, windows −1% to −2% (instructions, GCC 14)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>An UPDATE that assigns no column of a key, on a table whose only constraints are PRIMARY KEY and UNIQUE, checks only each row's own values</td>
+<td>The full check (the statement's changes in maps, each key looked up)</td>
+<td>Each row keeps a key no other row holds, which is what the full check concludes too; a foreign key can only refer to a key, so no other table is affected. Updates −10% to −11% (instructions, GCC 14)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Results are not recycled from run to run</td>
+<td>Handing the last <code>StatementResult</code> back to the kept plan to fill again</td>
+<td>Tried: a lookup's allocations fell from 5 to 0, but its instructions only 0.03%, and updates, loads and prepares rose 1.5–2% for the bookkeeping</td>
+</tr>
+<tr>
+<td>9</td>
+<td>The real-data benchmark (<code>tools/perf/realdata/</code>) loads each engine through its own bulk path (MapSQL's batches, SQLite's prepared INSERT, DuckDB's appender, PostgreSQL's COPY) from one set of files in PostgreSQL's COPY text format, and runs each query in a process of its own with a timeout</td>
+<td>One loader for all (INSERT statements); every query in one process</td>
+<td>Each engine as its users load it. MapSQL has no statement timeout, so a query that runs for hours (TPC-H Q21) has to be stopped from outside</td>
+</tr>
+<tr>
+<td>9</td>
+<td>SQLite is the reference for the answers; numbers agree to a millionth of their size</td>
+<td>Exact equality; DuckDB as the reference</td>
+<td>MapSQL's tests already compare with SQLite. Sums of DECIMALs are doubles in SQLite and DuckDB, and MapSQL's avg and division of DECIMALs keep 6 digits after the point (TPC-H Q1, Q14), so exact equality fails on rounding, not on wrong answers</td>
+</tr>
+<tr>
+<td>9</td>
+<td>TPC-H's queries are DuckDB's text at the validation parameters with four mechanical changes: <code>{{date:…}}</code> and <code>{{year:…}}</code> templates the driver spells per engine, <code>substr</code> for <code>SUBSTRING(x FROM a FOR b)</code>, and Q13's derived-table column list as an AS</td>
+<td>Hand-written dialects per engine; leaving the queries MapSQL can't parse out</td>
+<td>The same text everywhere except where an engine can't spell it: MapSQL has no EXTRACT or INTERVAL, SQLite no dates, and neither takes a column list after a derived table's name</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Super User's dates stay ISO text; TPC-H's are DATE (text in SQLite)</td>
+<td>DATE or TIMESTAMP everywhere</td>
+<td>The dump's dates have milliseconds and a T, which every engine sorts and compares the same as text; TPC-H's queries compare dates, which is what the DATE type is for</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Every engine gets a 4 GiB cache (MapSQL <code>cache_pages</code>, SQLite <code>cache_size</code>, PostgreSQL <code>shared_buffers</code>; DuckDB manages its own)</td>
+<td>The defaults (64 MiB in MapSQL and SQLite)</td>
+<td>10 GB datasets: with the defaults the engines with small caches measure the operating system's page cache</td>
+</tr>
+<tr>
+<td>9</td>
+<td>A DECIMAL bound from text (<code>mapsql_bind_typed</code>, so every binding's decimals) is DECIMAL(18, the scale written)</td>
+<td>Its own digits' precision (<code>"12.30"</code> DECIMAL(4, 2))</td>
+<td>A batch's rows of <code>17.00</code> and <code>33078.94</code> had different types, so each row was bound and planned again: TPC-H's lineitem loaded at 98k rows/s, now 196k. An integer already binds as BIGINT whatever its size</td>
+</tr>
+<tr>
+<td>9</td>
+<td>A condition every branch of an OR has is taken out of the OR as a condition of its own (<code>(a AND b) OR (a AND c)</code> is <code>a AND (b OR c)</code>; <code>x = y</code> matches <code>y = x</code>)</td>
+<td>Leaving ORs whole</td>
+<td>TPC-H Q19 repeats its join key in each of three branches: inside the OR the join paired every row with every row (13 s at scale 0.01, 1,100× SQLite); taken out, the join matches by key (0.012 s). It holds in three-valued logic, and MapSQL has no functions whose result changes from call to call</td>
+</tr>
+<tr>
+<td>9</td>
+<td>The Python binding describes a statement's columns once while they stay the same, binds a tuple or list without the Mapping check, and <code>fetchall</code> steps directly; the Node addon gives the same columns array again while the names and types are the same, and <code>all()</code> loops instead of using a generator</td>
+<td>Moving the DB-API into C</td>
+<td>Per lookup: Python 4.92 → 3.62 µs (sqlite3 3.6), Node 5.3 → 2.68 µs (better-sqlite3 2.3); queries of 20 rows are now faster than both. <code>columns()</code> cost as much as running the statement</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>A correlated <code>[NOT] EXISTS</code> that is a conjunct of a WHERE becomes a semi (anti) join on the conjuncts of its WHERE that read the outer row; a correlated scalar aggregate whose correlation is only <code>inner = outer</code> equalities becomes a LEFT JOIN with the aggregate grouped by the inner keys</td>
+<td>Running the subquery for every outer row; a general unnesting (any correlation, through any operator)</td>
+<td>Six of TPC-H's queries ran the subquery per row and didn't finish in 5 minutes at scale 10. These two forms are what real queries write; the rest still run per row, as before. <code>count</code>, which gives 0 rather than NULL for no rows, and changes whose input is read by position (DELETE, UPDATE, DISTINCT) keep the subquery</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Inner and cross joins are ordered from estimates: each table's row count, a fixed share per kind of filter, and for an equality the row count of a table whose unique key it covers; greedily from each input in turn, the cheapest kept, and the written order when it is as cheap or the tables total under 1,000 rows</td>
+<td>The FROM order; statistics of distinct values (ANALYZE); exhaustive search</td>
+<td>Q8 and Q9 crossed whole tables in FROM order. Row counts are known exactly and unique keys say how foreign-key joins fan out; without distinct counts, a join of two non-unique columns is assumed to multiply rows (Q5's customer-to-supplier by nation did, 12M pairs). Small tables keep the written order so EXPLAIN stays predictable</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>The smaller side of a hash join is hashed: inner joins swap sides, a LEFT JOIN with a small left side becomes a RIGHT JOIN, and a semi or anti join with a small left side hashes the left (<code>HASHING LEFT</code> in EXPLAIN)</td>
+<td>Always hashing the right side</td>
+<td>Q4 hashed 38M lineitems to find 570k orders</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>A hash join's table is a chained array (a hash per row, a head per bucket, a next per row), probed a batch of left rows at a time, the rest of the condition run once per batch of pairs</td>
+<td><code>unordered_map&lt;string, vector&lt;row&gt;&gt;</code> probed row by row</td>
+<td>The map built a string key per row and a vector per key; probing made new vectors for every left row</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Equal hash keys decide a match without evaluating <code>=</code> again, except for REAL and DOUBLE</td>
+<td>Evaluating the whole condition on every pair</td>
+<td>Key equality is value equality for integers, DECIMALs of one scale, text and dates; floats have NaN</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Sums of DECIMALs are DECIMAL(38, s), added in 128 bits; arithmetic with such a wide DECIMAL is wide; CAST can make one; columns still hold at most 18 digits</td>
+<td>Overflow errors at 18 digits (2.x); 128-bit storage</td>
+<td>TPC-H Q1 and Q11 failed at scale 10. Only computed values need the range, and keeping columns 64-bit keeps every storage format as it is. A wide value is 16 bytes ordered like its number (sign bit flipped, big-endian), held where text is, so sorting, grouping and joining need no new code</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>A sum or average of DECIMALs no longer fails when a running total passes 18 digits and the final one doesn't</td>
+<td>Failing where a one-thread sum overflowed</td>
+<td>128 bits can't overflow while adding 64-bit values; only the result's 38 digits can</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>The built-in scalar functions take DECIMALs of up to 18 digits; a wide argument is converted (and fails if its value needs more)</td>
+<td>Wide versions of every function</td>
+<td><code>round(sum(x), 2)</code> works whenever the sum fits 18 digits, which is nearly always</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Under a parallel aggregate, the filters, projections and hash-join probes between it and its scan run on every worker (a copy each, probing the one table); a join's build side is read in parallel the same way when it is such a pipeline; matches of build rows are marked with relaxed atomic stores and what they decide (RIGHT, FULL, semi and anti joins hashing the left) comes out after the workers, as the last chunk</td>
+<td>Parallel scans only directly under an aggregate (Part 6); a partitioned hash table</td>
+<td>Every TPC-H query is an aggregate over joins, and PostgreSQL at 16 cores was 5–10× faster. Chunks keep their order, so results are a one-thread run's. Building the table stays on one thread</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>The built-in scalar functions run on worker threads</td>
+<td>Keeping functions off them (Part 6)</td>
+<td>Each is a kernel of its arguments alone; Q9's <code>substr</code> kept its whole pipeline on one thread</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>An OR whose every branch has conditions on one table also gives that table the OR of them alone</td>
+<td>Leaving the OR for after the join</td>
+<td>Q7's <code>(n1 = 'FRANCE' AND n2 = 'GERMANY') OR (...)</code> lets both nation scans filter first: 0.92 s → 0.24 s at scale 1</td>
+</tr>
+<tr>
+<td>10</td>
+<td>A stopped statement fails with a new code, <code>MAPSQL_INTERRUPTED</code> (16), for both <code>mapsql_interrupt</code> and a time limit</td>
+<td><code>MAPSQL_RESOURCE_EXHAUSTED</code> for the limit, or two new codes</td>
+<td>Callers treat both alike (PostgreSQL's <code>query_canceled</code> covers cancel and <code>statement_timeout</code>; SQLite's <code>SQLITE_INTERRUPT</code> its interrupt); the message tells them apart. Adding a number keeps the ABI: Go, Rust and Node name codes through <code>mapsql_errstr</code>, Python maps it to <code>OperationalError</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td>Statements ask whether to go on at each row group a scan reads, each batch a join makes, each chunk a parallel worker takes and each iteration of <code>WHILE</code> and <code>FOR</code>; the clock is read only when a limit is set</td>
+<td>A check in every operator; a timer thread setting the interrupt flag</td>
+<td>Those are where work grows with the data (each placement has a test that fails without it); a point lookup pays one relaxed atomic load</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>mapsqld</code> limits each statement to 60 s by default (<code>--statement-timeout MS</code>, 0 for none); embedded connections have no limit unless asked</td>
+<td>No limit (PostgreSQL's default); a limit everywhere</td>
+<td>The server runs one request at a time, so one endless statement stalls everyone (section 11's open issue); embedded callers own their thread</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>mapsql_interrupt</code> and <code>mapsql_statement_timeout</code> return <code>MAPSQL_NOT_SUPPORTED</code> on a server's connection</td>
+<td>A cancel message</td>
+<td>The server can't read a cancel while it runs the statement on its one thread; its own limit stops long statements</td>
+</tr>
+</tbody>
+</table>
 <p>The <a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md">roadmap</a> has the
 project-wide decisions and what each part delivered.</p>
 
@@ -2176,7 +2733,7 @@ project-wide decisions and what each part delivered.</p>
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../internals/protocol/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Wire protocol">
+          <a href="../internals/profiling/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Profiling">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -2186,7 +2743,7 @@ project-wide decisions and what each part delivered.</p>
                 Previous
               </span>
               <div class="md-ellipsis">
-                Wire protocol
+                Profiling
               </div>
             </div>
           </a>

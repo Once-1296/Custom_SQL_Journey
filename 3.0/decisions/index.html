@@ -1,0 +1,2807 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A SQL database whose physical storage layout you choose, with ACID transactions, indexes, a server and bindings for six languages.">
+      
+      
+        <meta name="author" content="Awwab Wadekar">
+      
+      
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/decisions/">
+      
+      
+        <link rel="prev" href="../internals/profiling/">
+      
+      
+        <link rel="next" href="../release-notes/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Decisions - MapSQL</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#decisions" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="MapSQL" class="md-header__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            MapSQL
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Decisions
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../guide/layouts/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../languages/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Languages
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../examples/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Examples
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../results/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Results
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../reference/lexical-structure/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../internals/storage/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Internals
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Decisions
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../release-notes/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Release notes
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="MapSQL" class="md-nav__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="logo">
+
+    </a>
+    MapSQL
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/indexes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Indexes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/transactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Transactions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/scripting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scripting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Users and privileges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running a server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../languages/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Languages
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Languages
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../languages/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../languages/cpp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C++
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../languages/python/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../languages/javascript/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JavaScript
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../languages/go/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Go
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../languages/rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../results/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Results
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/apps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Example apps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing campaigns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/lexical-structure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Layout maps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/c-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Internals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-big-ones" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The big ones
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#by-chapter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        By chapter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#made-for-the-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made for the release
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#made-in-part-13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made in Part 13
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#made-in-v3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made in v3
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-big-ones" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The big ones
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#by-chapter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        By chapter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#made-for-the-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made for the release
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#made-in-part-13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made in Part 13
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#made-in-v3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Made in v3
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="decisions">Decisions<a class="headerlink" href="#decisions" title="Permanent link">&para;</a></h1>
+<p>MapSQL was built in parts, and every choice with a real alternative was written down with the
+alternatives and the reason, then reviewed. The user (the project's author) accepted the early
+ones as each part was checked in, and every later one on 2026-12-26, except those made after
+that: for the 2.0 release (<a href="#made-for-the-release">at the end</a>), in Part 12 (the
+<a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md">roadmap's table</a>) and
+in Part 13 (<a href="#made-in-part-13">below</a>), which wait for review. Each chapter keeps its own table
+at its end; this page is the map.</p>
+<h2 id="the-big-ones">The big ones<a class="headerlink" href="#the-big-ones" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Layout maps</strong>: each table's physical layout is chosen by a small JSON file, while queries stay plain SQL</td>
+<td>MapSQL's reason to exist: store a table for the queries it gets, without changing the queries</td>
+</tr>
+<tr>
+<td><strong>Embedded and client–server from one C API</strong></td>
+<td>Every binding gets both modes from one wrapper</td>
+</tr>
+<tr>
+<td><strong>Standard SQL plus a scripting layer</strong></td>
+<td>Logic can live next to the data, without a second language</td>
+</tr>
+<tr>
+<td><strong>No dependencies in the core</strong>; SQLite only in the tests</td>
+<td>Easy to embed anywhere (one file: the amalgamation); SQLite as an oracle for 18 million random queries</td>
+</tr>
+<tr>
+<td><strong>LLVM-style RTTI, CRTP, a red-green syntax tree, a Pratt parser</strong></td>
+<td>Fast, precise, and errors that point at the exact place</td>
+</tr>
+<tr>
+<td><strong>A vectorized Volcano executor</strong></td>
+<td>Batches of column vectors make scans and aggregates fast</td>
+</tr>
+<tr>
+<td><strong>Serializable isolation: one writer, snapshot readers</strong></td>
+<td>Simple to reason about; readers never wait</td>
+</tr>
+<tr>
+<td><strong>A page-level write-ahead log, SQLite's design</strong></td>
+<td>Atomic and durable commits that every layer gets for free</td>
+</tr>
+<tr>
+<td><strong>In-house encryption (Noise NX, X25519, ChaCha20-Poly1305)</strong></td>
+<td>Real network security without a TLS dependency</td>
+</tr>
+</tbody>
+</table>
+<h2 id="by-chapter">By chapter<a class="headerlink" href="#by-chapter" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Chapter</th>
+<th>Decisions about</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../reference/lexical-structure/#decisions">Lexical structure</a></td>
+<td>tokens, <code>^</code> and <code>**</code>, quoting</td>
+</tr>
+<tr>
+<td><a href="../reference/expressions/#decisions">Expressions</a></td>
+<td>precedence, operators</td>
+</tr>
+<tr>
+<td><a href="../reference/types/#decisions">Types and values</a></td>
+<td>types, NULL, conversions, number printing, exact DECIMALs</td>
+</tr>
+<tr>
+<td><a href="../reference/functions/">Functions</a></td>
+<td>built-in functions and aggregates (table at the end)</td>
+</tr>
+<tr>
+<td><a href="../reference/statements/#decisions">Statements</a></td>
+<td>the grammar, queries, constraints, views, scripting, indexes, transactions, privileges</td>
+</tr>
+<tr>
+<td><a href="../reference/layouts/#decisions">Layout maps</a></td>
+<td>the JSON format, encodings, indexes in layouts</td>
+</tr>
+<tr>
+<td><a href="../reference/c-api/">C API</a></td>
+<td>the API's shape and value conversions</td>
+</tr>
+<tr>
+<td><a href="../reference/bindings/#decisions">Bindings</a></td>
+<td>each language's types, errors and transactions</td>
+</tr>
+<tr>
+<td><a href="../reference/server/#decisions">Server</a></td>
+<td>encryption, logins, limits, superusers</td>
+</tr>
+<tr>
+<td><a href="../internals/storage/#decisions">Storage format</a></td>
+<td>pages, checksums, the buffer pool, the write-ahead log</td>
+</tr>
+</tbody>
+</table>
+<h2 id="made-for-the-release">Made for the release<a class="headerlink" href="#made-for-the-release" title="Permanent link">&para;</a></h2>
+<p>Made in Part 11, after the review; each has its reason, and stays open to change.</p>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Alternatives</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The transaction helpers' choices</td>
+<td></td>
+<td>In the <a href="../reference/bindings/#decisions">bindings chapter</a>, "Made while adding the transaction helpers"</td>
+</tr>
+<tr>
+<td>Commits sync with <code>fdatasync</code> on Linux</td>
+<td><code>fsync</code></td>
+<td>As durable for the log (whose size it syncs), and what SQLite does; commits up to twice as fast</td>
+</tr>
+<tr>
+<td>CRC-32C uses the CPU's instruction where x86-64 has SSE 4.2, checked at run time</td>
+<td>Tables only; or require SSE 4.2 at build time</td>
+<td>Several times faster on every page read; one binary still runs on any x86-64, and other CPUs keep the tables</td>
+</tr>
+<tr>
+<td>Each connection caches 64 parse trees, by SQL text</td>
+<td>No cache; a prepared-plan cache</td>
+<td>Parsing was most of a lookup's time; plans depend on the schema and privileges, so caching them needs invalidation that parse trees don't</td>
+</tr>
+<tr>
+<td>A finished row group keeps a directory of its pages in memory, made on first lookup</td>
+<td>Store it in the file</td>
+<td>Only full row groups get one and rows are only ever appended, so it never goes stale, and the file format stays the same</td>
+</tr>
+<tr>
+<td>The release is a Linux x86-64 bundle, the amalgamation and the examples, from a release branch and tag; <code>main</code> keeps v1</td>
+<td>Packages in each registry; merge to <code>main</code></td>
+<td>What could be built and checked here; packages are a step of their own (see the roadmap)</td>
+</tr>
+<tr>
+<td>The site is versioned with <code>mike</code>: 2.0 at <code>/2.0/</code> and <code>/latest/</code>, v1's site kept at the root</td>
+<td>Replace the v1 site</td>
+<td>v1 is finished and linked from elsewhere</td>
+</tr>
+</tbody>
+</table>
+<h2 id="made-in-part-13">Made in Part 13<a class="headerlink" href="#made-in-part-13" title="Permanent link">&para;</a></h2>
+<p>Packages, platforms, batches in every binding, and group commit (2.2.0), pending review:</p>
+<table>
+<thead>
+<tr>
+<th>Chapter</th>
+<th>Decisions about</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../reference/bindings/#decisions-pending-review-part-13">Bindings</a></td>
+<td>packages built from the amalgamation, wheels, the npm addons, the Go module path and build tags, Rust's <code>bundled</code> feature, batches in Go, <code>mapsql_reset</code> and batches, one version everywhere</td>
+</tr>
+<tr>
+<td><a href="../reference/server/#decisions-pending-review-part-13">Server</a></td>
+<td>group commit by rounds, holding every answer for the sync, what a failed sync does, the Batch message and the features word</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Instead of</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The site's root opens <code>/latest/</code>; v1's site, rebuilt with the version picker, is <code>/1.0/</code>, and its old pages redirect there</td>
+<td>Keep v1 at the root (Part 11)</td>
+<td>From the root nothing led to 2.x; now every version is one picker away, and old links still land</td>
+</tr>
+</tbody>
+</table>
+<h2 id="made-in-v3">Made in v3<a class="headerlink" href="#made-in-v3" title="Permanent link">&para;</a></h2>
+<p>The plan's decisions were accepted on 2026-12-28 and are in the roadmap's v3 section. These were
+made while building it, pending review:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Decision</th>
+<th>Instead of</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td>A map of pages kept per transaction or statement is replaced, not cleared, once it has more than 64 buckets</td>
+<td><code>clear()</code></td>
+<td><code>clear()</code> zeroes every bucket even of an empty map; after a million-row load every later statement paid for a million buckets, and lookups ran at a fifth of their speed</td>
+</tr>
+<tr>
+<td>2</td>
+<td>CRC32C in blocks of three 680-byte lanes, joined with shift tables made at first use</td>
+<td>One stream; PCLMUL folding</td>
+<td>The crc32 instruction waits three cycles for its predecessor; three lanes keep it busy, and the tables need no instructions beyond SSE 4.2's</td>
+</tr>
+<tr>
+<td>2</td>
+<td>The buffer pool's page table is an open-addressing array, twice the frame count, with backward-shift deletion</td>
+<td><code>std::unordered_map</code></td>
+<td>A node per page meant a pointer chase per lookup and a malloc per miss; the array never grows because the pool never holds more pages than frames</td>
+</tr>
+<tr>
+<td>2</td>
+<td>A B+tree node records in its reserved header bytes that all its keys have one length; such nodes are binary-searched</td>
+<td>Walking every node; a new node format</td>
+<td>Integer keys all have one length, and 2.x nodes (hint 0) are still walked, so no file needs rewriting</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Opening a file marks its catalog as version 4, so MapSQL 2.x refuses it afterwards</td>
+<td>Hints only in trees made by 3.0</td>
+<td>2.x would change a node without keeping its hint; 2.1 did the same for compact records</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Aggregates and sorts start over for another run of a kept plan, keeping their evaluators; aggregates add a whole batch per aggregate</td>
+<td>Building them per run; row by row</td>
+<td>A count through an index spent a sixth of its time building operators, and the per-row call stopped the compiler inlining the update</td>
+</tr>
+<tr>
+<td>3</td>
+<td>An UPDATE that changes no column of a B+tree or hash index changes the row where it is, keeping its ID, when the new values fit: a row-format record in its page, fixed-size plain values in a column page; zone maps only widen</td>
+<td>Always deleting and appending (2.x)</td>
+<td>40% of an update was index entries removed and added again for keys that didn't change, and the row written twice</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Whether it fits is decided before anything is written (a new record is encoded first, its overflow chains freed again if any group can't take its values)</td>
+<td>Trying group by group</td>
+<td>A hybrid layout's groups change together or not at all, so a failure needs no undoing</td>
+</tr>
+<tr>
+<td>3</td>
+<td>A row-format record that grows past its page's free space moves the row, as before</td>
+<td>Leaving room in each page (a fill factor)</td>
+<td>Appends fill pages; growing values are rarer than changed numbers and flags, and a fill factor would cost every table space</td>
+</tr>
+<tr>
+<td>3</td>
+<td>The UPDATE's plan carries the columns its SET assigns; constraints whose key columns it doesn't assign skip the index lookup for a duplicate, and the table needn't read the old row</td>
+<td>Comparing each new row with the stored one</td>
+<td>Every other column of the new row is the stored value by construction; only a foreign key's action, which may change other columns, falls back to comparing</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Records are encoded into a buffer the table keeps, and a group holding every column in order takes the row as it is</td>
+<td>A fresh buffer and a copy of the values per row</td>
+<td>Inserts spent a tenth of their instructions on these copies</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>Status</code> is one pointer, null when OK, to a heap record of code, message and place</td>
+<td>Code, message and place inline (56 bytes)</td>
+<td>Nearly every function returns a Status, nearly always OK: making, moving and testing one is now a pointer's work. An error costs an allocation, and errors are rare by comparison</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Scans through an index read their rows a batch at a time straight into vectors (<code>TableStore::GetInto</code>), keeping each group's page while consecutive rows share it</td>
+<td>A <code>Get</code> per row into a row of Values</td>
+<td>A range of 100 keys had found, pinned and decoded its page again for every row: 78% fewer instructions per range</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>MAPSQL_ALWAYS_INLINE</code>, <code>MAPSQL_LIKELY</code> and <code>MAPSQL_UNLIKELY</code> (<code>common/hot.h</code>), each use backed by a measurement</td>
+<td>No annotations; many</td>
+<td>A helper called per value in a scan stopped being inlined when it got a second caller, costing a row scan 15%</td>
+</tr>
+<tr>
+<td>4</td>
+<td>No scan-resistant cache yet</td>
+<td>A ring of frames for scans</td>
+<td>A ring keeps lookups' pages, but a repeated scan of a column that fits the cache would then be read from the file every time; PostgreSQL limits its ring to tables over a quarter of the cache, which needs table sizes the store doesn't track. No workload measured needs it</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Values keep their bytes in <code>std::string</code></td>
+<td>22 bytes inline</td>
+<td>The workloads' texts are short (fit <code>std::string</code>'s 15 bytes) or longer than 22 (notes, details); allocations were taken out of the hot paths instead</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Preparing a statement parses it into the connection's parse cache, embedded and in the server, so its first run finds the tree</td>
+<td>Parsing to find the parameters, then again to run</td>
+<td>Every new statement was parsed twice: a fifth of preparing and running it</td>
+</tr>
+<tr>
+<td>5</td>
+<td>The green tree's tokens are separate objects; identical ones are no longer shared (Part 1's choice)</td>
+<td>Hash-consing tokens</td>
+<td>The hash table lookup per token, with a node allocated per distinct token, cost a tenth of preparing a statement, and its nodes outweighed the bytes sharing saved</td>
+</tr>
+<tr>
+<td>5</td>
+<td>The syntax tree stays lossless, red nodes and all, for every statement</td>
+<td>A separate lean parse to an AST for prepares</td>
+<td>The binder reads typed views over red nodes; a second AST would double the parser to save the red tree's 4%</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A GROUP BY of one column finds groups in a table of its own: open addressing on a hash of the value, a string compared with the group's own copy</td>
+<td>The AppendKey string per row in an <code>unordered_map</code></td>
+<td>Two thirds of a GROUP BY went to building and looking up those strings</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Strings compare once per row (and equality by length first); short ones without calling memcmp</td>
+<td><code>x &lt; y</code> then <code>y &lt; x</code></td>
+<td>Each comparison cost up to two memcmp calls</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Big full scans under an aggregate run on several threads (<code>threads</code>, one per core by default), in chunks of 8 row groups, each aggregated apart and merged in chunk order</td>
+<td>One thread; partials per thread</td>
+<td>Merging in chunk order keeps groups in scan order and exact aggregates exact whatever the thread count; per-thread partials would depend on it</td>
+</tr>
+<tr>
+<td>6</td>
+<td>REAL and DOUBLE sums and averages are added chunk by chunk when a scan runs in parallel, and can differ from a one-thread scan's in the last bits</td>
+<td>Always one thread for them; an exact summation</td>
+<td>The benchmark's GROUP BY sums DOUBLEs; DuckDB and PostgreSQL add in parallel the same way. <code>?threads=1</code> keeps 2.x's results to the bit</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A worker that meets an error gives the scan back to the connection's thread, which runs it as before</td>
+<td>Reporting the worker's error</td>
+<td>An integer sum's overflow and its message are then exactly a one-thread scan's</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>Status</code> owns a plain pointer, tested inline and freed out of line</td>
+<td>A <code>std::unique_ptr</code></td>
+<td>GCC 14 called the <code>unique_ptr</code>'s destructor, and every <code>Result</code>'s variant reset, out of line: two calls per row read, +3.9% instructions on row scans in CI. GCC 16 inlined them, so only CI's count showed it</td>
+</tr>
+<tr>
+<td>7</td>
+<td>A B+tree whose keys end with their values (every index's: the key, then the row ID) doesn't store the value again; a flag in each node's header byte 13 says so</td>
+<td>Prefix-compressed leaves; varint row IDs</td>
+<td>The row ID was stored twice in every entry: dropping the copy takes 8 of a BIGINT index's 27 bytes per entry (a million-row table with three indexes, 204 MB → 183 MB) and keeps entries at a fixed stride, which the binary search needs. 2.x trees keep their values and open as before</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Functions and data in sections of their own; the shared library linked with <code>--gc-sections</code> (<code>-dead_strip</code> on macOS)</td>
+<td>Link-time optimisation</td>
+<td>5% off the library, with no effect on code that is kept. LTO also inlines across files, which changes speed and needs its own measurement</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>MAPSQL_OMIT_NETWORK</code> builds MapSQL without the server, <code>mapsql://</code> connections, the wire protocol and Noise's cryptography. The C API keeps every function, and the network's functions answer <code>MAPSQL_NOT_SUPPORTED</code></td>
+<td>A separate embedded library; leaving the functions out</td>
+<td>Programs and bindings link either build unchanged. The embedded-only library is 12% smaller and has no network code to audit, and CI builds and tests it. The amalgamation stays whole, since the packages need the network</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Dictionaries stay opt-in per column</td>
+<td>Choosing a dictionary per page by default for low-cardinality text</td>
+<td>A dictionary page can't take an append in place, so column-layout inserts would slow down, and nothing reads codes yet: the default would trade insert speed for space alone. It belongs with dictionary codes in filters and GROUP BY, measured together</td>
+</tr>
+<tr>
+<td>6</td>
+<td>The workers read through the connection's cache, its fetches and releases under a mutex while they run; the page store already serializes reads</td>
+<td>A cache per worker; latch-free frames</td>
+<td>No copy of the cache per thread, and no change to how pages are evicted</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Only scans of narrow column-format groups (a column or two each) are split</td>
+<td>Row and PAX scans too, on fewer threads</td>
+<td>A row group of a row-format or PAX group is many pages, each through the shared cache's mutex: 125-byte rows gained 1.6x on 4 threads, 1 KB rows lost 37%, PAX lost too</td>
+</tr>
+<tr>
+<td>6</td>
+<td>No parallel scan through an index or a zone map, inside a writing transaction, or with subqueries, functions, routines or DISTINCT</td>
+<td>Wider eligibility</td>
+<td>Those leave few rows to read, write pages, or run code that isn't safe off the connection's thread</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A zone map's query bounds are encoded once per scan</td>
+<td>Encoding them per row group</td>
+<td>Two strings were built for each of a big table's row groups on every query</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Dictionary codes in filters and GROUP BY wait for Part 7's default dictionaries</td>
+<td>Now</td>
+<td>No benchmark table is dictionary-encoded yet, so codes would only add a path no workload takes</td>
+</tr>
+<tr>
+<td>8</td>
+<td>What a statement's run needs (its batches, key values, found row IDs, the rows an UPDATE writes, a table's fetch plan, row-group header and record buffers) is kept by the operator, table store or session that uses it, and cleared and filled again on the next run</td>
+<td>A per-statement arena; MapSQL's own <code>operator new</code>; jemalloc</td>
+<td>The allocations were standard containers owned by long-lived objects, rebuilt on every run of a kept plan: keeping them removes the allocation, its copy and its setup, which an arena would not (and an arena needs allocator-aware containers throughout). Replacing <code>operator new</code> would take over the host program's allocator. Allocations per operation: a key lookup 23 → 5, an index lookup 30 → 6, a range 60 → 11, an update 128 → 15, a column-layout insert 88 → 20 per row</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Kept buffers stay with a kept plan while its statement is cached: at most a batch (2,048 rows) per operator</td>
+<td>Freeing them after each run</td>
+<td>A prepared statement runs again and again; freeing would bring every allocation back. A connection keeps at most 64 statements (<code>ParseCache</code>), and a prepared statement its own</td>
+</tr>
+<tr>
+<td>8</td>
+<td>An INSERT, UPDATE or DELETE without RETURNING hands on only how many rows it changed (<code>PhysicalOperator::OnlyCounted</code>)</td>
+<td>Its rows, which the session only counted</td>
+<td>Copying every column of the changed rows to be counted was a third of an update's allocations</td>
+</tr>
+<tr>
+<td>8</td>
+<td>A materialized result that fits one batch goes out by swapping chunks, not copying them (<code>RowEmitter::SwapIn</code>)</td>
+<td><code>Identity()</code> order and a gather of every row</td>
+<td>An aggregate's one row, or a RETURNING's rows, were copied once more on their way out</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>FunctionRef</code> (<code>common/function_ref.h</code>) for a callable passed down a call and not kept</td>
+<td><code>std::function</code></td>
+<td>A <code>std::function</code> allocates for a lambda with more than two pointers' worth of captures; a reference to the caller's lambda never does. Used where a statement's run passed one</td>
+</tr>
+<tr>
+<td>8</td>
+<td>No Linux-specific I/O backend</td>
+<td><code>pwritev</code> for a commit's frames, <code>copy_file_range</code> for checkpoints, io_uring</td>
+<td>Measured: a commit is one <code>fdatasync</code> and three writes (frames are one <code>pwrite</code> each), already 2.2× SQLite's commit rate; bulk loads spend 3–10% of their time in the kernel, on page writes that must happen. Merging writes would save under 1% of a commit and a few percent of a load, for a second I/O path to maintain. The portable <code>File</code> stays the only one</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Query results stay vectors of Values (<code>StatementResult</code>)</td>
+<td>A columnar result</td>
+<td>Its rows, names and types are 4–5 of the allocations a lookup has left, but the C API, the server's protocol and the bindings read it: a change for its own part</td>
+</tr>
+<tr>
+<td>8</td>
+<td>The log's frames wait in memory and go to the file together (up to 64), through the portable <code>File</code>; the frames before a commit mark are written first, on their own</td>
+<td>One <code>pwrite</code> per frame; or the commit frame in the same write as the frames before it</td>
+<td>One write instead of dozens cuts a bulk load's kernel time by about a third (200,000 rows: 0.032–0.048 s → 0.022–0.027 s). A write holding the commit mark that fails may still have put the mark on disk, which stops the database; writing the earlier frames first keeps their failure an ordinary one that <code>Commit</code> can try again</td>
+</tr>
+<tr>
+<td>8</td>
+<td>A checkpoint writes each run of consecutive pages in one write, as the log has them (their checksums were checked on reading them)</td>
+<td>One write per page, setting each checksum again</td>
+<td>Fewer system calls, and no second CRC per page</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Filters narrow a kept <code>Selection</code> in place; a selection of all rows stays one while every row passes</td>
+<td>A new row list per filter per batch</td>
+<td>Two allocations a range lookup, and no list or copy at all when every row passes: index lookups −3%, ranges −2%, windows −1% to −2% (instructions, GCC 14)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>An UPDATE that assigns no column of a key, on a table whose only constraints are PRIMARY KEY and UNIQUE, checks only each row's own values</td>
+<td>The full check (the statement's changes in maps, each key looked up)</td>
+<td>Each row keeps a key no other row holds, which is what the full check concludes too; a foreign key can only refer to a key, so no other table is affected. Updates −10% to −11% (instructions, GCC 14)</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Results are not recycled from run to run</td>
+<td>Handing the last <code>StatementResult</code> back to the kept plan to fill again</td>
+<td>Tried: a lookup's allocations fell from 5 to 0, but its instructions only 0.03%, and updates, loads and prepares rose 1.5–2% for the bookkeeping</td>
+</tr>
+<tr>
+<td>9</td>
+<td>The real-data benchmark (<code>tools/perf/realdata/</code>) loads each engine through its own bulk path (MapSQL's batches, SQLite's prepared INSERT, DuckDB's appender, PostgreSQL's COPY) from one set of files in PostgreSQL's COPY text format, and runs each query in a process of its own with a timeout</td>
+<td>One loader for all (INSERT statements); every query in one process</td>
+<td>Each engine as its users load it. MapSQL has no statement timeout, so a query that runs for hours (TPC-H Q21) has to be stopped from outside</td>
+</tr>
+<tr>
+<td>9</td>
+<td>SQLite is the reference for the answers; numbers agree to a millionth of their size</td>
+<td>Exact equality; DuckDB as the reference</td>
+<td>MapSQL's tests already compare with SQLite. Sums of DECIMALs are doubles in SQLite and DuckDB, and MapSQL's avg and division of DECIMALs keep 6 digits after the point (TPC-H Q1, Q14), so exact equality fails on rounding, not on wrong answers</td>
+</tr>
+<tr>
+<td>9</td>
+<td>TPC-H's queries are DuckDB's text at the validation parameters with four mechanical changes: <code>{{date:…}}</code> and <code>{{year:…}}</code> templates the driver spells per engine, <code>substr</code> for <code>SUBSTRING(x FROM a FOR b)</code>, and Q13's derived-table column list as an AS</td>
+<td>Hand-written dialects per engine; leaving the queries MapSQL can't parse out</td>
+<td>The same text everywhere except where an engine can't spell it: MapSQL has no EXTRACT or INTERVAL, SQLite no dates, and neither takes a column list after a derived table's name</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Super User's dates stay ISO text; TPC-H's are DATE (text in SQLite)</td>
+<td>DATE or TIMESTAMP everywhere</td>
+<td>The dump's dates have milliseconds and a T, which every engine sorts and compares the same as text; TPC-H's queries compare dates, which is what the DATE type is for</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Every engine gets a 4 GiB cache (MapSQL <code>cache_pages</code>, SQLite <code>cache_size</code>, PostgreSQL <code>shared_buffers</code>; DuckDB manages its own)</td>
+<td>The defaults (64 MiB in MapSQL and SQLite)</td>
+<td>10 GB datasets: with the defaults the engines with small caches measure the operating system's page cache</td>
+</tr>
+<tr>
+<td>9</td>
+<td>A DECIMAL bound from text (<code>mapsql_bind_typed</code>, so every binding's decimals) is DECIMAL(18, the scale written)</td>
+<td>Its own digits' precision (<code>"12.30"</code> DECIMAL(4, 2))</td>
+<td>A batch's rows of <code>17.00</code> and <code>33078.94</code> had different types, so each row was bound and planned again: TPC-H's lineitem loaded at 98k rows/s, now 196k. An integer already binds as BIGINT whatever its size</td>
+</tr>
+<tr>
+<td>9</td>
+<td>A condition every branch of an OR has is taken out of the OR as a condition of its own (<code>(a AND b) OR (a AND c)</code> is <code>a AND (b OR c)</code>; <code>x = y</code> matches <code>y = x</code>)</td>
+<td>Leaving ORs whole</td>
+<td>TPC-H Q19 repeats its join key in each of three branches: inside the OR the join paired every row with every row (13 s at scale 0.01, 1,100× SQLite); taken out, the join matches by key (0.012 s). It holds in three-valued logic, and MapSQL has no functions whose result changes from call to call</td>
+</tr>
+<tr>
+<td>9</td>
+<td>The Python binding describes a statement's columns once while they stay the same, binds a tuple or list without the Mapping check, and <code>fetchall</code> steps directly; the Node addon gives the same columns array again while the names and types are the same, and <code>all()</code> loops instead of using a generator</td>
+<td>Moving the DB-API into C</td>
+<td>Per lookup: Python 4.92 → 3.62 µs (sqlite3 3.6), Node 5.3 → 2.68 µs (better-sqlite3 2.3); queries of 20 rows are now faster than both. <code>columns()</code> cost as much as running the statement</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>A correlated <code>[NOT] EXISTS</code> that is a conjunct of a WHERE becomes a semi (anti) join on the conjuncts of its WHERE that read the outer row; a correlated scalar aggregate whose correlation is only <code>inner = outer</code> equalities becomes a LEFT JOIN with the aggregate grouped by the inner keys</td>
+<td>Running the subquery for every outer row; a general unnesting (any correlation, through any operator)</td>
+<td>Six of TPC-H's queries ran the subquery per row and didn't finish in 5 minutes at scale 10. These two forms are what real queries write; the rest still run per row, as before. <code>count</code>, which gives 0 rather than NULL for no rows, and changes whose input is read by position (DELETE, UPDATE, DISTINCT) keep the subquery</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Inner and cross joins are ordered from estimates: each table's row count, a fixed share per kind of filter, and for an equality the row count of a table whose unique key it covers; greedily from each input in turn, the cheapest kept, and the written order when it is as cheap or the tables total under 1,000 rows</td>
+<td>The FROM order; statistics of distinct values (ANALYZE); exhaustive search</td>
+<td>Q8 and Q9 crossed whole tables in FROM order. Row counts are known exactly and unique keys say how foreign-key joins fan out; without distinct counts, a join of two non-unique columns is assumed to multiply rows (Q5's customer-to-supplier by nation did, 12M pairs). Small tables keep the written order so EXPLAIN stays predictable</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>The smaller side of a hash join is hashed: inner joins swap sides, a LEFT JOIN with a small left side becomes a RIGHT JOIN, and a semi or anti join with a small left side hashes the left (<code>HASHING LEFT</code> in EXPLAIN)</td>
+<td>Always hashing the right side</td>
+<td>Q4 hashed 38M lineitems to find 570k orders</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>A hash join's table is a chained array (a hash per row, a head per bucket, a next per row), probed a batch of left rows at a time, the rest of the condition run once per batch of pairs</td>
+<td><code>unordered_map&lt;string, vector&lt;row&gt;&gt;</code> probed row by row</td>
+<td>The map built a string key per row and a vector per key; probing made new vectors for every left row</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Equal hash keys decide a match without evaluating <code>=</code> again, except for REAL and DOUBLE</td>
+<td>Evaluating the whole condition on every pair</td>
+<td>Key equality is value equality for integers, DECIMALs of one scale, text and dates; floats have NaN</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Sums of DECIMALs are DECIMAL(38, s), added in 128 bits; arithmetic with such a wide DECIMAL is wide; CAST can make one; columns still hold at most 18 digits</td>
+<td>Overflow errors at 18 digits (2.x); 128-bit storage</td>
+<td>TPC-H Q1 and Q11 failed at scale 10. Only computed values need the range, and keeping columns 64-bit keeps every storage format as it is. A wide value is 16 bytes ordered like its number (sign bit flipped, big-endian), held where text is, so sorting, grouping and joining need no new code</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>A sum or average of DECIMALs no longer fails when a running total passes 18 digits and the final one doesn't</td>
+<td>Failing where a one-thread sum overflowed</td>
+<td>128 bits can't overflow while adding 64-bit values; only the result's 38 digits can</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>The built-in scalar functions take DECIMALs of up to 18 digits; a wide argument is converted (and fails if its value needs more)</td>
+<td>Wide versions of every function</td>
+<td><code>round(sum(x), 2)</code> works whenever the sum fits 18 digits, which is nearly always</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>Under a parallel aggregate, the filters, projections and hash-join probes between it and its scan run on every worker (a copy each, probing the one table); a join's build side is read in parallel the same way when it is such a pipeline; matches of build rows are marked with relaxed atomic stores and what they decide (RIGHT, FULL, semi and anti joins hashing the left) comes out after the workers, as the last chunk</td>
+<td>Parallel scans only directly under an aggregate (Part 6); a partitioned hash table</td>
+<td>Every TPC-H query is an aggregate over joins, and PostgreSQL at 16 cores was 5–10× faster. Chunks keep their order, so results are a one-thread run's. Building the table stays on one thread</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>The built-in scalar functions run on worker threads</td>
+<td>Keeping functions off them (Part 6)</td>
+<td>Each is a kernel of its arguments alone; Q9's <code>substr</code> kept its whole pipeline on one thread</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td>An OR whose every branch has conditions on one table also gives that table the OR of them alone</td>
+<td>Leaving the OR for after the join</td>
+<td>Q7's <code>(n1 = 'FRANCE' AND n2 = 'GERMANY') OR (...)</code> lets both nation scans filter first: 0.92 s → 0.24 s at scale 1</td>
+</tr>
+<tr>
+<td>10</td>
+<td>A stopped statement fails with a new code, <code>MAPSQL_INTERRUPTED</code> (16), for both <code>mapsql_interrupt</code> and a time limit</td>
+<td><code>MAPSQL_RESOURCE_EXHAUSTED</code> for the limit, or two new codes</td>
+<td>Callers treat both alike (PostgreSQL's <code>query_canceled</code> covers cancel and <code>statement_timeout</code>; SQLite's <code>SQLITE_INTERRUPT</code> its interrupt); the message tells them apart. Adding a number keeps the ABI: Go, Rust and Node name codes through <code>mapsql_errstr</code>, Python maps it to <code>OperationalError</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td>Statements ask whether to go on at each row group a scan reads, each batch a join makes, each chunk a parallel worker takes and each iteration of <code>WHILE</code> and <code>FOR</code>; the clock is read only when a limit is set</td>
+<td>A check in every operator; a timer thread setting the interrupt flag</td>
+<td>Those are where work grows with the data (each placement has a test that fails without it); a point lookup pays one relaxed atomic load</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>mapsqld</code> limits each statement to 60 s by default (<code>--statement-timeout MS</code>, 0 for none); embedded connections have no limit unless asked</td>
+<td>No limit (PostgreSQL's default); a limit everywhere</td>
+<td>The server runs one request at a time, so one endless statement stalls everyone (section 11's open issue); embedded callers own their thread</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>mapsql_interrupt</code> and <code>mapsql_statement_timeout</code> return <code>MAPSQL_NOT_SUPPORTED</code> on a server's connection</td>
+<td>A cancel message</td>
+<td>The server can't read a cancel while it runs the statement on its one thread; its own limit stops long statements</td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/v2.2.0/ROADMAP.md">roadmap</a> has the
+project-wide decisions and what each part delivered.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../internals/profiling/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Profiling">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Profiling
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../release-notes/" class="md-footer__link md-footer__link--next" aria-label="Next: Release notes">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Release notes
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.footer", "navigation.indexes", "search.highlight", "search.suggest", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.tooltips", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../javascripts/charts.js"></script>
+      
+    
+  </body>
+</html>

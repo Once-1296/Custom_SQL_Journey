@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/guide/access-control/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/guide/access-control/">
       
       
         <link rel="prev" href="../scripting/">
@@ -1180,6 +1180,8 @@
       
         
       
+        
+      
     
     
     
@@ -1277,6 +1279,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1697,6 +1727,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1785,6 +1819,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -1980,8 +2070,7 @@ manage users and roles. Users and roles share one namespace, and a role can't lo
 </table>
 <p>Whoever creates something owns it and has every privilege on it. A view is read with its
 owner's privileges, so <code>GRANT SELECT ON some_view</code> can show part of a table to people who can't
-read the table. A missing privilege fails the statement before it changes anything: <code>ada may not
-SELECT the column salary of staff</code>.</p>
+read the table. A missing privilege fails the statement before it changes anything: <code>ada may not SELECT the column salary of staff</code>.</p>
 <p>The <a href="../../reference/statements/#users-roles-and-privileges">statements reference</a> has the
 complete rules; the test that runs a matrix of users and statements in both modes is described in
 the <a href="../../results/testing/">testing results</a>.</p>

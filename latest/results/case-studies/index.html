@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/results/case-studies/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/results/case-studies/">
       
       
         <link rel="prev" href="../">
@@ -1108,6 +1108,8 @@
       
         
       
+        
+      
     
     
     
@@ -1354,6 +1356,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1774,6 +1804,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1862,6 +1896,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2089,6 +2179,13 @@ hybrid table for wide records.</p>
 gives what was measured for it against SQLite 3.55.0 on the same machine, both engines syncing
 every commit. The numbers come from the <a href="../benchmarks/">benchmarks</a> (<code>mapsql_bench</code>, a million
 rows unless said otherwise) and the <a href="../apps/">example apps</a>; each case ends with a verdict.</p>
+<div class="admonition note">
+<p class="admonition-title">Measured on 2.1</p>
+<p>The numbers below are 2.1's. 3.0 is faster on every workload (median 1.7×) and level with
+SQLite on lookups, so the verdicts that went to SQLite on single-row work are closer now; a
+social network, the case 3.0 was tuned for, is measured against SQLite, DuckDB and PostgreSQL
+in <a href="../benchmark-3.0.0/#a-social-network">the 3.0.0 results</a>.</p>
+</div>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

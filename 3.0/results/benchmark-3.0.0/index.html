@@ -1,0 +1,6045 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A SQL database whose physical storage layout you choose, with ACID transactions, indexes, a server and bindings for six languages.">
+      
+      
+        <meta name="author" content="Awwab Wadekar">
+      
+      
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/results/benchmark-3.0.0/">
+      
+      
+        <link rel="prev" href="../benchmarks/">
+      
+      
+        <link rel="next" href="../apps/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>3.0.0 results - MapSQL</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#benchmark-results-300" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="MapSQL" class="md-header__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            MapSQL
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              3.0.0 results
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guide/layouts/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../languages/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Languages
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../examples/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Examples
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Results
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/lexical-structure/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../internals/storage/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Internals
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../decisions/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Decisions
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../release-notes/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Release notes
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="MapSQL" class="md-nav__button md-logo" aria-label="MapSQL" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="logo">
+
+    </a>
+    MapSQL
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Once-1296/Custom_SQL_Journey" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Once-1296/Custom_SQL_Journey
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/indexes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Indexes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/transactions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Transactions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/scripting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scripting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/access-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Users and privileges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running a server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../languages/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Languages
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Languages
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/cpp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C++
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/python/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/javascript/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JavaScript
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/go/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Go
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../languages/rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Results
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../case-studies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Case studies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-v3-set-out-to-do-and-where-it-landed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What v3 set out to do, and where it landed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#against-220" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Against 2.2.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#against-every-rival" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Against every rival
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Against every rival">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#main-suite-1000000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Main suite, 1,000,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#main-suite-100000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Main suite, 100,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wide-suite-100000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wide suite, 100,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#time-series-suite-1000000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Time-series suite, 1,000,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-social-network" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A social network
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A social network">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#social3-three-times-the-size" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        social3 (three times the size)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#social" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        social
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#super-user" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Super User
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tpc-h" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TPC-H
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="TPC-H">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#scale-1-2027-01-01-on-300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scale 1 (2027-01-01, on 3.0.0)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#scale-10-2026-12-31-session-b-before-the-last-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scale 10 (2026-12-31, session B, before the last changes)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#each-binding-against-its-languages-sqlite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Each binding against its language's SQLite
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../apps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Example apps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing campaigns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/lexical-structure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lexical structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Layout maps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/c-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/bindings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bindings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Internals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Storage format
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/protocol/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-v3-set-out-to-do-and-where-it-landed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What v3 set out to do, and where it landed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#against-220" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Against 2.2.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#against-every-rival" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Against every rival
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Against every rival">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#main-suite-1000000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Main suite, 1,000,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#main-suite-100000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Main suite, 100,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wide-suite-100000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Wide suite, 100,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#time-series-suite-1000000-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Time-series suite, 1,000,000 rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-social-network" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A social network
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A social network">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#social3-three-times-the-size" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        social3 (three times the size)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#social" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        social
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#super-user" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Super User
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tpc-h" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TPC-H
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="TPC-H">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#scale-1-2027-01-01-on-300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scale 1 (2027-01-01, on 3.0.0)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#scale-10-2026-12-31-session-b-before-the-last-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scale 10 (2026-12-31, session B, before the last changes)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#each-binding-against-its-languages-sqlite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Each binding against its language's SQLite
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="benchmark-results-300">Benchmark results: 3.0.0<a class="headerlink" href="#benchmark-results-300" title="Permanent link">&para;</a></h1>
+<p>The numbers for MapSQL 3.0.0, measured on 2026-12-31 and 2027-01-01 on an idle machine, after v3's
+speed work. They cover the synthetic suites against MapSQL 2.2.0 and four rivals, three real
+datasets (a social network at two sizes and Super User's public dump), TPC-H, and each language
+binding against that language's SQLite library. <a href="../benchmarks/">Benchmarks</a> has the charts and
+how to run each suite; <a href="https://github.com/Once-1296/Custom_SQL_Journey/tree/main/docs/results/realdata-3.0.0">the raw results</a>
+are beside this page.</p>
+<p><strong>Machine</strong>: Intel Core i5-13450HX (16 threads), 31 GB, Samsung NVMe SSD (ext4), Linux 7.3.
+<strong>Builds</strong>: release (GCC 16, <code>-O2</code>). <strong>Rivals</strong>: SQLite 3.55.0 (WAL, <code>synchronous = FULL</code>),
+DuckDB 2.0.1 and PostgreSQL 18.7 (a local cluster over a Unix socket, <code>shared_buffers=4GB</code>), the
+last two at 1 core and at 16. Every engine syncs every commit. Every answer was checked against
+SQLite's (or DuckDB's, for a query SQLite didn't finish); every MapSQL answer matched.</p>
+<h2 id="what-v3-set-out-to-do-and-where-it-landed">What v3 set out to do, and where it landed<a class="headerlink" href="#what-v3-set-out-to-do-and-where-it-landed" title="Permanent link">&para;</a></h2>
+<p>The goals for v3 were: faster than every rival on social-media-style workloads; within 2× of the
+best of SQLite and PostgreSQL at the same core count everywhere else, with every query
+finishing; warehouse analytics may be conceded to DuckDB.</p>
+<table>
+<thead>
+<tr>
+<th>Goal</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Faster than 2.2</td>
+<td><strong>73 of 74</strong> synthetic workloads faster by more than 5%, none slower; median <strong>1.70×</strong>, best <strong>12.9×</strong> (column lookups through an index)</td>
+</tr>
+<tr>
+<td>Win social workloads</td>
+<td><strong>Partly.</strong> Fastest of five engines on the home feed (7× PostgreSQL, 10× SQLite at 3× scale), timelines, who to follow, trending tags and most reads at 16 cores; 16 of 36 query × core pairs at 3× scale, 19 of 36 at 1×. Behind on the small single-row reads at 1 core (1.1–1.3× SQLite), a tag's latest posts at 3× scale (2.4× SQLite), and writes against PostgreSQL (1.1–1.5×)</td>
+</tr>
+<tr>
+<td>Within 2× of SQLite and PostgreSQL elsewhere</td>
+<td><strong>Nearly.</strong> Every TPC-H query finishes, all 22 within 2× at scale 1 on 1 and 16 cores (most ahead); at scale 10, all but Q19 at 16 cores. Five synthetic workloads miss: main bulk load (one transaction) (5.3×); main bulk load, batches of 1,000 (MapSQL's batch call) (2.8×); main delete a tenth (4.8×); wide bulk load (one transaction) (2.6×); wide fetch a whole order (2.8×)</td>
+</tr>
+<tr>
+<td>Concede warehouse analytics</td>
+<td>DuckDB is faster on nearly every TPC-H query (up to 21×) and wins the full scans at 16 cores, as expected</td>
+</tr>
+<tr>
+<td>Bindings stay ahead of their language's SQLite</td>
+<td>Python, Go, Rust and C++ ahead on every query but one; Node 13% behind on lookups by key</td>
+</tr>
+</tbody>
+</table>
+<p>The gaps that remain, and the plans for them, are in
+<a href="https://github.com/Once-1296/Custom_SQL_Journey/blob/main/plans/v4.0.md"><code>plans/v4.0.md</code></a>.</p>
+<h2 id="against-220">Against 2.2.0<a class="headerlink" href="#against-220" title="Permanent link">&para;</a></h2>
+<p>MapSQL's layouts at 1,000,000 rows (wide: 100,000), the better of two rounds, against 2.2.0's
+measured with the same driver (n=74, median 1.70×, faster by &gt;5%: 73, slower by &gt;5%: 0, best 12.88×, worst 1.03×).</p>
+<details class="note">
+<summary>Every workload, against 2.2.0</summary>
+<table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Workload</th>
+<th>Layout</th>
+<th style="text-align: right;">2.2.0</th>
+<th style="text-align: right;">3.0.0</th>
+<th style="text-align: right;">Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>main</td>
+<td>lookup, with an index</td>
+<td>column</td>
+<td style="text-align: right;">71.1k</td>
+<td style="text-align: right;">916.2k</td>
+<td style="text-align: right;">12.88×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup, with an index</td>
+<td>pax</td>
+<td style="text-align: right;">72.8k</td>
+<td style="text-align: right;">888.5k</td>
+<td style="text-align: right;">12.20×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>filtered aggregate</td>
+<td>column</td>
+<td style="text-align: right;">25.45M</td>
+<td style="text-align: right;">239.69M</td>
+<td style="text-align: right;">9.42×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup, with an index</td>
+<td>row</td>
+<td style="text-align: right;">121.4k</td>
+<td style="text-align: right;">914.5k</td>
+<td style="text-align: right;">7.53×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, no index</td>
+<td>column</td>
+<td style="text-align: right;">95.6</td>
+<td style="text-align: right;">699.0</td>
+<td style="text-align: right;">7.31×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>range of 100 keys</td>
+<td>column</td>
+<td style="text-align: right;">13.0k</td>
+<td style="text-align: right;">94.4k</td>
+<td style="text-align: right;">7.28×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>aggregate by group</td>
+<td>column</td>
+<td style="text-align: right;">19.36M</td>
+<td style="text-align: right;">131.49M</td>
+<td style="text-align: right;">6.79×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup by primary key</td>
+<td>column</td>
+<td style="text-align: right;">65.9k</td>
+<td style="text-align: right;">412.6k</td>
+<td style="text-align: right;">6.26×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>update by key</td>
+<td>row</td>
+<td style="text-align: right;">14.5k</td>
+<td style="text-align: right;">82.0k</td>
+<td style="text-align: right;">5.67×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch an order's hot columns</td>
+<td>hybrid</td>
+<td style="text-align: right;">113.9k</td>
+<td style="text-align: right;">555.3k</td>
+<td style="text-align: right;">4.87×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue by region</td>
+<td>column</td>
+<td style="text-align: right;">24.65M</td>
+<td style="text-align: right;">119.81M</td>
+<td style="text-align: right;">4.86×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>update by key</td>
+<td>pax</td>
+<td style="text-align: right;">15.5k</td>
+<td style="text-align: right;">70.7k</td>
+<td style="text-align: right;">4.55×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue of shipped orders</td>
+<td>column</td>
+<td style="text-align: right;">25.92M</td>
+<td style="text-align: right;">107.64M</td>
+<td style="text-align: right;">4.15×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>range of 100 keys</td>
+<td>pax</td>
+<td style="text-align: right;">18.6k</td>
+<td style="text-align: right;">76.9k</td>
+<td style="text-align: right;">4.13×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>retention: delete the oldest tenth</td>
+<td>row</td>
+<td style="text-align: right;">1.10M</td>
+<td style="text-align: right;">4.30M</td>
+<td style="text-align: right;">3.92×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup by primary key</td>
+<td>pax</td>
+<td style="text-align: right;">56.2k</td>
+<td style="text-align: right;">216.0k</td>
+<td style="text-align: right;">3.84×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>range of 100 keys</td>
+<td>row</td>
+<td style="text-align: right;">22.1k</td>
+<td style="text-align: right;">80.7k</td>
+<td style="text-align: right;">3.65×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch an order's hot columns</td>
+<td>row</td>
+<td style="text-align: right;">96.3k</td>
+<td style="text-align: right;">348.2k</td>
+<td style="text-align: right;">3.62×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch an order's hot columns</td>
+<td>column</td>
+<td style="text-align: right;">91.0k</td>
+<td style="text-align: right;">316.0k</td>
+<td style="text-align: right;">3.47×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>update by key</td>
+<td>column</td>
+<td style="text-align: right;">9.9k</td>
+<td style="text-align: right;">32.0k</td>
+<td style="text-align: right;">3.22×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch a whole order</td>
+<td>row</td>
+<td style="text-align: right;">46.1k</td>
+<td style="text-align: right;">144.9k</td>
+<td style="text-align: right;">3.15×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch a whole order</td>
+<td>hybrid</td>
+<td style="text-align: right;">45.4k</td>
+<td style="text-align: right;">131.7k</td>
+<td style="text-align: right;">2.90×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup by primary key</td>
+<td>row</td>
+<td style="text-align: right;">82.7k</td>
+<td style="text-align: right;">232.1k</td>
+<td style="text-align: right;">2.81×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>update an order's status</td>
+<td>hybrid</td>
+<td style="text-align: right;">19.1k</td>
+<td style="text-align: right;">53.0k</td>
+<td style="text-align: right;">2.78×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, zone map or index</td>
+<td>column</td>
+<td style="text-align: right;">5.8k</td>
+<td style="text-align: right;">14.5k</td>
+<td style="text-align: right;">2.52×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, zone map or index</td>
+<td>row</td>
+<td style="text-align: right;">2.0k</td>
+<td style="text-align: right;">4.8k</td>
+<td style="text-align: right;">2.46×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>a quarter's report by sensor</td>
+<td>column</td>
+<td style="text-align: right;">82.1</td>
+<td style="text-align: right;">194.6</td>
+<td style="text-align: right;">2.37×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, one commit for all</td>
+<td>row</td>
+<td style="text-align: right;">85.0k</td>
+<td style="text-align: right;">192.3k</td>
+<td style="text-align: right;">2.26×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, zone map or index</td>
+<td>pax</td>
+<td style="text-align: right;">3.5k</td>
+<td style="text-align: right;">7.8k</td>
+<td style="text-align: right;">2.21×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>delete a tenth</td>
+<td>pax</td>
+<td style="text-align: right;">103.2k</td>
+<td style="text-align: right;">213.2k</td>
+<td style="text-align: right;">2.06×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>aggregate by group</td>
+<td>pax</td>
+<td style="text-align: right;">9.90M</td>
+<td style="text-align: right;">19.87M</td>
+<td style="text-align: right;">2.01×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>bulk load (one transaction)</td>
+<td>row</td>
+<td style="text-align: right;">38.6k</td>
+<td style="text-align: right;">76.4k</td>
+<td style="text-align: right;">1.98×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, one commit for all</td>
+<td>pax</td>
+<td style="text-align: right;">82.1k</td>
+<td style="text-align: right;">158.7k</td>
+<td style="text-align: right;">1.93×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>bulk load (one transaction)</td>
+<td>hybrid</td>
+<td style="text-align: right;">38.1k</td>
+<td style="text-align: right;">69.4k</td>
+<td style="text-align: right;">1.82×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>bulk load (one transaction)</td>
+<td>row</td>
+<td style="text-align: right;">173.0k</td>
+<td style="text-align: right;">309.6k</td>
+<td style="text-align: right;">1.79×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch a whole order</td>
+<td>column</td>
+<td style="text-align: right;">13.1k</td>
+<td style="text-align: right;">23.4k</td>
+<td style="text-align: right;">1.79×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>delete a tenth</td>
+<td>column</td>
+<td style="text-align: right;">89.0k</td>
+<td style="text-align: right;">153.4k</td>
+<td style="text-align: right;">1.72×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>delete a tenth</td>
+<td>row</td>
+<td style="text-align: right;">102.6k</td>
+<td style="text-align: right;">171.3k</td>
+<td style="text-align: right;">1.67×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>bulk load (one transaction)</td>
+<td>pax</td>
+<td style="text-align: right;">159.4k</td>
+<td style="text-align: right;">264.1k</td>
+<td style="text-align: right;">1.66×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue by region</td>
+<td>row</td>
+<td style="text-align: right;">1.91M</td>
+<td style="text-align: right;">3.13M</td>
+<td style="text-align: right;">1.64×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue of shipped orders</td>
+<td>row</td>
+<td style="text-align: right;">1.90M</td>
+<td style="text-align: right;">2.95M</td>
+<td style="text-align: right;">1.55×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>bulk load (one transaction)</td>
+<td>column</td>
+<td style="text-align: right;">110.0k</td>
+<td style="text-align: right;">168.3k</td>
+<td style="text-align: right;">1.53×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>filtered aggregate</td>
+<td>pax</td>
+<td style="text-align: right;">11.36M</td>
+<td style="text-align: right;">17.33M</td>
+<td style="text-align: right;">1.53×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, no index</td>
+<td>pax</td>
+<td style="text-align: right;">17.0</td>
+<td style="text-align: right;">25.7</td>
+<td style="text-align: right;">1.51×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>aggregate by group</td>
+<td>row</td>
+<td style="text-align: right;">7.32M</td>
+<td style="text-align: right;">10.90M</td>
+<td style="text-align: right;">1.49×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>a quarter's report by sensor</td>
+<td>row</td>
+<td style="text-align: right;">47.6</td>
+<td style="text-align: right;">70.6</td>
+<td style="text-align: right;">1.48×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>update an order's status</td>
+<td>column</td>
+<td style="text-align: right;">6.6k</td>
+<td style="text-align: right;">9.8k</td>
+<td style="text-align: right;">1.48×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>a quarter's events, peak and energy</td>
+<td>column</td>
+<td style="text-align: right;">3.1k</td>
+<td style="text-align: right;">4.5k</td>
+<td style="text-align: right;">1.48×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>bulk load (one transaction)</td>
+<td>column</td>
+<td style="text-align: right;">20.6k</td>
+<td style="text-align: right;">30.1k</td>
+<td style="text-align: right;">1.47×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>bulk load, batches of 1,000 (MapSQL's batch call)</td>
+<td>row</td>
+<td style="text-align: right;">410.1k</td>
+<td style="text-align: right;">600.8k</td>
+<td style="text-align: right;">1.46×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup, no index (scan)</td>
+<td>pax</td>
+<td style="text-align: right;">19.4</td>
+<td style="text-align: right;">28.3</td>
+<td style="text-align: right;">1.46×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, one commit for all</td>
+<td>column</td>
+<td style="text-align: right;">81.2k</td>
+<td style="text-align: right;">116.2k</td>
+<td style="text-align: right;">1.43×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>bulk load, batches of 1,000 (MapSQL's batch call)</td>
+<td>column</td>
+<td style="text-align: right;">237.7k</td>
+<td style="text-align: right;">339.3k</td>
+<td style="text-align: right;">1.43×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>bulk load, batches of 1,000 (MapSQL's batch call)</td>
+<td>pax</td>
+<td style="text-align: right;">318.5k</td>
+<td style="text-align: right;">446.6k</td>
+<td style="text-align: right;">1.40×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup, no index (scan)</td>
+<td>row</td>
+<td style="text-align: right;">14.6</td>
+<td style="text-align: right;">20.2</td>
+<td style="text-align: right;">1.39×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, a commit each</td>
+<td>column</td>
+<td style="text-align: right;">1.3k</td>
+<td style="text-align: right;">1.8k</td>
+<td style="text-align: right;">1.38×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, a commit each</td>
+<td>pax</td>
+<td style="text-align: right;">1.3k</td>
+<td style="text-align: right;">1.8k</td>
+<td style="text-align: right;">1.38×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue by region</td>
+<td>hybrid</td>
+<td style="text-align: right;">13.27M</td>
+<td style="text-align: right;">18.21M</td>
+<td style="text-align: right;">1.37×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>average of the last 1%</td>
+<td>column</td>
+<td style="text-align: right;">4.3k</td>
+<td style="text-align: right;">5.8k</td>
+<td style="text-align: right;">1.35×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>average and alarms of a quarter</td>
+<td>column</td>
+<td style="text-align: right;">273.7</td>
+<td style="text-align: right;">359.8</td>
+<td style="text-align: right;">1.31×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, no index</td>
+<td>row</td>
+<td style="text-align: right;">12.5</td>
+<td style="text-align: right;">16.5</td>
+<td style="text-align: right;">1.31×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>filtered aggregate</td>
+<td>row</td>
+<td style="text-align: right;">7.98M</td>
+<td style="text-align: right;">10.24M</td>
+<td style="text-align: right;">1.28×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>ingest, 1,000 events a commit</td>
+<td>row</td>
+<td style="text-align: right;">175.4k</td>
+<td style="text-align: right;">223.7k</td>
+<td style="text-align: right;">1.28×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, a commit each</td>
+<td>row</td>
+<td style="text-align: right;">1.4k</td>
+<td style="text-align: right;">1.8k</td>
+<td style="text-align: right;">1.26×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>ingest, 1,000 events a commit</td>
+<td>column</td>
+<td style="text-align: right;">139.0k</td>
+<td style="text-align: right;">172.2k</td>
+<td style="text-align: right;">1.24×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>ingest, a batch of 1,000 a commit (MapSQL's batch call)</td>
+<td>row</td>
+<td style="text-align: right;">544.2k</td>
+<td style="text-align: right;">665.7k</td>
+<td style="text-align: right;">1.22×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>ingest, a batch of 1,000 a commit (MapSQL's batch call)</td>
+<td>column</td>
+<td style="text-align: right;">381.6k</td>
+<td style="text-align: right;">454.3k</td>
+<td style="text-align: right;">1.19×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue of shipped orders</td>
+<td>hybrid</td>
+<td style="text-align: right;">13.46M</td>
+<td style="text-align: right;">15.86M</td>
+<td style="text-align: right;">1.18×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>average of the last 1%</td>
+<td>row</td>
+<td style="text-align: right;">1.7k</td>
+<td style="text-align: right;">2.0k</td>
+<td style="text-align: right;">1.15×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>a quarter's events, peak and energy</td>
+<td>row</td>
+<td style="text-align: right;">2.5k</td>
+<td style="text-align: right;">2.9k</td>
+<td style="text-align: right;">1.14×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>average and alarms of a quarter</td>
+<td>row</td>
+<td style="text-align: right;">91.9</td>
+<td style="text-align: right;">103.2</td>
+<td style="text-align: right;">1.12×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>retention: delete the oldest tenth</td>
+<td>column</td>
+<td style="text-align: right;">5.25M</td>
+<td style="text-align: right;">5.80M</td>
+<td style="text-align: right;">1.10×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>update an order's status</td>
+<td>row</td>
+<td style="text-align: right;">25.9k</td>
+<td style="text-align: right;">27.5k</td>
+<td style="text-align: right;">1.06×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup, no index (scan)</td>
+<td>column</td>
+<td style="text-align: right;">194.3</td>
+<td style="text-align: right;">199.4</td>
+<td style="text-align: right;">1.03×</td>
+</tr>
+</tbody>
+</table>
+</details>
+<h2 id="against-every-rival">Against every rival<a class="headerlink" href="#against-every-rival" title="Permanent link">&para;</a></h2>
+<p>MapSQL's best layout as a multiple of each rival's rate (above 1×, in bold: MapSQL faster), at
+1,000,000 rows (wide: 100,000). SQLite runs on one core; "SQLite" is the better of its two
+schemas (a declared key, or an <code>INTEGER PRIMARY KEY</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Workload</th>
+<th style="text-align: right;">vs SQLite</th>
+<th style="text-align: right;">vs PostgreSQL, 1 core</th>
+<th style="text-align: right;">vs PostgreSQL, 16</th>
+<th style="text-align: right;">vs DuckDB, 1 core</th>
+<th style="text-align: right;">vs DuckDB, 16</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>main</td>
+<td>bulk load (one transaction)</td>
+<td style="text-align: right;">0.19×</td>
+<td style="text-align: right;"><strong>3.87×</strong></td>
+<td style="text-align: right;"><strong>3.79×</strong></td>
+<td style="text-align: right;"><strong>23.56×</strong></td>
+<td style="text-align: right;"><strong>36.53×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>bulk load, batches of 1,000 (MapSQL's batch call)</td>
+<td style="text-align: right;">0.35×</td>
+<td style="text-align: right;"><strong>2.96×</strong></td>
+<td style="text-align: right;"><strong>3.22×</strong></td>
+<td style="text-align: right;"><strong>1.20×</strong></td>
+<td style="text-align: right;"><strong>1.34×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, a commit each</td>
+<td style="text-align: right;"><strong>2.63×</strong></td>
+<td style="text-align: right;"><strong>1.05×</strong></td>
+<td style="text-align: right;"><strong>1.14×</strong></td>
+<td style="text-align: right;"><strong>4.19×</strong></td>
+<td style="text-align: right;"><strong>3.64×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>insert, one commit for all</td>
+<td style="text-align: right;"><strong>1.08×</strong></td>
+<td style="text-align: right;"><strong>5.67×</strong></td>
+<td style="text-align: right;"><strong>4.45×</strong></td>
+<td style="text-align: right;"><strong>12.87×</strong></td>
+<td style="text-align: right;"><strong>24.86×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup by primary key</td>
+<td style="text-align: right;">0.94×</td>
+<td style="text-align: right;"><strong>5.87×</strong></td>
+<td style="text-align: right;"><strong>6.05×</strong></td>
+<td style="text-align: right;"><strong>91.11×</strong></td>
+<td style="text-align: right;"><strong>101.54×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup, no index (scan)</td>
+<td style="text-align: right;"><strong>7.73×</strong></td>
+<td style="text-align: right;"><strong>8.50×</strong></td>
+<td style="text-align: right;"><strong>3.27×</strong></td>
+<td style="text-align: right;">0.31×</td>
+<td style="text-align: right;">0.17×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>lookup, with an index</td>
+<td style="text-align: right;"><strong>1.02×</strong></td>
+<td style="text-align: right;"><strong>46.91×</strong></td>
+<td style="text-align: right;"><strong>47.75×</strong></td>
+<td style="text-align: right;"><strong>265.67×</strong></td>
+<td style="text-align: right;"><strong>310.63×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>range of 100 keys</td>
+<td style="text-align: right;">0.61×</td>
+<td style="text-align: right;"><strong>3.20×</strong></td>
+<td style="text-align: right;"><strong>3.20×</strong></td>
+<td style="text-align: right;"><strong>49.09×</strong></td>
+<td style="text-align: right;"><strong>58.83×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>update by key</td>
+<td style="text-align: right;">0.82×</td>
+<td style="text-align: right;"><strong>1.78×</strong></td>
+<td style="text-align: right;"><strong>3.88×</strong></td>
+<td style="text-align: right;"><strong>28.74×</strong></td>
+<td style="text-align: right;"><strong>32.19×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>aggregate by group</td>
+<td style="text-align: right;"><strong>45.61×</strong></td>
+<td style="text-align: right;"><strong>17.03×</strong></td>
+<td style="text-align: right;"><strong>5.64×</strong></td>
+<td style="text-align: right;"><strong>1.04×</strong></td>
+<td style="text-align: right;">0.49×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>filtered aggregate</td>
+<td style="text-align: right;"><strong>13.73×</strong></td>
+<td style="text-align: right;"><strong>15.49×</strong></td>
+<td style="text-align: right;"><strong>5.33×</strong></td>
+<td style="text-align: right;"><strong>1.42×</strong></td>
+<td style="text-align: right;">0.55×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, no index</td>
+<td style="text-align: right;"><strong>26.45×</strong></td>
+<td style="text-align: right;"><strong>40.11×</strong></td>
+<td style="text-align: right;"><strong>13.64×</strong></td>
+<td style="text-align: right;">0.34×</td>
+<td style="text-align: right;">0.38×</td>
+</tr>
+<tr>
+<td>main</td>
+<td>time window, zone map or index</td>
+<td style="text-align: right;">0.95×</td>
+<td style="text-align: right;"><strong>1.79×</strong></td>
+<td style="text-align: right;"><strong>1.89×</strong></td>
+<td style="text-align: right;"><strong>7.09×</strong></td>
+<td style="text-align: right;"><strong>9.64×</strong></td>
+</tr>
+<tr>
+<td>main</td>
+<td>delete a tenth</td>
+<td style="text-align: right;">0.95×</td>
+<td style="text-align: right;">0.21×</td>
+<td style="text-align: right;">0.26×</td>
+<td style="text-align: right;">0.54×</td>
+<td style="text-align: right;">0.54×</td>
+</tr>
+<tr>
+<td>wide</td>
+<td>bulk load (one transaction)</td>
+<td style="text-align: right;">0.39×</td>
+<td style="text-align: right;"><strong>1.85×</strong></td>
+<td style="text-align: right;"><strong>1.89×</strong></td>
+<td style="text-align: right;"><strong>24.26×</strong></td>
+<td style="text-align: right;"><strong>33.67×</strong></td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch an order's hot columns</td>
+<td style="text-align: right;"><strong>1.03×</strong></td>
+<td style="text-align: right;"><strong>7.28×</strong></td>
+<td style="text-align: right;"><strong>7.51×</strong></td>
+<td style="text-align: right;"><strong>184.46×</strong></td>
+<td style="text-align: right;"><strong>198.37×</strong></td>
+</tr>
+<tr>
+<td>wide</td>
+<td>update an order's status</td>
+<td style="text-align: right;"><strong>1.40×</strong></td>
+<td style="text-align: right;"><strong>1.13×</strong></td>
+<td style="text-align: right;">0.95×</td>
+<td style="text-align: right;"><strong>25.42×</strong></td>
+<td style="text-align: right;"><strong>27.09×</strong></td>
+</tr>
+<tr>
+<td>wide</td>
+<td>fetch a whole order</td>
+<td style="text-align: right;">0.35×</td>
+<td style="text-align: right;"><strong>2.71×</strong></td>
+<td style="text-align: right;"><strong>2.83×</strong></td>
+<td style="text-align: right;"><strong>279.72×</strong></td>
+<td style="text-align: right;"><strong>284.07×</strong></td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue by region</td>
+<td style="text-align: right;"><strong>53.87×</strong></td>
+<td style="text-align: right;"><strong>27.15×</strong></td>
+<td style="text-align: right;"><strong>27.09×</strong></td>
+<td style="text-align: right;"><strong>1.15×</strong></td>
+<td style="text-align: right;"><strong>1.45×</strong></td>
+</tr>
+<tr>
+<td>wide</td>
+<td>revenue of shipped orders</td>
+<td style="text-align: right;"><strong>28.87×</strong></td>
+<td style="text-align: right;"><strong>16.51×</strong></td>
+<td style="text-align: right;"><strong>16.50×</strong></td>
+<td style="text-align: right;"><strong>1.02×</strong></td>
+<td style="text-align: right;"><strong>1.02×</strong></td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>ingest, 1,000 events a commit</td>
+<td style="text-align: right;">0.76×</td>
+<td style="text-align: right;"><strong>2.55×</strong></td>
+<td style="text-align: right;"><strong>2.53×</strong></td>
+<td style="text-align: right;"><strong>60.79×</strong></td>
+<td style="text-align: right;"><strong>82.76×</strong></td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>ingest, a batch of 1,000 a commit (MapSQL's batch call)</td>
+<td style="text-align: right;"><strong>1.68×</strong></td>
+<td style="text-align: right;"><strong>2.77×</strong></td>
+<td style="text-align: right;"><strong>2.68×</strong></td>
+<td style="text-align: right;"><strong>2.30×</strong></td>
+<td style="text-align: right;"><strong>2.21×</strong></td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>average of the last 1%</td>
+<td style="text-align: right;"><strong>2.85×</strong></td>
+<td style="text-align: right;"><strong>4.43×</strong></td>
+<td style="text-align: right;"><strong>4.53×</strong></td>
+<td style="text-align: right;"><strong>3.63×</strong></td>
+<td style="text-align: right;"><strong>3.84×</strong></td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>average and alarms of a quarter</td>
+<td style="text-align: right;"><strong>4.67×</strong></td>
+<td style="text-align: right;"><strong>6.40×</strong></td>
+<td style="text-align: right;"><strong>6.39×</strong></td>
+<td style="text-align: right;">0.46×</td>
+<td style="text-align: right;">0.33×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>a quarter's events, peak and energy</td>
+<td style="text-align: right;"><strong>74.67×</strong></td>
+<td style="text-align: right;"><strong>101.04×</strong></td>
+<td style="text-align: right;"><strong>101.64×</strong></td>
+<td style="text-align: right;"><strong>7.14×</strong></td>
+<td style="text-align: right;"><strong>4.71×</strong></td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>a quarter's report by sensor</td>
+<td style="text-align: right;"><strong>12.17×</strong></td>
+<td style="text-align: right;"><strong>5.12×</strong></td>
+<td style="text-align: right;"><strong>5.12×</strong></td>
+<td style="text-align: right;">0.46×</td>
+<td style="text-align: right;">0.44×</td>
+</tr>
+<tr>
+<td>timeseries</td>
+<td>retention: delete the oldest tenth</td>
+<td style="text-align: right;"><strong>4.11×</strong></td>
+<td style="text-align: right;"><strong>3.96×</strong></td>
+<td style="text-align: right;"><strong>5.63×</strong></td>
+<td style="text-align: right;"><strong>2.73×</strong></td>
+<td style="text-align: right;"><strong>2.59×</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="main-suite-1000000-rows">Main suite, 1,000,000 rows<a class="headerlink" href="#main-suite-1000000-rows" title="Permanent link">&para;</a></h3>
+<p>The best MapSQL layout is in bold.</p>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">MapSQL pax</th>
+<th style="text-align: right;">SQLite 3.55.0</th>
+<th style="text-align: right;">SQLite 3.55.0, INTEGER key</th>
+<th style="text-align: right;">DuckDB 2.0.1, 1 core</th>
+<th style="text-align: right;">DuckDB 2.0.1, 16 cores</th>
+<th style="text-align: right;">PostgreSQL 18.7, 1 core</th>
+<th style="text-align: right;">PostgreSQL 18.7, 16 cores</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bulk load (one transaction) (rows/s)</td>
+<td style="text-align: right;"><strong>309.6k</strong></td>
+<td style="text-align: right;">168.3k</td>
+<td style="text-align: right;">264.1k</td>
+<td style="text-align: right;">1.22M</td>
+<td style="text-align: right;">1.63M</td>
+<td style="text-align: right;">13.1k</td>
+<td style="text-align: right;">8.5k</td>
+<td style="text-align: right;">80.1k</td>
+<td style="text-align: right;">81.8k</td>
+</tr>
+<tr>
+<td>bulk load, batches of 1,000 (MapSQL's batch call) (rows/s)</td>
+<td style="text-align: right;"><strong>600.8k</strong></td>
+<td style="text-align: right;">339.3k</td>
+<td style="text-align: right;">446.6k</td>
+<td style="text-align: right;">1.22M</td>
+<td style="text-align: right;">1.69M</td>
+<td style="text-align: right;">499.8k</td>
+<td style="text-align: right;">449.6k</td>
+<td style="text-align: right;">202.8k</td>
+<td style="text-align: right;">186.5k</td>
+</tr>
+<tr>
+<td>insert, a commit each (commits/s)</td>
+<td style="text-align: right;">1.8k</td>
+<td style="text-align: right;">1.8k</td>
+<td style="text-align: right;"><strong>1.8k</strong></td>
+<td style="text-align: right;">661.8</td>
+<td style="text-align: right;">694.3</td>
+<td style="text-align: right;">436.8</td>
+<td style="text-align: right;">502.9</td>
+<td style="text-align: right;">1.7k</td>
+<td style="text-align: right;">1.6k</td>
+</tr>
+<tr>
+<td>insert, one commit for all (rows/s)</td>
+<td style="text-align: right;"><strong>192.3k</strong></td>
+<td style="text-align: right;">116.2k</td>
+<td style="text-align: right;">158.7k</td>
+<td style="text-align: right;">151.9k</td>
+<td style="text-align: right;">177.5k</td>
+<td style="text-align: right;">14.9k</td>
+<td style="text-align: right;">7.7k</td>
+<td style="text-align: right;">33.9k</td>
+<td style="text-align: right;">43.2k</td>
+</tr>
+<tr>
+<td>lookup by primary key (queries/s)</td>
+<td style="text-align: right;">232.1k</td>
+<td style="text-align: right;"><strong>412.6k</strong></td>
+<td style="text-align: right;">216.0k</td>
+<td style="text-align: right;">305.9k</td>
+<td style="text-align: right;">440.4k</td>
+<td style="text-align: right;">4.5k</td>
+<td style="text-align: right;">4.1k</td>
+<td style="text-align: right;">70.3k</td>
+<td style="text-align: right;">68.2k</td>
+</tr>
+<tr>
+<td>lookup, no index (scan) (queries/s)</td>
+<td style="text-align: right;">20.2</td>
+<td style="text-align: right;"><strong>199.4</strong></td>
+<td style="text-align: right;">28.3</td>
+<td style="text-align: right;">25.5</td>
+<td style="text-align: right;">25.8</td>
+<td style="text-align: right;">640.9</td>
+<td style="text-align: right;">1.2k</td>
+<td style="text-align: right;">23.5</td>
+<td style="text-align: right;">61.0</td>
+</tr>
+<tr>
+<td>lookup, with an index (queries/s)</td>
+<td style="text-align: right;">914.5k</td>
+<td style="text-align: right;"><strong>916.2k</strong></td>
+<td style="text-align: right;">888.5k</td>
+<td style="text-align: right;">897.4k</td>
+<td style="text-align: right;">871.5k</td>
+<td style="text-align: right;">3.4k</td>
+<td style="text-align: right;">2.9k</td>
+<td style="text-align: right;">19.5k</td>
+<td style="text-align: right;">19.2k</td>
+</tr>
+<tr>
+<td>range of 100 keys (queries/s)</td>
+<td style="text-align: right;">80.7k</td>
+<td style="text-align: right;"><strong>94.4k</strong></td>
+<td style="text-align: right;">76.9k</td>
+<td style="text-align: right;">105.8k</td>
+<td style="text-align: right;">155.5k</td>
+<td style="text-align: right;">1.9k</td>
+<td style="text-align: right;">1.6k</td>
+<td style="text-align: right;">29.5k</td>
+<td style="text-align: right;">29.5k</td>
+</tr>
+<tr>
+<td>update by key (rows/s)</td>
+<td style="text-align: right;"><strong>82.0k</strong></td>
+<td style="text-align: right;">32.0k</td>
+<td style="text-align: right;">70.7k</td>
+<td style="text-align: right;">99.5k</td>
+<td style="text-align: right;">84.4k</td>
+<td style="text-align: right;">2.9k</td>
+<td style="text-align: right;">2.5k</td>
+<td style="text-align: right;">46.0k</td>
+<td style="text-align: right;">21.1k</td>
+</tr>
+<tr>
+<td>aggregate by group (rows scanned/s)</td>
+<td style="text-align: right;">10.90M</td>
+<td style="text-align: right;"><strong>131.49M</strong></td>
+<td style="text-align: right;">19.87M</td>
+<td style="text-align: right;">2.88M</td>
+<td style="text-align: right;">2.88M</td>
+<td style="text-align: right;">126.80M</td>
+<td style="text-align: right;">268.40M</td>
+<td style="text-align: right;">7.72M</td>
+<td style="text-align: right;">23.32M</td>
+</tr>
+<tr>
+<td>filtered aggregate (rows scanned/s)</td>
+<td style="text-align: right;">10.24M</td>
+<td style="text-align: right;"><strong>239.69M</strong></td>
+<td style="text-align: right;">17.33M</td>
+<td style="text-align: right;">17.22M</td>
+<td style="text-align: right;">17.46M</td>
+<td style="text-align: right;">169.02M</td>
+<td style="text-align: right;">436.62M</td>
+<td style="text-align: right;">15.47M</td>
+<td style="text-align: right;">44.96M</td>
+</tr>
+<tr>
+<td>time window, no index (queries/s)</td>
+<td style="text-align: right;">16.5</td>
+<td style="text-align: right;"><strong>699.0</strong></td>
+<td style="text-align: right;">25.7</td>
+<td style="text-align: right;">25.8</td>
+<td style="text-align: right;">26.4</td>
+<td style="text-align: right;">2.1k</td>
+<td style="text-align: right;">1.8k</td>
+<td style="text-align: right;">17.4</td>
+<td style="text-align: right;">51.2</td>
+</tr>
+<tr>
+<td>time window, zone map or index (queries/s)</td>
+<td style="text-align: right;">4.8k</td>
+<td style="text-align: right;"><strong>14.5k</strong></td>
+<td style="text-align: right;">7.8k</td>
+<td style="text-align: right;">15.0k</td>
+<td style="text-align: right;">15.2k</td>
+<td style="text-align: right;">2.0k</td>
+<td style="text-align: right;">1.5k</td>
+<td style="text-align: right;">8.1k</td>
+<td style="text-align: right;">7.7k</td>
+</tr>
+<tr>
+<td>delete a tenth (rows/s)</td>
+<td style="text-align: right;">171.3k</td>
+<td style="text-align: right;">153.4k</td>
+<td style="text-align: right;"><strong>213.2k</strong></td>
+<td style="text-align: right;">201.3k</td>
+<td style="text-align: right;">224.3k</td>
+<td style="text-align: right;">396.1k</td>
+<td style="text-align: right;">393.9k</td>
+<td style="text-align: right;">1.02M</td>
+<td style="text-align: right;">827.9k</td>
+</tr>
+</tbody>
+</table>
+<h3 id="main-suite-100000-rows">Main suite, 100,000 rows<a class="headerlink" href="#main-suite-100000-rows" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">MapSQL pax</th>
+<th style="text-align: right;">SQLite 3.55.0</th>
+<th style="text-align: right;">SQLite 3.55.0, INTEGER key</th>
+<th style="text-align: right;">DuckDB 2.0.1, 1 core</th>
+<th style="text-align: right;">DuckDB 2.0.1, 16 cores</th>
+<th style="text-align: right;">PostgreSQL 18.7, 1 core</th>
+<th style="text-align: right;">PostgreSQL 18.7, 16 cores</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bulk load (one transaction) (rows/s)</td>
+<td style="text-align: right;"><strong>297.2k</strong></td>
+<td style="text-align: right;">170.2k</td>
+<td style="text-align: right;">264.1k</td>
+<td style="text-align: right;">825.8k</td>
+<td style="text-align: right;">941.5k</td>
+<td style="text-align: right;">12.7k</td>
+<td style="text-align: right;">7.2k</td>
+<td style="text-align: right;">57.6k</td>
+<td style="text-align: right;">75.3k</td>
+</tr>
+<tr>
+<td>bulk load, batches of 1,000 (MapSQL's batch call) (rows/s)</td>
+<td style="text-align: right;"><strong>465.3k</strong></td>
+<td style="text-align: right;">300.3k</td>
+<td style="text-align: right;">460.4k</td>
+<td style="text-align: right;">1.20M</td>
+<td style="text-align: right;">1.52M</td>
+<td style="text-align: right;">385.5k</td>
+<td style="text-align: right;">357.9k</td>
+<td style="text-align: right;">185.5k</td>
+<td style="text-align: right;">204.8k</td>
+</tr>
+<tr>
+<td>insert, a commit each (commits/s)</td>
+<td style="text-align: right;">1.4k</td>
+<td style="text-align: right;"><strong>1.8k</strong></td>
+<td style="text-align: right;">1.5k</td>
+<td style="text-align: right;">651.8</td>
+<td style="text-align: right;">684.0</td>
+<td style="text-align: right;">477.2</td>
+<td style="text-align: right;">523.7</td>
+<td style="text-align: right;">1.7k</td>
+<td style="text-align: right;">1.6k</td>
+</tr>
+<tr>
+<td>insert, one commit for all (rows/s)</td>
+<td style="text-align: right;"><strong>169.4k</strong></td>
+<td style="text-align: right;">113.2k</td>
+<td style="text-align: right;">130.9k</td>
+<td style="text-align: right;">169.3k</td>
+<td style="text-align: right;">169.5k</td>
+<td style="text-align: right;">4.8k</td>
+<td style="text-align: right;">4.4k</td>
+<td style="text-align: right;">102.0k</td>
+<td style="text-align: right;">31.4k</td>
+</tr>
+<tr>
+<td>lookup by primary key (queries/s)</td>
+<td style="text-align: right;">508.4k</td>
+<td style="text-align: right;"><strong>625.1k</strong></td>
+<td style="text-align: right;">600.4k</td>
+<td style="text-align: right;">388.5k</td>
+<td style="text-align: right;">536.2k</td>
+<td style="text-align: right;">4.2k</td>
+<td style="text-align: right;">3.7k</td>
+<td style="text-align: right;">84.0k</td>
+<td style="text-align: right;">95.8k</td>
+</tr>
+<tr>
+<td>lookup, no index (scan) (queries/s)</td>
+<td style="text-align: right;">361.7</td>
+<td style="text-align: right;"><strong>2.0k</strong></td>
+<td style="text-align: right;">1.5k</td>
+<td style="text-align: right;">331.2</td>
+<td style="text-align: right;">337.4</td>
+<td style="text-align: right;">2.4k</td>
+<td style="text-align: right;">2.1k</td>
+<td style="text-align: right;">294.7</td>
+<td style="text-align: right;">305.1</td>
+</tr>
+<tr>
+<td>lookup, with an index (queries/s)</td>
+<td style="text-align: right;">907.6k</td>
+<td style="text-align: right;"><strong>926.0k</strong></td>
+<td style="text-align: right;">843.0k</td>
+<td style="text-align: right;">939.0k</td>
+<td style="text-align: right;">934.5k</td>
+<td style="text-align: right;">3.4k</td>
+<td style="text-align: right;">3.0k</td>
+<td style="text-align: right;">63.2k</td>
+<td style="text-align: right;">68.2k</td>
+</tr>
+<tr>
+<td>range of 100 keys (queries/s)</td>
+<td style="text-align: right;">116.8k</td>
+<td style="text-align: right;">116.2k</td>
+<td style="text-align: right;"><strong>119.7k</strong></td>
+<td style="text-align: right;">127.1k</td>
+<td style="text-align: right;">187.3k</td>
+<td style="text-align: right;">1.8k</td>
+<td style="text-align: right;">1.5k</td>
+<td style="text-align: right;">46.8k</td>
+<td style="text-align: right;">46.9k</td>
+</tr>
+<tr>
+<td>update by key (rows/s)</td>
+<td style="text-align: right;">166.1k</td>
+<td style="text-align: right;"><strong>168.7k</strong></td>
+<td style="text-align: right;">162.0k</td>
+<td style="text-align: right;">157.7k</td>
+<td style="text-align: right;">179.6k</td>
+<td style="text-align: right;">2.3k</td>
+<td style="text-align: right;">2.2k</td>
+<td style="text-align: right;">65.6k</td>
+<td style="text-align: right;">53.9k</td>
+</tr>
+<tr>
+<td>aggregate by group (rows scanned/s)</td>
+<td style="text-align: right;">14.74M</td>
+<td style="text-align: right;"><strong>102.78M</strong></td>
+<td style="text-align: right;">38.58M</td>
+<td style="text-align: right;">3.32M</td>
+<td style="text-align: right;">3.37M</td>
+<td style="text-align: right;">64.84M</td>
+<td style="text-align: right;">23.01M</td>
+<td style="text-align: right;">8.22M</td>
+<td style="text-align: right;">8.02M</td>
+</tr>
+<tr>
+<td>filtered aggregate (rows scanned/s)</td>
+<td style="text-align: right;">13.77M</td>
+<td style="text-align: right;"><strong>102.01M</strong></td>
+<td style="text-align: right;">33.15M</td>
+<td style="text-align: right;">18.80M</td>
+<td style="text-align: right;">19.11M</td>
+<td style="text-align: right;">96.00M</td>
+<td style="text-align: right;">29.51M</td>
+<td style="text-align: right;">16.95M</td>
+<td style="text-align: right;">16.79M</td>
+</tr>
+<tr>
+<td>time window, no index (queries/s)</td>
+<td style="text-align: right;">250.9</td>
+<td style="text-align: right;"><strong>3.1k</strong></td>
+<td style="text-align: right;">941.2</td>
+<td style="text-align: right;">299.0</td>
+<td style="text-align: right;">308.7</td>
+<td style="text-align: right;">2.1k</td>
+<td style="text-align: right;">1.5k</td>
+<td style="text-align: right;">196.3</td>
+<td style="text-align: right;">198.4</td>
+</tr>
+<tr>
+<td>time window, zone map or index (queries/s)</td>
+<td style="text-align: right;">7.4k</td>
+<td style="text-align: right;"><strong>25.6k</strong></td>
+<td style="text-align: right;">20.8k</td>
+<td style="text-align: right;">16.7k</td>
+<td style="text-align: right;">16.8k</td>
+<td style="text-align: right;">1.7k</td>
+<td style="text-align: right;">1.7k</td>
+<td style="text-align: right;">10.3k</td>
+<td style="text-align: right;">10.2k</td>
+</tr>
+<tr>
+<td>delete a tenth (rows/s)</td>
+<td style="text-align: right;">113.6k</td>
+<td style="text-align: right;">191.2k</td>
+<td style="text-align: right;"><strong>249.4k</strong></td>
+<td style="text-align: right;">117.1k</td>
+<td style="text-align: right;">125.0k</td>
+<td style="text-align: right;">254.4k</td>
+<td style="text-align: right;">351.0k</td>
+<td style="text-align: right;">862.8k</td>
+<td style="text-align: right;">952.6k</td>
+</tr>
+</tbody>
+</table>
+<h3 id="wide-suite-100000-rows">Wide suite, 100,000 rows<a class="headerlink" href="#wide-suite-100000-rows" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">MapSQL hybrid</th>
+<th style="text-align: right;">SQLite 3.55.0</th>
+<th style="text-align: right;">SQLite 3.55.0, INTEGER key</th>
+<th style="text-align: right;">DuckDB 2.0.1, 1 core</th>
+<th style="text-align: right;">DuckDB 2.0.1, 16 cores</th>
+<th style="text-align: right;">PostgreSQL 18.7, 1 core</th>
+<th style="text-align: right;">PostgreSQL 18.7, 16 cores</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bulk load (one transaction) (rows/s)</td>
+<td style="text-align: right;"><strong>76.4k</strong></td>
+<td style="text-align: right;">30.1k</td>
+<td style="text-align: right;">69.4k</td>
+<td style="text-align: right;">175.9k</td>
+<td style="text-align: right;">196.2k</td>
+<td style="text-align: right;">3.1k</td>
+<td style="text-align: right;">2.3k</td>
+<td style="text-align: right;">41.4k</td>
+<td style="text-align: right;">40.3k</td>
+</tr>
+<tr>
+<td>fetch an order's hot columns (queries/s)</td>
+<td style="text-align: right;">348.2k</td>
+<td style="text-align: right;">316.0k</td>
+<td style="text-align: right;"><strong>555.3k</strong></td>
+<td style="text-align: right;">401.3k</td>
+<td style="text-align: right;">538.2k</td>
+<td style="text-align: right;">3.0k</td>
+<td style="text-align: right;">2.8k</td>
+<td style="text-align: right;">76.3k</td>
+<td style="text-align: right;">74.0k</td>
+</tr>
+<tr>
+<td>update an order's status (rows/s)</td>
+<td style="text-align: right;">27.5k</td>
+<td style="text-align: right;">9.8k</td>
+<td style="text-align: right;"><strong>53.0k</strong></td>
+<td style="text-align: right;">34.3k</td>
+<td style="text-align: right;">37.8k</td>
+<td style="text-align: right;">2.1k</td>
+<td style="text-align: right;">2.0k</td>
+<td style="text-align: right;">46.8k</td>
+<td style="text-align: right;">55.8k</td>
+</tr>
+<tr>
+<td>fetch a whole order (queries/s)</td>
+<td style="text-align: right;"><strong>144.9k</strong></td>
+<td style="text-align: right;">23.4k</td>
+<td style="text-align: right;">131.7k</td>
+<td style="text-align: right;">317.1k</td>
+<td style="text-align: right;">412.3k</td>
+<td style="text-align: right;">518.2</td>
+<td style="text-align: right;">510.2</td>
+<td style="text-align: right;">53.5k</td>
+<td style="text-align: right;">51.2k</td>
+</tr>
+<tr>
+<td>revenue by region (rows scanned/s)</td>
+<td style="text-align: right;">3.13M</td>
+<td style="text-align: right;"><strong>119.81M</strong></td>
+<td style="text-align: right;">18.21M</td>
+<td style="text-align: right;">2.22M</td>
+<td style="text-align: right;">2.22M</td>
+<td style="text-align: right;">104.01M</td>
+<td style="text-align: right;">82.44M</td>
+<td style="text-align: right;">4.41M</td>
+<td style="text-align: right;">4.42M</td>
+</tr>
+<tr>
+<td>revenue of shipped orders (rows scanned/s)</td>
+<td style="text-align: right;">2.95M</td>
+<td style="text-align: right;"><strong>107.64M</strong></td>
+<td style="text-align: right;">15.86M</td>
+<td style="text-align: right;">3.73M</td>
+<td style="text-align: right;">3.69M</td>
+<td style="text-align: right;">105.45M</td>
+<td style="text-align: right;">105.67M</td>
+<td style="text-align: right;">6.52M</td>
+<td style="text-align: right;">6.52M</td>
+</tr>
+</tbody>
+</table>
+<h3 id="time-series-suite-1000000-rows">Time-series suite, 1,000,000 rows<a class="headerlink" href="#time-series-suite-1000000-rows" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">SQLite 3.55.0</th>
+<th style="text-align: right;">DuckDB 2.0.1, 1 core</th>
+<th style="text-align: right;">DuckDB 2.0.1, 16 cores</th>
+<th style="text-align: right;">PostgreSQL 18.7, 1 core</th>
+<th style="text-align: right;">PostgreSQL 18.7, 16 cores</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ingest, 1,000 events a commit (rows/s)</td>
+<td style="text-align: right;"><strong>223.7k</strong></td>
+<td style="text-align: right;">172.2k</td>
+<td style="text-align: right;">296.2k</td>
+<td style="text-align: right;">3.7k</td>
+<td style="text-align: right;">2.7k</td>
+<td style="text-align: right;">87.7k</td>
+<td style="text-align: right;">88.4k</td>
+</tr>
+<tr>
+<td>ingest, a batch of 1,000 a commit (MapSQL's batch call) (rows/s)</td>
+<td style="text-align: right;"><strong>665.7k</strong></td>
+<td style="text-align: right;">454.3k</td>
+<td style="text-align: right;">396.5k</td>
+<td style="text-align: right;">289.5k</td>
+<td style="text-align: right;">301.2k</td>
+<td style="text-align: right;">240.2k</td>
+<td style="text-align: right;">248.6k</td>
+</tr>
+<tr>
+<td>average of the last 1% (queries/s)</td>
+<td style="text-align: right;">2.0k</td>
+<td style="text-align: right;"><strong>5.8k</strong></td>
+<td style="text-align: right;">2.0k</td>
+<td style="text-align: right;">1.6k</td>
+<td style="text-align: right;">1.5k</td>
+<td style="text-align: right;">1.3k</td>
+<td style="text-align: right;">1.3k</td>
+</tr>
+<tr>
+<td>average and alarms of a quarter (queries/s)</td>
+<td style="text-align: right;">103.2</td>
+<td style="text-align: right;"><strong>359.8</strong></td>
+<td style="text-align: right;">77.1</td>
+<td style="text-align: right;">777.7</td>
+<td style="text-align: right;">1.1k</td>
+<td style="text-align: right;">56.3</td>
+<td style="text-align: right;">56.3</td>
+</tr>
+<tr>
+<td>a quarter's events, peak and energy (queries/s)</td>
+<td style="text-align: right;">2.9k</td>
+<td style="text-align: right;"><strong>4.5k</strong></td>
+<td style="text-align: right;">60.4</td>
+<td style="text-align: right;">631.8</td>
+<td style="text-align: right;">957.8</td>
+<td style="text-align: right;">44.7</td>
+<td style="text-align: right;">44.4</td>
+</tr>
+<tr>
+<td>a quarter's report by sensor (queries/s)</td>
+<td style="text-align: right;">70.6</td>
+<td style="text-align: right;"><strong>194.6</strong></td>
+<td style="text-align: right;">16.0</td>
+<td style="text-align: right;">419.1</td>
+<td style="text-align: right;">438.1</td>
+<td style="text-align: right;">38.0</td>
+<td style="text-align: right;">38.0</td>
+</tr>
+<tr>
+<td>retention: delete the oldest tenth (rows/s)</td>
+<td style="text-align: right;">4.30M</td>
+<td style="text-align: right;"><strong>5.80M</strong></td>
+<td style="text-align: right;">1.41M</td>
+<td style="text-align: right;">2.13M</td>
+<td style="text-align: right;">2.24M</td>
+<td style="text-align: right;">1.46M</td>
+<td style="text-align: right;">1.03M</td>
+</tr>
+</tbody>
+</table>
+<h2 id="a-social-network">A social network<a class="headerlink" href="#a-social-network" title="Permanent link">&para;</a></h2>
+<p><code>tools/perf/realdata/social.py</code> builds a social network from Super User's dump: users, posts,
+comments, follows drawn from who answers whom, likes, tags and notifications, with the indexes an
+application would make. <strong>social</strong> has 1.57M users, 1.2M posts, 1.8M comments, 11.6M follows,
+3.5M likes and 4.7M notifications; <strong>social3</strong> (<code>--copies 3</code>) three times that: 4.7M users, 3.6M
+posts, 5.4M comments, 34.7M follows, 10.6M likes and 14.2M notifications.
+Reads run with parameters sampled from the data; each write runs once and is undone, so every
+engine sees the same rows. Times are per execution, the best of three runs.</p>
+<h3 id="social3-three-times-the-size">social3 (three times the size)<a class="headerlink" href="#social3-three-times-the-size" title="Permanent link">&para;</a></h3>
+<p><strong>1 core</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">SQLite</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a user's profile</td>
+<td style="text-align: right;">2.8 µs</td>
+<td style="text-align: right;">5.7 µs</td>
+<td style="text-align: right;">2.3 µs</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">329 µs</td>
+<td style="text-align: right;">1.21x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's home feed</td>
+<td style="text-align: right;">406 µs</td>
+<td style="text-align: right;">861 µs</td>
+<td style="text-align: right;">3.9 ms</td>
+<td style="text-align: right;">2.8 ms</td>
+<td style="text-align: right;">127.5 ms</td>
+<td style="text-align: right;"><strong>6.90x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's timeline</td>
+<td style="text-align: right;">4.3 µs</td>
+<td style="text-align: right;">8.0 µs</td>
+<td style="text-align: right;">4.8 µs</td>
+<td style="text-align: right;">14 µs</td>
+<td style="text-align: right;">4.8 ms</td>
+<td style="text-align: right;"><strong>1.11x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's thread</td>
+<td style="text-align: right;">11 µs</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">8.5 µs</td>
+<td style="text-align: right;">20 µs</td>
+<td style="text-align: right;">3.3 ms</td>
+<td style="text-align: right;">1.24x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's likes, and the viewer's</td>
+<td style="text-align: right;">3.4 µs</td>
+<td style="text-align: right;">3.4 µs</td>
+<td style="text-align: right;">3.0 µs</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">1.5 ms</td>
+<td style="text-align: right;">1.15x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>who liked a post, latest 20</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">21 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">25 µs</td>
+<td style="text-align: right;">17.8 ms</td>
+<td style="text-align: right;">1.15x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's latest followers</td>
+<td style="text-align: right;">100 µs</td>
+<td style="text-align: right;">159 µs</td>
+<td style="text-align: right;">86 µs</td>
+<td style="text-align: right;">158 µs</td>
+<td style="text-align: right;">91.4 ms</td>
+<td style="text-align: right;">1.17x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>unread notifications</td>
+<td style="text-align: right;">46 µs</td>
+<td style="text-align: right;">197 µs</td>
+<td style="text-align: right;">45 µs</td>
+<td style="text-align: right;">54 µs</td>
+<td style="text-align: right;">1.9 ms</td>
+<td style="text-align: right;">1.01x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a tag's latest posts</td>
+<td style="text-align: right;">110 µs</td>
+<td style="text-align: right;">203 µs</td>
+<td style="text-align: right;">46 µs</td>
+<td style="text-align: right;">66 µs</td>
+<td style="text-align: right;">169.2 ms</td>
+<td style="text-align: right;">2.40x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>who to follow (friends of friends)</td>
+<td style="text-align: right;">119 µs</td>
+<td style="text-align: right;">121 µs</td>
+<td style="text-align: right;">126 µs</td>
+<td style="text-align: right;">417 µs</td>
+<td style="text-align: right;">11.6 ms</td>
+<td style="text-align: right;"><strong>1.05x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this week</td>
+<td style="text-align: right;">50 µs</td>
+<td style="text-align: right;">672 µs</td>
+<td style="text-align: right;">5.0 ms</td>
+<td style="text-align: right;">337 µs</td>
+<td style="text-align: right;">3.2 ms</td>
+<td style="text-align: right;"><strong>6.74x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this month</td>
+<td style="text-align: right;">2.5 ms</td>
+<td style="text-align: right;">5.4 ms</td>
+<td style="text-align: right;">5.2 ms</td>
+<td style="text-align: right;">3.3 ms</td>
+<td style="text-align: right;">6.7 ms</td>
+<td style="text-align: right;"><strong>1.31x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>most followed users</td>
+<td style="text-align: right;">335.6 ms</td>
+<td style="text-align: right;">101.8 ms</td>
+<td style="text-align: right;">163.2 ms</td>
+<td style="text-align: right;">394.0 ms</td>
+<td style="text-align: right;">11.3 ms</td>
+<td style="text-align: right;">9.04x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a new post</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">1.4 ms</td>
+<td style="text-align: right;">1.7 ms</td>
+<td style="text-align: right;">903 µs</td>
+<td style="text-align: right;">3.2 ms</td>
+<td style="text-align: right;">1.19x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a like</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">1.6 ms</td>
+<td style="text-align: right;">1.7 ms</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">4.0 ms</td>
+<td style="text-align: right;">1.09x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a follow</td>
+<td style="text-align: right;">1.4 ms</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">5.6 ms</td>
+<td style="text-align: right;">1.09x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a comment and its notification</td>
+<td style="text-align: right;">1.5 ms</td>
+<td style="text-align: right;">2.0 ms</td>
+<td style="text-align: right;">1.9 ms</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">5.1 ms</td>
+<td style="text-align: right;">1.12x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>mark notifications read</td>
+<td style="text-align: right;">2.0 ms</td>
+<td style="text-align: right;">2.5 ms</td>
+<td style="text-align: right;">3.9 ms</td>
+<td style="text-align: right;">1.4 ms</td>
+<td style="text-align: right;">3.0 ms</td>
+<td style="text-align: right;">1.44x slower</td>
+<td>(a write)</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 5 of 18 queries at 1 core.</p>
+<p><strong>16 cores</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a user's profile</td>
+<td style="text-align: right;">2.5 µs</td>
+<td style="text-align: right;">4.2 µs</td>
+<td style="text-align: right;">12 µs</td>
+<td style="text-align: right;">346 µs</td>
+<td style="text-align: right;"><strong>4.69x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's home feed</td>
+<td style="text-align: right;">405 µs</td>
+<td style="text-align: right;">922 µs</td>
+<td style="text-align: right;">2.8 ms</td>
+<td style="text-align: right;">23.5 ms</td>
+<td style="text-align: right;"><strong>6.86x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's timeline</td>
+<td style="text-align: right;">4.3 µs</td>
+<td style="text-align: right;">7.7 µs</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">4.3 ms</td>
+<td style="text-align: right;"><strong>3.43x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's thread</td>
+<td style="text-align: right;">11 µs</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">20 µs</td>
+<td style="text-align: right;">2.2 ms</td>
+<td style="text-align: right;"><strong>1.91x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's likes, and the viewer's</td>
+<td style="text-align: right;">3.3 µs</td>
+<td style="text-align: right;">3.5 µs</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;"><strong>4.48x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>who liked a post, latest 20</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">22 µs</td>
+<td style="text-align: right;">25 µs</td>
+<td style="text-align: right;">4.4 ms</td>
+<td style="text-align: right;"><strong>1.67x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's latest followers</td>
+<td style="text-align: right;">103 µs</td>
+<td style="text-align: right;">160 µs</td>
+<td style="text-align: right;">159 µs</td>
+<td style="text-align: right;">12.6 ms</td>
+<td style="text-align: right;"><strong>1.55x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>unread notifications</td>
+<td style="text-align: right;">43 µs</td>
+<td style="text-align: right;">196 µs</td>
+<td style="text-align: right;">54 µs</td>
+<td style="text-align: right;">2.2 ms</td>
+<td style="text-align: right;"><strong>1.26x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a tag's latest posts</td>
+<td style="text-align: right;">109 µs</td>
+<td style="text-align: right;">191 µs</td>
+<td style="text-align: right;">67 µs</td>
+<td style="text-align: right;">25.3 ms</td>
+<td style="text-align: right;">1.64x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>who to follow (friends of friends)</td>
+<td style="text-align: right;">116 µs</td>
+<td style="text-align: right;">128 µs</td>
+<td style="text-align: right;">432 µs</td>
+<td style="text-align: right;">4.4 ms</td>
+<td style="text-align: right;"><strong>3.72x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this week</td>
+<td style="text-align: right;">53 µs</td>
+<td style="text-align: right;">147 µs</td>
+<td style="text-align: right;">543 µs</td>
+<td style="text-align: right;">4.5 ms</td>
+<td style="text-align: right;"><strong>10.25x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this month</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">5.5 ms</td>
+<td style="text-align: right;">3.2 ms</td>
+<td style="text-align: right;">4.2 ms</td>
+<td style="text-align: right;"><strong>1.80x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>most followed users</td>
+<td style="text-align: right;">335.6 ms</td>
+<td style="text-align: right;">18.9 ms</td>
+<td style="text-align: right;">113.2 ms</td>
+<td style="text-align: right;">7.6 ms</td>
+<td style="text-align: right;">2.49x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a new post</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">736 µs</td>
+<td style="text-align: right;">3.0 ms</td>
+<td style="text-align: right;">1.48x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a like</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">1.4 ms</td>
+<td style="text-align: right;">726 µs</td>
+<td style="text-align: right;">3.7 ms</td>
+<td style="text-align: right;">1.76x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a follow</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">883 µs</td>
+<td style="text-align: right;">4.5 ms</td>
+<td style="text-align: right;">1.33x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a comment and its notification</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">1.5 ms</td>
+<td style="text-align: right;">898 µs</td>
+<td style="text-align: right;">4.4 ms</td>
+<td style="text-align: right;">1.39x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>mark notifications read</td>
+<td style="text-align: right;">2.3 ms</td>
+<td style="text-align: right;">2.0 ms</td>
+<td style="text-align: right;">949 µs</td>
+<td style="text-align: right;">3.6 ms</td>
+<td style="text-align: right;">2.15x slower</td>
+<td>(a write)</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 11 of 18 queries at 16 cores.</p>
+<p>Loading social3 (seconds):</p>
+<table>
+<thead>
+<tr>
+<th>Engine</th>
+<th style="text-align: right;">Load (s)</th>
+<th style="text-align: right;">of which indexes (s)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MapSQL row</td>
+<td style="text-align: right;">257</td>
+<td style="text-align: right;">77</td>
+</tr>
+<tr>
+<td>MapSQL column</td>
+<td style="text-align: right;">287</td>
+<td style="text-align: right;">76</td>
+</tr>
+<tr>
+<td>SQLite</td>
+<td style="text-align: right;">165</td>
+<td style="text-align: right;">64</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td style="text-align: right;">147</td>
+<td style="text-align: right;">64</td>
+</tr>
+<tr>
+<td>DuckDB</td>
+<td style="text-align: right;">178</td>
+<td style="text-align: right;">18</td>
+</tr>
+</tbody>
+</table>
+<h3 id="social">social<a class="headerlink" href="#social" title="Permanent link">&para;</a></h3>
+<p><strong>1 core</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">SQLite</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a user's profile</td>
+<td style="text-align: right;">2.3 µs</td>
+<td style="text-align: right;">4.8 µs</td>
+<td style="text-align: right;">2.4 µs</td>
+<td style="text-align: right;">12 µs</td>
+<td style="text-align: right;">336 µs</td>
+<td style="text-align: right;"><strong>1.04x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's home feed</td>
+<td style="text-align: right;">414 µs</td>
+<td style="text-align: right;">899 µs</td>
+<td style="text-align: right;">4.3 ms</td>
+<td style="text-align: right;">2.7 ms</td>
+<td style="text-align: right;">53.7 ms</td>
+<td style="text-align: right;"><strong>6.48x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's timeline</td>
+<td style="text-align: right;">4.0 µs</td>
+<td style="text-align: right;">7.2 µs</td>
+<td style="text-align: right;">4.6 µs</td>
+<td style="text-align: right;">14 µs</td>
+<td style="text-align: right;">4.7 ms</td>
+<td style="text-align: right;"><strong>1.16x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's thread</td>
+<td style="text-align: right;">9.1 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">7.2 µs</td>
+<td style="text-align: right;">20 µs</td>
+<td style="text-align: right;">3.2 ms</td>
+<td style="text-align: right;">1.25x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's likes, and the viewer's</td>
+<td style="text-align: right;">3.1 µs</td>
+<td style="text-align: right;">3.1 µs</td>
+<td style="text-align: right;">2.6 µs</td>
+<td style="text-align: right;">15 µs</td>
+<td style="text-align: right;">1.5 ms</td>
+<td style="text-align: right;">1.16x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>who liked a post, latest 20</td>
+<td style="text-align: right;">12 µs</td>
+<td style="text-align: right;">17 µs</td>
+<td style="text-align: right;">11 µs</td>
+<td style="text-align: right;">23 µs</td>
+<td style="text-align: right;">6.5 ms</td>
+<td style="text-align: right;">1.11x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's latest followers</td>
+<td style="text-align: right;">85 µs</td>
+<td style="text-align: right;">135 µs</td>
+<td style="text-align: right;">85 µs</td>
+<td style="text-align: right;">159 µs</td>
+<td style="text-align: right;">40.6 ms</td>
+<td style="text-align: right;">1.01x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>unread notifications</td>
+<td style="text-align: right;">37 µs</td>
+<td style="text-align: right;">157 µs</td>
+<td style="text-align: right;">42 µs</td>
+<td style="text-align: right;">52 µs</td>
+<td style="text-align: right;">1.5 ms</td>
+<td style="text-align: right;"><strong>1.12x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a tag's latest posts</td>
+<td style="text-align: right;">35 µs</td>
+<td style="text-align: right;">60 µs</td>
+<td style="text-align: right;">36 µs</td>
+<td style="text-align: right;">52 µs</td>
+<td style="text-align: right;">28.9 ms</td>
+<td style="text-align: right;"><strong>1.02x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>who to follow (friends of friends)</td>
+<td style="text-align: right;">112 µs</td>
+<td style="text-align: right;">114 µs</td>
+<td style="text-align: right;">122 µs</td>
+<td style="text-align: right;">282 µs</td>
+<td style="text-align: right;">3.5 ms</td>
+<td style="text-align: right;"><strong>1.09x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this week</td>
+<td style="text-align: right;">27 µs</td>
+<td style="text-align: right;">47 µs</td>
+<td style="text-align: right;">4.0 ms</td>
+<td style="text-align: right;">430 µs</td>
+<td style="text-align: right;">867 µs</td>
+<td style="text-align: right;"><strong>15.93x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this month</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">3.8 ms</td>
+<td style="text-align: right;">4.2 ms</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">4.2 ms</td>
+<td style="text-align: right;">1.49x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>most followed users</td>
+<td style="text-align: right;">112.8 ms</td>
+<td style="text-align: right;">35.1 ms</td>
+<td style="text-align: right;">53.6 ms</td>
+<td style="text-align: right;">141.4 ms</td>
+<td style="text-align: right;">7.1 ms</td>
+<td style="text-align: right;">4.93x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a new post</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">829 µs</td>
+<td style="text-align: right;">3.1 ms</td>
+<td style="text-align: right;">1.32x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a like</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">1.0 ms</td>
+<td style="text-align: right;">3.7 ms</td>
+<td style="text-align: right;">1.14x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a follow</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">1.7 ms</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">4.7 ms</td>
+<td style="text-align: right;">1.00x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a comment and its notification</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">1.2 ms</td>
+<td style="text-align: right;">4.0 ms</td>
+<td style="text-align: right;">1.01x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>mark notifications read</td>
+<td style="text-align: right;">1.5 ms</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">2.0 ms</td>
+<td style="text-align: right;">873 µs</td>
+<td style="text-align: right;">2.8 ms</td>
+<td style="text-align: right;">1.72x slower</td>
+<td>(a write)</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 7 of 18 queries at 1 core.</p>
+<p><strong>16 cores</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a user's profile</td>
+<td style="text-align: right;">2.2 µs</td>
+<td style="text-align: right;">3.7 µs</td>
+<td style="text-align: right;">11 µs</td>
+<td style="text-align: right;">348 µs</td>
+<td style="text-align: right;"><strong>5.08x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's home feed</td>
+<td style="text-align: right;">412 µs</td>
+<td style="text-align: right;">852 µs</td>
+<td style="text-align: right;">2.7 ms</td>
+<td style="text-align: right;">17.0 ms</td>
+<td style="text-align: right;"><strong>6.49x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's timeline</td>
+<td style="text-align: right;">5.5 µs</td>
+<td style="text-align: right;">6.6 µs</td>
+<td style="text-align: right;">14 µs</td>
+<td style="text-align: right;">4.2 ms</td>
+<td style="text-align: right;"><strong>2.56x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's thread</td>
+<td style="text-align: right;">9.2 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">20 µs</td>
+<td style="text-align: right;">2.2 ms</td>
+<td style="text-align: right;"><strong>2.16x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's likes, and the viewer's</td>
+<td style="text-align: right;">3.0 µs</td>
+<td style="text-align: right;">3.0 µs</td>
+<td style="text-align: right;">14 µs</td>
+<td style="text-align: right;">1.7 ms</td>
+<td style="text-align: right;"><strong>4.89x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>who liked a post, latest 20</td>
+<td style="text-align: right;">12 µs</td>
+<td style="text-align: right;">17 µs</td>
+<td style="text-align: right;">23 µs</td>
+<td style="text-align: right;">3.2 ms</td>
+<td style="text-align: right;"><strong>1.95x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's latest followers</td>
+<td style="text-align: right;">85 µs</td>
+<td style="text-align: right;">134 µs</td>
+<td style="text-align: right;">167 µs</td>
+<td style="text-align: right;">10.0 ms</td>
+<td style="text-align: right;"><strong>1.96x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>unread notifications</td>
+<td style="text-align: right;">36 µs</td>
+<td style="text-align: right;">155 µs</td>
+<td style="text-align: right;">53 µs</td>
+<td style="text-align: right;">2.0 ms</td>
+<td style="text-align: right;"><strong>1.47x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a tag's latest posts</td>
+<td style="text-align: right;">35 µs</td>
+<td style="text-align: right;">58 µs</td>
+<td style="text-align: right;">54 µs</td>
+<td style="text-align: right;">11.4 ms</td>
+<td style="text-align: right;"><strong>1.55x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>who to follow (friends of friends)</td>
+<td style="text-align: right;">111 µs</td>
+<td style="text-align: right;">116 µs</td>
+<td style="text-align: right;">294 µs</td>
+<td style="text-align: right;">2.7 ms</td>
+<td style="text-align: right;"><strong>2.63x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this week</td>
+<td style="text-align: right;">28 µs</td>
+<td style="text-align: right;">47 µs</td>
+<td style="text-align: right;">245 µs</td>
+<td style="text-align: right;">859 µs</td>
+<td style="text-align: right;"><strong>8.75x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>trending tags this month</td>
+<td style="text-align: right;">615 µs</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">1.8 ms</td>
+<td style="text-align: right;">2.5 ms</td>
+<td style="text-align: right;"><strong>2.96x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>most followed users</td>
+<td style="text-align: right;">112.9 ms</td>
+<td style="text-align: right;">20.7 ms</td>
+<td style="text-align: right;">50.5 ms</td>
+<td style="text-align: right;">14.9 ms</td>
+<td style="text-align: right;">1.39x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a new post</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">998 µs</td>
+<td style="text-align: right;">725 µs</td>
+<td style="text-align: right;">3.0 ms</td>
+<td style="text-align: right;">1.38x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a like</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">735 µs</td>
+<td style="text-align: right;">3.0 ms</td>
+<td style="text-align: right;">1.50x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a follow</td>
+<td style="text-align: right;">921 µs</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">773 µs</td>
+<td style="text-align: right;">3.9 ms</td>
+<td style="text-align: right;">1.19x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>a comment and its notification</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">1.1 ms</td>
+<td style="text-align: right;">851 µs</td>
+<td style="text-align: right;">3.3 ms</td>
+<td style="text-align: right;">1.24x slower</td>
+<td>(a write)</td>
+</tr>
+<tr>
+<td>mark notifications read</td>
+<td style="text-align: right;">1.4 ms</td>
+<td style="text-align: right;">1.7 ms</td>
+<td style="text-align: right;">807 µs</td>
+<td style="text-align: right;">3.1 ms</td>
+<td style="text-align: right;">1.78x slower</td>
+<td>(a write)</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 12 of 18 queries at 16 cores.</p>
+<h2 id="super-user">Super User<a class="headerlink" href="#super-user" title="Permanent link">&para;</a></h2>
+<p>Super User's public dump (Stack Exchange, CC BY-SA): 1.57M users, 1.25M posts, 1.9M comments,
+5.4M votes, 2.3M badges and 3.6M history entries. Lookups, a user's posts, a question's answers, votes by type, top tags, and an update.
+A warming pass ran first; times are the best of three.</p>
+<p><strong>1 core</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">SQLite</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a user by id</td>
+<td style="text-align: right;">2.4 µs</td>
+<td style="text-align: right;">3.8 µs</td>
+<td style="text-align: right;">2.3 µs</td>
+<td style="text-align: right;">12 µs</td>
+<td style="text-align: right;">327 µs</td>
+<td style="text-align: right;">1.05x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's top posts</td>
+<td style="text-align: right;">4.2 µs</td>
+<td style="text-align: right;">5.9 µs</td>
+<td style="text-align: right;">4.5 µs</td>
+<td style="text-align: right;">23 µs</td>
+<td style="text-align: right;">4.1 ms</td>
+<td style="text-align: right;"><strong>1.07x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a question's answers</td>
+<td style="text-align: right;">3.3 µs</td>
+<td style="text-align: right;">4.4 µs</td>
+<td style="text-align: right;">2.8 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">546 µs</td>
+<td style="text-align: right;">1.16x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's comments</td>
+<td style="text-align: right;">3.6 µs</td>
+<td style="text-align: right;">4.5 µs</td>
+<td style="text-align: right;">2.9 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">565 µs</td>
+<td style="text-align: right;">1.24x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's badges</td>
+<td style="text-align: right;">3.5 µs</td>
+<td style="text-align: right;">3.9 µs</td>
+<td style="text-align: right;">3.5 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">525 µs</td>
+<td style="text-align: right;"><strong>1.01x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's votes by type</td>
+<td style="text-align: right;">2.8 µs</td>
+<td style="text-align: right;">2.6 µs</td>
+<td style="text-align: right;">2.7 µs</td>
+<td style="text-align: right;">14 µs</td>
+<td style="text-align: right;">504 µs</td>
+<td style="text-align: right;"><strong>1.06x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>top tags</td>
+<td style="text-align: right;">387 µs</td>
+<td style="text-align: right;">208 µs</td>
+<td style="text-align: right;">254 µs</td>
+<td style="text-align: right;">911 µs</td>
+<td style="text-align: right;">559 µs</td>
+<td style="text-align: right;"><strong>1.22x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>top users by reputation</td>
+<td style="text-align: right;">142.5 ms</td>
+<td style="text-align: right;">35.0 ms</td>
+<td style="text-align: right;">74.9 ms</td>
+<td style="text-align: right;">142.4 ms</td>
+<td style="text-align: right;">5.7 ms</td>
+<td style="text-align: right;">6.12x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>questions per year</td>
+<td style="text-align: right;">178.7 ms</td>
+<td style="text-align: right;">33.5 ms</td>
+<td style="text-align: right;">164.4 ms</td>
+<td style="text-align: right;">211.1 ms</td>
+<td style="text-align: right;">49.7 ms</td>
+<td style="text-align: right;"><strong>1.48x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>unanswered questions</td>
+<td style="text-align: right;">157.8 ms</td>
+<td style="text-align: right;">20.4 ms</td>
+<td style="text-align: right;">103.1 ms</td>
+<td style="text-align: right;">188.2 ms</td>
+<td style="text-align: right;">3.6 ms</td>
+<td style="text-align: right;">5.61x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>votes by type</td>
+<td style="text-align: right;">154.9 ms</td>
+<td style="text-align: right;">41.1 ms</td>
+<td style="text-align: right;">918.5 ms</td>
+<td style="text-align: right;">330.1 ms</td>
+<td style="text-align: right;">27.7 ms</td>
+<td style="text-align: right;">1.48x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>most common badges</td>
+<td style="text-align: right;">104.1 ms</td>
+<td style="text-align: right;">36.2 ms</td>
+<td style="text-align: right;">302.1 ms</td>
+<td style="text-align: right;">176.2 ms</td>
+<td style="text-align: right;">6.0 ms</td>
+<td style="text-align: right;">6.07x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>top answerers</td>
+<td style="text-align: right;">450.6 ms</td>
+<td style="text-align: right;">215.5 ms</td>
+<td style="text-align: right;">873.5 ms</td>
+<td style="text-align: right;">777.1 ms</td>
+<td style="text-align: right;">123.8 ms</td>
+<td style="text-align: right;">1.74x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>self-answered accepted questions</td>
+<td style="text-align: right;">335.7 ms</td>
+<td style="text-align: right;">76.8 ms</td>
+<td style="text-align: right;">228.2 ms</td>
+<td style="text-align: right;">484.0 ms</td>
+<td style="text-align: right;">53.9 ms</td>
+<td style="text-align: right;">1.42x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>comments per user, top 20</td>
+<td style="text-align: right;">152.2 ms</td>
+<td style="text-align: right;">44.5 ms</td>
+<td style="text-align: right;">621.7 ms</td>
+<td style="text-align: right;">314.7 ms</td>
+<td style="text-align: right;">26.3 ms</td>
+<td style="text-align: right;">1.69x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>bump a user's views</td>
+<td style="text-align: right;">601 µs</td>
+<td style="text-align: right;">639 µs</td>
+<td style="text-align: right;">1.5 ms</td>
+<td style="text-align: right;">586 µs</td>
+<td style="text-align: right;">2.6 ms</td>
+<td style="text-align: right;">1.03x slower</td>
+<td>differ: different row counts</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 5 of 16 queries at 1 core.</p>
+<p><strong>16 cores</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a user by id</td>
+<td style="text-align: right;">2.2 µs</td>
+<td style="text-align: right;">3.6 µs</td>
+<td style="text-align: right;">11 µs</td>
+<td style="text-align: right;">338 µs</td>
+<td style="text-align: right;"><strong>4.98x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's top posts</td>
+<td style="text-align: right;">4.1 µs</td>
+<td style="text-align: right;">5.7 µs</td>
+<td style="text-align: right;">24 µs</td>
+<td style="text-align: right;">2.6 ms</td>
+<td style="text-align: right;"><strong>5.99x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a question's answers</td>
+<td style="text-align: right;">3.3 µs</td>
+<td style="text-align: right;">4.4 µs</td>
+<td style="text-align: right;">12 µs</td>
+<td style="text-align: right;">591 µs</td>
+<td style="text-align: right;"><strong>3.66x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's comments</td>
+<td style="text-align: right;">3.7 µs</td>
+<td style="text-align: right;">4.6 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">596 µs</td>
+<td style="text-align: right;"><strong>3.47x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a user's badges</td>
+<td style="text-align: right;">3.4 µs</td>
+<td style="text-align: right;">4.0 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">671 µs</td>
+<td style="text-align: right;"><strong>3.71x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>a post's votes by type</td>
+<td style="text-align: right;">2.9 µs</td>
+<td style="text-align: right;">2.6 µs</td>
+<td style="text-align: right;">13 µs</td>
+<td style="text-align: right;">577 µs</td>
+<td style="text-align: right;"><strong>4.87x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>top tags</td>
+<td style="text-align: right;">387 µs</td>
+<td style="text-align: right;">207 µs</td>
+<td style="text-align: right;">733 µs</td>
+<td style="text-align: right;">659 µs</td>
+<td style="text-align: right;"><strong>3.18x faster</strong></td>
+<td>same</td>
+</tr>
+<tr>
+<td>top users by reputation</td>
+<td style="text-align: right;">140.7 ms</td>
+<td style="text-align: right;">13.2 ms</td>
+<td style="text-align: right;">41.3 ms</td>
+<td style="text-align: right;">5.2 ms</td>
+<td style="text-align: right;">2.54x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>questions per year</td>
+<td style="text-align: right;">168.2 ms</td>
+<td style="text-align: right;">14.6 ms</td>
+<td style="text-align: right;">111.7 ms</td>
+<td style="text-align: right;">11.2 ms</td>
+<td style="text-align: right;">1.31x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>unanswered questions</td>
+<td style="text-align: right;">145.1 ms</td>
+<td style="text-align: right;">20.5 ms</td>
+<td style="text-align: right;">77.4 ms</td>
+<td style="text-align: right;">1.3 ms</td>
+<td style="text-align: right;">15.87x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>votes by type</td>
+<td style="text-align: right;">156.9 ms</td>
+<td style="text-align: right;">14.9 ms</td>
+<td style="text-align: right;">83.1 ms</td>
+<td style="text-align: right;">3.7 ms</td>
+<td style="text-align: right;">4.03x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>most common badges</td>
+<td style="text-align: right;">103.5 ms</td>
+<td style="text-align: right;">16.0 ms</td>
+<td style="text-align: right;">42.8 ms</td>
+<td style="text-align: right;">2.4 ms</td>
+<td style="text-align: right;">6.61x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>top answerers</td>
+<td style="text-align: right;">450.5 ms</td>
+<td style="text-align: right;">111.1 ms</td>
+<td style="text-align: right;">769.2 ms</td>
+<td style="text-align: right;">52.7 ms</td>
+<td style="text-align: right;">2.11x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>self-answered accepted questions</td>
+<td style="text-align: right;">364.2 ms</td>
+<td style="text-align: right;">26.6 ms</td>
+<td style="text-align: right;">178.2 ms</td>
+<td style="text-align: right;">20.1 ms</td>
+<td style="text-align: right;">1.32x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>comments per user, top 20</td>
+<td style="text-align: right;">145.7 ms</td>
+<td style="text-align: right;">26.6 ms</td>
+<td style="text-align: right;">140.9 ms</td>
+<td style="text-align: right;">6.4 ms</td>
+<td style="text-align: right;">4.19x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>bump a user's views</td>
+<td style="text-align: right;">652 µs</td>
+<td style="text-align: right;">658 µs</td>
+<td style="text-align: right;">589 µs</td>
+<td style="text-align: right;">2.5 ms</td>
+<td style="text-align: right;">1.11x slower</td>
+<td>differ: different row counts</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 7 of 16 queries at 16 cores.</p>
+<p>DuckDB reports 2,000 changed rows for "bump a user's views" where the other drivers report 0:
+how its C API counts an <code>UPDATE</code>, not a different answer.</p>
+<h2 id="tpc-h">TPC-H<a class="headerlink" href="#tpc-h" title="Permanent link">&para;</a></h2>
+<p>The 22 TPC-H queries, as DuckDB spells them with the specification's validation parameters, with
+only the keys indexed. Each engine had 300 s per query; "error" is a query stopped at that limit
+(at scale 1: SQLite on Q17, Q20 and Q22; PostgreSQL on Q17 at 16 cores and Q20, which run their
+correlated subqueries once per outer row). MapSQL finished every query, every answer the
+reference's.</p>
+<h3 id="scale-1-2027-01-01-on-300">Scale 1 (2027-01-01, on 3.0.0)<a class="headerlink" href="#scale-1-2027-01-01-on-300" title="Permanent link">&para;</a></h3>
+<p><strong>1 core</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">SQLite</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q1</td>
+<td style="text-align: right;">1.25 s</td>
+<td style="text-align: right;">721.9 ms</td>
+<td style="text-align: right;">3.00 s</td>
+<td style="text-align: right;">2.82 s</td>
+<td style="text-align: right;">83.6 ms</td>
+<td style="text-align: right;">8.64x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q2</td>
+<td style="text-align: right;">74.7 ms</td>
+<td style="text-align: right;">18.4 ms</td>
+<td style="text-align: right;">20.4 ms</td>
+<td style="text-align: right;">130.4 ms</td>
+<td style="text-align: right;">8.1 ms</td>
+<td style="text-align: right;">2.26x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q3</td>
+<td style="text-align: right;">608.0 ms</td>
+<td style="text-align: right;">161.7 ms</td>
+<td style="text-align: right;">436.5 ms</td>
+<td style="text-align: right;">385.4 ms</td>
+<td style="text-align: right;">41.8 ms</td>
+<td style="text-align: right;">3.87x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q4</td>
+<td style="text-align: right;">562.4 ms</td>
+<td style="text-align: right;">136.2 ms</td>
+<td style="text-align: right;">187.4 ms</td>
+<td style="text-align: right;">160.8 ms</td>
+<td style="text-align: right;">38.2 ms</td>
+<td style="text-align: right;">3.57x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q5</td>
+<td style="text-align: right;">639.5 ms</td>
+<td style="text-align: right;">207.8 ms</td>
+<td style="text-align: right;">536.8 ms</td>
+<td style="text-align: right;">210.8 ms</td>
+<td style="text-align: right;">45.4 ms</td>
+<td style="text-align: right;">4.58x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q6</td>
+<td style="text-align: right;">453.0 ms</td>
+<td style="text-align: right;">129.0 ms</td>
+<td style="text-align: right;">551.2 ms</td>
+<td style="text-align: right;">356.6 ms</td>
+<td style="text-align: right;">23.4 ms</td>
+<td style="text-align: right;">5.52x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q7</td>
+<td style="text-align: right;">616.7 ms</td>
+<td style="text-align: right;">175.4 ms</td>
+<td style="text-align: right;">3.50 s</td>
+<td style="text-align: right;">331.5 ms</td>
+<td style="text-align: right;">47.1 ms</td>
+<td style="text-align: right;">3.72x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q8</td>
+<td style="text-align: right;">631.8 ms</td>
+<td style="text-align: right;">158.4 ms</td>
+<td style="text-align: right;">709.2 ms</td>
+<td style="text-align: right;">388.3 ms</td>
+<td style="text-align: right;">41.6 ms</td>
+<td style="text-align: right;">3.81x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q9</td>
+<td style="text-align: right;">996.3 ms</td>
+<td style="text-align: right;">468.3 ms</td>
+<td style="text-align: right;">1.69 s</td>
+<td style="text-align: right;">1.24 s</td>
+<td style="text-align: right;">145.0 ms</td>
+<td style="text-align: right;">3.23x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q10</td>
+<td style="text-align: right;">679.7 ms</td>
+<td style="text-align: right;">234.8 ms</td>
+<td style="text-align: right;">856.0 ms</td>
+<td style="text-align: right;">560.7 ms</td>
+<td style="text-align: right;">73.1 ms</td>
+<td style="text-align: right;">3.21x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q11</td>
+<td style="text-align: right;">126.9 ms</td>
+<td style="text-align: right;">37.8 ms</td>
+<td style="text-align: right;">453.8 ms</td>
+<td style="text-align: right;">102.8 ms</td>
+<td style="text-align: right;">12.5 ms</td>
+<td style="text-align: right;">3.03x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q12</td>
+<td style="text-align: right;">765.5 ms</td>
+<td style="text-align: right;">288.7 ms</td>
+<td style="text-align: right;">949.5 ms</td>
+<td style="text-align: right;">671.7 ms</td>
+<td style="text-align: right;">46.2 ms</td>
+<td style="text-align: right;">6.25x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q13</td>
+<td style="text-align: right;">518.6 ms</td>
+<td style="text-align: right;">415.9 ms</td>
+<td style="text-align: right;">4.50 s</td>
+<td style="text-align: right;">572.9 ms</td>
+<td style="text-align: right;">148.5 ms</td>
+<td style="text-align: right;">2.80x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q14</td>
+<td style="text-align: right;">478.8 ms</td>
+<td style="text-align: right;">115.3 ms</td>
+<td style="text-align: right;">587.2 ms</td>
+<td style="text-align: right;">362.0 ms</td>
+<td style="text-align: right;">30.9 ms</td>
+<td style="text-align: right;">3.74x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q15</td>
+<td style="text-align: right;">909.6 ms</td>
+<td style="text-align: right;">205.1 ms</td>
+<td style="text-align: right;">532.9 ms</td>
+<td style="text-align: right;">367.8 ms</td>
+<td style="text-align: right;">26.8 ms</td>
+<td style="text-align: right;">7.66x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q16</td>
+<td style="text-align: right;">135.5 ms</td>
+<td style="text-align: right;">86.0 ms</td>
+<td style="text-align: right;">98.6 ms</td>
+<td style="text-align: right;">239.6 ms</td>
+<td style="text-align: right;">40.4 ms</td>
+<td style="text-align: right;">2.13x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q17</td>
+<td style="text-align: right;">709.8 ms</td>
+<td style="text-align: right;">123.8 ms</td>
+<td style="text-align: right;">error</td>
+<td style="text-align: right;">867.20 s</td>
+<td style="text-align: right;">41.6 ms</td>
+<td style="text-align: right;">2.97x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q18</td>
+<td style="text-align: right;">1.17 s</td>
+<td style="text-align: right;">539.1 ms</td>
+<td style="text-align: right;">475.9 ms</td>
+<td style="text-align: right;">944.1 ms</td>
+<td style="text-align: right;">162.4 ms</td>
+<td style="text-align: right;">3.32x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q19</td>
+<td style="text-align: right;">845.3 ms</td>
+<td style="text-align: right;">326.8 ms</td>
+<td style="text-align: right;">710.1 ms</td>
+<td style="text-align: right;">550.2 ms</td>
+<td style="text-align: right;">31.6 ms</td>
+<td style="text-align: right;">10.35x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q20</td>
+<td style="text-align: right;">1.01 s</td>
+<td style="text-align: right;">564.0 ms</td>
+<td style="text-align: right;">error</td>
+<td style="text-align: right;">error</td>
+<td style="text-align: right;">48.8 ms</td>
+<td style="text-align: right;">11.55x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q21</td>
+<td style="text-align: right;">1.46 s</td>
+<td style="text-align: right;">422.2 ms</td>
+<td style="text-align: right;">1.67 s</td>
+<td style="text-align: right;">663.7 ms</td>
+<td style="text-align: right;">104.3 ms</td>
+<td style="text-align: right;">4.05x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q22</td>
+<td style="text-align: right;">105.7 ms</td>
+<td style="text-align: right;">39.3 ms</td>
+<td style="text-align: right;">error</td>
+<td style="text-align: right;">136.5 ms</td>
+<td style="text-align: right;">34.2 ms</td>
+<td style="text-align: right;">1.15x slower</td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 0 of 22 queries at 1 core.</p>
+<p><strong>16 cores</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q1</td>
+<td style="text-align: right;">1.25 s</td>
+<td style="text-align: right;">105.4 ms</td>
+<td style="text-align: right;">496.2 ms</td>
+<td style="text-align: right;">12.1 ms</td>
+<td style="text-align: right;">8.74x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q2</td>
+<td style="text-align: right;">73.8 ms</td>
+<td style="text-align: right;">11.3 ms</td>
+<td style="text-align: right;">129.5 ms</td>
+<td style="text-align: right;">9.5 ms</td>
+<td style="text-align: right;">1.18x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q3</td>
+<td style="text-align: right;">607.4 ms</td>
+<td style="text-align: right;">42.7 ms</td>
+<td style="text-align: right;">130.5 ms</td>
+<td style="text-align: right;">31.1 ms</td>
+<td style="text-align: right;">1.37x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q4</td>
+<td style="text-align: right;">566.1 ms</td>
+<td style="text-align: right;">42.7 ms</td>
+<td style="text-align: right;">58.4 ms</td>
+<td style="text-align: right;">16.3 ms</td>
+<td style="text-align: right;">2.62x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q5</td>
+<td style="text-align: right;">642.1 ms</td>
+<td style="text-align: right;">38.5 ms</td>
+<td style="text-align: right;">71.4 ms</td>
+<td style="text-align: right;">22.9 ms</td>
+<td style="text-align: right;">1.68x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q6</td>
+<td style="text-align: right;">464.3 ms</td>
+<td style="text-align: right;">40.1 ms</td>
+<td style="text-align: right;">87.3 ms</td>
+<td style="text-align: right;">4.1 ms</td>
+<td style="text-align: right;">9.70x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q7</td>
+<td style="text-align: right;">616.8 ms</td>
+<td style="text-align: right;">53.8 ms</td>
+<td style="text-align: right;">97.6 ms</td>
+<td style="text-align: right;">21.6 ms</td>
+<td style="text-align: right;">2.49x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q8</td>
+<td style="text-align: right;">628.4 ms</td>
+<td style="text-align: right;">52.4 ms</td>
+<td style="text-align: right;">91.8 ms</td>
+<td style="text-align: right;">16.3 ms</td>
+<td style="text-align: right;">3.21x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q9</td>
+<td style="text-align: right;">994.7 ms</td>
+<td style="text-align: right;">125.1 ms</td>
+<td style="text-align: right;">286.6 ms</td>
+<td style="text-align: right;">56.9 ms</td>
+<td style="text-align: right;">2.20x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q10</td>
+<td style="text-align: right;">680.9 ms</td>
+<td style="text-align: right;">97.4 ms</td>
+<td style="text-align: right;">179.7 ms</td>
+<td style="text-align: right;">27.8 ms</td>
+<td style="text-align: right;">3.50x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q11</td>
+<td style="text-align: right;">125.9 ms</td>
+<td style="text-align: right;">18.8 ms</td>
+<td style="text-align: right;">42.4 ms</td>
+<td style="text-align: right;">5.9 ms</td>
+<td style="text-align: right;">3.21x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q12</td>
+<td style="text-align: right;">769.6 ms</td>
+<td style="text-align: right;">74.6 ms</td>
+<td style="text-align: right;">133.9 ms</td>
+<td style="text-align: right;">18.4 ms</td>
+<td style="text-align: right;">4.06x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q13</td>
+<td style="text-align: right;">512.9 ms</td>
+<td style="text-align: right;">112.5 ms</td>
+<td style="text-align: right;">259.4 ms</td>
+<td style="text-align: right;">43.8 ms</td>
+<td style="text-align: right;">2.57x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q14</td>
+<td style="text-align: right;">478.5 ms</td>
+<td style="text-align: right;">38.9 ms</td>
+<td style="text-align: right;">96.5 ms</td>
+<td style="text-align: right;">12.8 ms</td>
+<td style="text-align: right;">3.03x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q15</td>
+<td style="text-align: right;">911.9 ms</td>
+<td style="text-align: right;">39.0 ms</td>
+<td style="text-align: right;">112.4 ms</td>
+<td style="text-align: right;">6.8 ms</td>
+<td style="text-align: right;">5.75x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q16</td>
+<td style="text-align: right;">136.3 ms</td>
+<td style="text-align: right;">80.4 ms</td>
+<td style="text-align: right;">88.2 ms</td>
+<td style="text-align: right;">37.1 ms</td>
+<td style="text-align: right;">2.17x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q17</td>
+<td style="text-align: right;">708.1 ms</td>
+<td style="text-align: right;">45.2 ms</td>
+<td style="text-align: right;">error</td>
+<td style="text-align: right;">13.9 ms</td>
+<td style="text-align: right;">3.26x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q18</td>
+<td style="text-align: right;">1.18 s</td>
+<td style="text-align: right;">431.6 ms</td>
+<td style="text-align: right;">1.23 s</td>
+<td style="text-align: right;">28.6 ms</td>
+<td style="text-align: right;">15.09x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q19</td>
+<td style="text-align: right;">847.1 ms</td>
+<td style="text-align: right;">76.9 ms</td>
+<td style="text-align: right;">129.2 ms</td>
+<td style="text-align: right;">14.6 ms</td>
+<td style="text-align: right;">5.25x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q20</td>
+<td style="text-align: right;">1.01 s</td>
+<td style="text-align: right;">546.6 ms</td>
+<td style="text-align: right;">error</td>
+<td style="text-align: right;">25.9 ms</td>
+<td style="text-align: right;">21.14x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q21</td>
+<td style="text-align: right;">1.47 s</td>
+<td style="text-align: right;">81.4 ms</td>
+<td style="text-align: right;">158.7 ms</td>
+<td style="text-align: right;">37.6 ms</td>
+<td style="text-align: right;">2.17x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q22</td>
+<td style="text-align: right;">103.1 ms</td>
+<td style="text-align: right;">21.6 ms</td>
+<td style="text-align: right;">48.8 ms</td>
+<td style="text-align: right;">29.8 ms</td>
+<td style="text-align: right;"><strong>1.38x faster</strong></td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 1 of 22 queries at 16 cores.</p>
+<h3 id="scale-10-2026-12-31-session-b-before-the-last-changes">Scale 10 (2026-12-31, session B, before the last changes)<a class="headerlink" href="#scale-10-2026-12-31-session-b-before-the-last-changes" title="Permanent link">&para;</a></h3>
+<p>Scale 10's 60 million lineitems in five engines need more disk than the benchmark machine has
+beside the social data, so this is session B's run from earlier the same day, before Part 10's
+changes (the server's sync thread, sorted index builds, parallel top-N, the time limit, the
+evaluator's fix and the hash seed). SQLite didn't finish about a third of the queries in 300 s
+at this scale.</p>
+<p><strong>1 core</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">SQLite</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q1</td>
+<td style="text-align: right;">20.15 s</td>
+<td style="text-align: right;">7.21 s</td>
+<td style="text-align: right;">43.19 s</td>
+<td style="text-align: right;">25.04 s</td>
+<td style="text-align: right;">841.7 ms</td>
+<td style="text-align: right;">8.57x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q2</td>
+<td style="text-align: right;">1.27 s</td>
+<td style="text-align: right;">278.1 ms</td>
+<td style="text-align: right;">211.4 ms</td>
+<td style="text-align: right;">1.82 s</td>
+<td style="text-align: right;">50.6 ms</td>
+<td style="text-align: right;">5.49x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q3</td>
+<td style="text-align: right;">19.23 s</td>
+<td style="text-align: right;">1.70 s</td>
+<td style="text-align: right;">25.62 s</td>
+<td style="text-align: right;">9.83 s</td>
+<td style="text-align: right;">473.5 ms</td>
+<td style="text-align: right;">3.60x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q4</td>
+<td style="text-align: right;">18.59 s</td>
+<td style="text-align: right;">1.44 s</td>
+<td style="text-align: right;">22.08 s</td>
+<td style="text-align: right;">7.03 s</td>
+<td style="text-align: right;">384.3 ms</td>
+<td style="text-align: right;">3.75x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q5</td>
+<td style="text-align: right;">19.64 s</td>
+<td style="text-align: right;">2.36 s</td>
+<td style="text-align: right;">57.85 s</td>
+<td style="text-align: right;">8.42 s</td>
+<td style="text-align: right;">453.9 ms</td>
+<td style="text-align: right;">5.19x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q6</td>
+<td style="text-align: right;">14.89 s</td>
+<td style="text-align: right;">1.09 s</td>
+<td style="text-align: right;">14.07 s</td>
+<td style="text-align: right;">3.26 s</td>
+<td style="text-align: right;">229.5 ms</td>
+<td style="text-align: right;">4.74x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q7</td>
+<td style="text-align: right;">19.18 s</td>
+<td style="text-align: right;">1.77 s</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">5.64 s</td>
+<td style="text-align: right;">476.9 ms</td>
+<td style="text-align: right;">3.71x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q8</td>
+<td style="text-align: right;">18.19 s</td>
+<td style="text-align: right;">1.69 s</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">5.54 s</td>
+<td style="text-align: right;">407.1 ms</td>
+<td style="text-align: right;">4.15x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q9</td>
+<td style="text-align: right;">24.97 s</td>
+<td style="text-align: right;">6.89 s</td>
+<td style="text-align: right;">46.83 s</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">1.94 s</td>
+<td style="text-align: right;">3.56x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q10</td>
+<td style="text-align: right;">18.17 s</td>
+<td style="text-align: right;">2.52 s</td>
+<td style="text-align: right;">27.38 s</td>
+<td style="text-align: right;">6.82 s</td>
+<td style="text-align: right;">816.2 ms</td>
+<td style="text-align: right;">3.09x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q11</td>
+<td style="text-align: right;">1.27 s</td>
+<td style="text-align: right;">381.2 ms</td>
+<td style="text-align: right;">5.49 s</td>
+<td style="text-align: right;">1.30 s</td>
+<td style="text-align: right;">66.9 ms</td>
+<td style="text-align: right;">5.70x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q12</td>
+<td style="text-align: right;">18.62 s</td>
+<td style="text-align: right;">2.96 s</td>
+<td style="text-align: right;">27.07 s</td>
+<td style="text-align: right;">5.96 s</td>
+<td style="text-align: right;">466.2 ms</td>
+<td style="text-align: right;">6.35x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q13</td>
+<td style="text-align: right;">6.69 s</td>
+<td style="text-align: right;">5.60 s</td>
+<td style="text-align: right;">62.09 s</td>
+<td style="text-align: right;">7.56 s</td>
+<td style="text-align: right;">1.76 s</td>
+<td style="text-align: right;">3.19x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q14</td>
+<td style="text-align: right;">15.30 s</td>
+<td style="text-align: right;">1.22 s</td>
+<td style="text-align: right;">18.67 s</td>
+<td style="text-align: right;">3.09 s</td>
+<td style="text-align: right;">380.8 ms</td>
+<td style="text-align: right;">3.19x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q15</td>
+<td style="text-align: right;">29.03 s</td>
+<td style="text-align: right;">2.14 s</td>
+<td style="text-align: right;">18.67 s</td>
+<td style="text-align: right;">3.80 s</td>
+<td style="text-align: right;">270.8 ms</td>
+<td style="text-align: right;">7.91x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q16</td>
+<td style="text-align: right;">1.65 s</td>
+<td style="text-align: right;">1.16 s</td>
+<td style="text-align: right;">1.15 s</td>
+<td style="text-align: right;">2.57 s</td>
+<td style="text-align: right;">262.2 ms</td>
+<td style="text-align: right;">4.43x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q17</td>
+<td style="text-align: right;">28.61 s</td>
+<td style="text-align: right;">1.26 s</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">411.4 ms</td>
+<td style="text-align: right;">3.06x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q18</td>
+<td style="text-align: right;">34.89 s</td>
+<td style="text-align: right;">6.01 s</td>
+<td style="text-align: right;">13.54 s</td>
+<td style="text-align: right;">34.26 s</td>
+<td style="text-align: right;">2.19 s</td>
+<td style="text-align: right;">2.74x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q19</td>
+<td style="text-align: right;">16.97 s</td>
+<td style="text-align: right;">4.59 s</td>
+<td style="text-align: right;">17.43 s</td>
+<td style="text-align: right;">4.97 s</td>
+<td style="text-align: right;">290.9 ms</td>
+<td style="text-align: right;">15.78x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q20</td>
+<td style="text-align: right;">21.95 s</td>
+<td style="text-align: right;">7.60 s</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">525.4 ms</td>
+<td style="text-align: right;">14.46x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q21</td>
+<td style="text-align: right;">47.65 s</td>
+<td style="text-align: right;">4.94 s</td>
+<td style="text-align: right;">34.16 s</td>
+<td style="text-align: right;">17.30 s</td>
+<td style="text-align: right;">1.18 s</td>
+<td style="text-align: right;">4.19x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q22</td>
+<td style="text-align: right;">1.10 s</td>
+<td style="text-align: right;">458.0 ms</td>
+<td style="text-align: right;">timed out</td>
+<td style="text-align: right;">3.89 s</td>
+<td style="text-align: right;">329.5 ms</td>
+<td style="text-align: right;">1.39x slower</td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 0 of 22 queries at 1 core.</p>
+<p><strong>16 cores</strong> (time per execution, best of the runs)</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th style="text-align: right;">MapSQL row</th>
+<th style="text-align: right;">MapSQL column</th>
+<th style="text-align: right;">PostgreSQL</th>
+<th style="text-align: right;">DuckDB</th>
+<th style="text-align: right;">MapSQL vs fastest rival</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q1</td>
+<td style="text-align: right;">21.11 s</td>
+<td style="text-align: right;">943.3 ms</td>
+<td style="text-align: right;">3.66 s</td>
+<td style="text-align: right;">98.6 ms</td>
+<td style="text-align: right;">9.57x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q2</td>
+<td style="text-align: right;">1.24 s</td>
+<td style="text-align: right;">124.6 ms</td>
+<td style="text-align: right;">1.65 s</td>
+<td style="text-align: right;">23.6 ms</td>
+<td style="text-align: right;">5.27x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q3</td>
+<td style="text-align: right;">19.21 s</td>
+<td style="text-align: right;">308.1 ms</td>
+<td style="text-align: right;">1.93 s</td>
+<td style="text-align: right;">94.4 ms</td>
+<td style="text-align: right;">3.26x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q4</td>
+<td style="text-align: right;">18.62 s</td>
+<td style="text-align: right;">265.0 ms</td>
+<td style="text-align: right;">4.32 s</td>
+<td style="text-align: right;">77.2 ms</td>
+<td style="text-align: right;">3.43x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q5</td>
+<td style="text-align: right;">19.53 s</td>
+<td style="text-align: right;">405.3 ms</td>
+<td style="text-align: right;">1.57 s</td>
+<td style="text-align: right;">91.4 ms</td>
+<td style="text-align: right;">4.44x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q6</td>
+<td style="text-align: right;">15.00 s</td>
+<td style="text-align: right;">156.3 ms</td>
+<td style="text-align: right;">770.8 ms</td>
+<td style="text-align: right;">29.9 ms</td>
+<td style="text-align: right;">5.23x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q7</td>
+<td style="text-align: right;">19.10 s</td>
+<td style="text-align: right;">302.1 ms</td>
+<td style="text-align: right;">1.44 s</td>
+<td style="text-align: right;">88.4 ms</td>
+<td style="text-align: right;">3.42x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q8</td>
+<td style="text-align: right;">19.32 s</td>
+<td style="text-align: right;">322.7 ms</td>
+<td style="text-align: right;">3.26 s</td>
+<td style="text-align: right;">101.3 ms</td>
+<td style="text-align: right;">3.19x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q9</td>
+<td style="text-align: right;">24.59 s</td>
+<td style="text-align: right;">5.68 s</td>
+<td style="text-align: right;">-</td>
+<td style="text-align: right;">246.4 ms</td>
+<td style="text-align: right;">23.06x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q10</td>
+<td style="text-align: right;">19.45 s</td>
+<td style="text-align: right;">939.5 ms</td>
+<td style="text-align: right;">2.14 s</td>
+<td style="text-align: right;">173.6 ms</td>
+<td style="text-align: right;">5.41x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q11</td>
+<td style="text-align: right;">1.27 s</td>
+<td style="text-align: right;">143.2 ms</td>
+<td style="text-align: right;">394.1 ms</td>
+<td style="text-align: right;">16.4 ms</td>
+<td style="text-align: right;">8.71x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q12</td>
+<td style="text-align: right;">18.93 s</td>
+<td style="text-align: right;">543.7 ms</td>
+<td style="text-align: right;">1.15 s</td>
+<td style="text-align: right;">74.5 ms</td>
+<td style="text-align: right;">7.30x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q13</td>
+<td style="text-align: right;">6.69 s</td>
+<td style="text-align: right;">1.65 s</td>
+<td style="text-align: right;">8.61 s</td>
+<td style="text-align: right;">245.5 ms</td>
+<td style="text-align: right;">6.71x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q14</td>
+<td style="text-align: right;">15.05 s</td>
+<td style="text-align: right;">240.7 ms</td>
+<td style="text-align: right;">945.3 ms</td>
+<td style="text-align: right;">89.2 ms</td>
+<td style="text-align: right;">2.70x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q15</td>
+<td style="text-align: right;">28.67 s</td>
+<td style="text-align: right;">444.0 ms</td>
+<td style="text-align: right;">1.07 s</td>
+<td style="text-align: right;">57.3 ms</td>
+<td style="text-align: right;">7.75x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q16</td>
+<td style="text-align: right;">1.62 s</td>
+<td style="text-align: right;">1.07 s</td>
+<td style="text-align: right;">710.5 ms</td>
+<td style="text-align: right;">85.6 ms</td>
+<td style="text-align: right;">12.45x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q17</td>
+<td style="text-align: right;">29.12 s</td>
+<td style="text-align: right;">198.3 ms</td>
+<td style="text-align: right;">-</td>
+<td style="text-align: right;">60.0 ms</td>
+<td style="text-align: right;">3.30x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q18</td>
+<td style="text-align: right;">34.91 s</td>
+<td style="text-align: right;">4.67 s</td>
+<td style="text-align: right;">16.02 s</td>
+<td style="text-align: right;">277.5 ms</td>
+<td style="text-align: right;">16.83x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q19</td>
+<td style="text-align: right;">17.14 s</td>
+<td style="text-align: right;">6.71 s</td>
+<td style="text-align: right;">1.19 s</td>
+<td style="text-align: right;">63.9 ms</td>
+<td style="text-align: right;">105.07x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q20</td>
+<td style="text-align: right;">21.90 s</td>
+<td style="text-align: right;">7.06 s</td>
+<td style="text-align: right;">-</td>
+<td style="text-align: right;">101.7 ms</td>
+<td style="text-align: right;">69.40x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q21</td>
+<td style="text-align: right;">47.78 s</td>
+<td style="text-align: right;">894.9 ms</td>
+<td style="text-align: right;">4.89 s</td>
+<td style="text-align: right;">178.1 ms</td>
+<td style="text-align: right;">5.02x slower</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Q22</td>
+<td style="text-align: right;">1.16 s</td>
+<td style="text-align: right;">177.1 ms</td>
+<td style="text-align: right;">606.6 ms</td>
+<td style="text-align: right;">70.4 ms</td>
+<td style="text-align: right;">2.52x slower</td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<p>MapSQL fastest on 0 of 22 queries at 16 cores.</p>
+<h2 id="each-binding-against-its-languages-sqlite">Each binding against its language's SQLite<a class="headerlink" href="#each-binding-against-its-languages-sqlite" title="Permanent link">&para;</a></h2>
+<p>The same Super User queries through each binding and the store that language usually uses:
+Python's <code>sqlite3</code>, better-sqlite3 for Node, mattn/go-sqlite3, rusqlite, and SQLite's C API from
+C++. Each cell is SQLite's time divided by MapSQL's (above 1×, in bold: MapSQL faster).</p>
+<table>
+<thead>
+<tr>
+<th>Language</th>
+<th style="text-align: right;">a user by id</th>
+<th style="text-align: right;">a post's comments</th>
+<th style="text-align: right;">a user's top posts</th>
+<th style="text-align: right;">votes by type</th>
+<th style="text-align: right;">bump a user's views</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>python</td>
+<td style="text-align: right;"><strong>1.18×</strong></td>
+<td style="text-align: right;"><strong>1.17×</strong></td>
+<td style="text-align: right;"><strong>1.68×</strong></td>
+<td style="text-align: right;"><strong>4.38×</strong></td>
+<td style="text-align: right;">0.98×</td>
+</tr>
+<tr>
+<td>javascript</td>
+<td style="text-align: right;">0.89×</td>
+<td style="text-align: right;"><strong>1.94×</strong></td>
+<td style="text-align: right;"><strong>2.75×</strong></td>
+<td style="text-align: right;"><strong>3.94×</strong></td>
+<td style="text-align: right;">0.98×</td>
+</tr>
+<tr>
+<td>go</td>
+<td style="text-align: right;"><strong>1.19×</strong></td>
+<td style="text-align: right;"><strong>1.01×</strong></td>
+<td style="text-align: right;"><strong>1.47×</strong></td>
+<td style="text-align: right;"><strong>4.26×</strong></td>
+<td style="text-align: right;"><strong>1.12×</strong></td>
+</tr>
+<tr>
+<td>rust</td>
+<td style="text-align: right;"><strong>1.51×</strong></td>
+<td style="text-align: right;"><strong>1.29×</strong></td>
+<td style="text-align: right;"><strong>2.24×</strong></td>
+<td style="text-align: right;"><strong>3.98×</strong></td>
+<td style="text-align: right;"><strong>1.25×</strong></td>
+</tr>
+<tr>
+<td>cpp</td>
+<td style="text-align: right;"><strong>1.68×</strong></td>
+<td style="text-align: right;"><strong>1.39×</strong></td>
+<td style="text-align: right;"><strong>2.29×</strong></td>
+<td style="text-align: right;"><strong>4.27×</strong></td>
+<td style="text-align: right;"><strong>1.18×</strong></td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../benchmarks/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Benchmarks">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Benchmarks
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../apps/" class="md-footer__link md-footer__link--next" aria-label="Next: Example apps">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Example apps
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.footer", "navigation.indexes", "search.highlight", "search.suggest", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.tooltips", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../javascripts/charts.js"></script>
+      
+    
+  </body>
+</html>

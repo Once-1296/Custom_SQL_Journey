@@ -1,0 +1,2504 @@
+[
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.00466,
+  "times": [
+   0.297976,
+   0.011838,
+   0.00466
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.657005,
+  "times": [
+   0.998093,
+   0.659677,
+   0.657005
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.005651,
+  "times": [
+   1.571556,
+   0.009655,
+   0.005651
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.011481,
+  "times": [
+   2.85095,
+   0.017378,
+   0.011481
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.029402,
+  "times": [
+   0.675578,
+   0.054632,
+   0.029402
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.692005,
+  "times": [
+   0.792102,
+   0.69263,
+   0.692005
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.004937,
+  "times": [
+   0.13269,
+   0.006037,
+   0.004937
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.008302,
+  "times": [
+   0.117045,
+   0.010499,
+   0.008302
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's profile",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.023164,
+  "times": [
+   0.065668,
+   0.023183,
+   0.023164
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 1.966001,
+  "times": [
+   10.127307,
+   1.971432,
+   1.966001
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 63.732008,
+  "times": [
+   66.121167,
+   63.732008,
+   63.796523
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.20295,
+  "times": [
+   2.682813,
+   0.204127,
+   0.20295
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.430263,
+  "times": [
+   6.521607,
+   0.430263,
+   0.431452
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 1.400801,
+  "times": [
+   10.328302,
+   1.406972,
+   1.400801
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 11.761941,
+  "times": [
+   11.834491,
+   11.761941,
+   11.822424
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.202682,
+  "times": [
+   0.628101,
+   0.202682,
+   0.202908
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.460943,
+  "times": [
+   1.011945,
+   0.460943,
+   0.462193
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's home feed",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.391113,
+  "times": [
+   1.461338,
+   1.403902,
+   1.391113
+  ],
+  "executions": 500,
+  "row_count": 22456,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.009522,
+  "times": [
+   0.134799,
+   0.013833,
+   0.009522
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 9.682512,
+  "times": [
+   9.851889,
+   9.682512,
+   9.736818
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.008608,
+  "times": [
+   0.394758,
+   0.010634,
+   0.008608
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.016089,
+  "times": [
+   0.451488,
+   0.018473,
+   0.016089
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.028946,
+  "times": [
+   0.20358,
+   0.040107,
+   0.028946
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 8.67362,
+  "times": [
+   9.749961,
+   8.67362,
+   8.761598
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.008519,
+  "times": [
+   0.31252,
+   0.010376,
+   0.008519
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.015417,
+  "times": [
+   0.322973,
+   0.017529,
+   0.015417
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's timeline",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.029197,
+  "times": [
+   0.051511,
+   0.029671,
+   0.029197
+  ],
+  "executions": 2000,
+  "row_count": 4449,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.017052,
+  "times": [
+   1.081934,
+   0.023544,
+   0.017052
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 6.561903,
+  "times": [
+   8.369022,
+   6.561903,
+   6.626301
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.021193,
+  "times": [
+   3.118812,
+   0.025603,
+   0.021193
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.030605,
+  "times": [
+   7.703889,
+   0.037961,
+   0.030605
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.04068,
+  "times": [
+   1.941595,
+   0.055494,
+   0.04068
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 4.309082,
+  "times": [
+   4.675689,
+   4.442246,
+   4.309082
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.021186,
+  "times": [
+   0.484315,
+   0.023445,
+   0.021186
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.030487,
+  "times": [
+   0.427276,
+   0.033089,
+   0.030487
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's thread",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.040429,
+  "times": [
+   0.057811,
+   0.042194,
+   0.040429
+  ],
+  "executions": 2000,
+  "row_count": 5979,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.005985,
+  "times": [
+   0.224379,
+   0.011414,
+   0.005985
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 3.021054,
+  "times": [
+   3.374894,
+   3.021054,
+   3.032861
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.006892,
+  "times": [
+   0.457417,
+   0.008462,
+   0.006892
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.006896,
+  "times": [
+   0.33545,
+   0.011216,
+   0.006896
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.030365,
+  "times": [
+   0.699539,
+   0.040516,
+   0.030365
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 3.541781,
+  "times": [
+   3.6792,
+   3.542787,
+   3.541781
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.006616,
+  "times": [
+   0.234866,
+   0.008187,
+   0.006616
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.006916,
+  "times": [
+   0.044468,
+   0.008154,
+   0.006916
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a post's likes, and the viewer's",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.029671,
+  "times": [
+   0.053958,
+   0.030542,
+   0.029671
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.012828,
+  "times": [
+   1.006967,
+   0.019578,
+   0.012828
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 17.788201,
+  "times": [
+   18.486665,
+   17.788201,
+   17.837546
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.01474,
+  "times": [
+   4.363641,
+   0.022117,
+   0.01474
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.021061,
+  "times": [
+   5.819796,
+   0.030483,
+   0.021061
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.025224,
+  "times": [
+   1.848058,
+   0.03531,
+   0.025224
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 4.436919,
+  "times": [
+   4.744062,
+   4.531628,
+   4.436919
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.014705,
+  "times": [
+   0.393102,
+   0.017492,
+   0.014705
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.022007,
+  "times": [
+   0.319696,
+   0.02431,
+   0.022007
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who liked a post, latest 20",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.024531,
+  "times": [
+   0.044418,
+   0.025254,
+   0.024531
+  ],
+  "executions": 1000,
+  "row_count": 3613,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.085804,
+  "times": [
+   4.907436,
+   0.091855,
+   0.085804
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 91.350709,
+  "times": [
+   93.654142,
+   91.350709,
+   91.361469
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.100185,
+  "times": [
+   16.974183,
+   0.106195,
+   0.100185
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.158993,
+  "times": [
+   26.17571,
+   0.167355,
+   0.158993
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.158452,
+  "times": [
+   9.17028,
+   0.172194,
+   0.158452
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 12.576131,
+  "times": [
+   12.746658,
+   12.611547,
+   12.576131
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.102766,
+  "times": [
+   2.019015,
+   0.102766,
+   0.103871
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.159839,
+  "times": [
+   1.119627,
+   0.16067,
+   0.159839
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a user's latest followers",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.158978,
+  "times": [
+   0.208264,
+   0.159609,
+   0.158978
+  ],
+  "executions": 1000,
+  "row_count": 12349,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.090699,
+  "times": [
+   7.873912,
+   0.097411,
+   0.090699
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 3.79593,
+  "times": [
+   3.862772,
+   3.79593,
+   3.843046
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.09205,
+  "times": [
+   7.167508,
+   0.095562,
+   0.09205
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.394772,
+  "times": [
+   17.832776,
+   0.394772,
+   0.395723
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.107115,
+  "times": [
+   12.694043,
+   0.122356,
+   0.107115
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 4.477521,
+  "times": [
+   4.701562,
+   4.477521,
+   4.740628
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.085131,
+  "times": [
+   0.673895,
+   0.085326,
+   0.085131
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.392723,
+  "times": [
+   1.027095,
+   0.394988,
+   0.392723
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "unread notifications",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.10717,
+  "times": [
+   0.153499,
+   0.110114,
+   0.10717
+  ],
+  "executions": 2000,
+  "row_count": 3110,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.022888,
+  "times": [
+   1.450929,
+   0.03058,
+   0.022888
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 84.592874,
+  "times": [
+   85.979442,
+   84.592874,
+   84.728774
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.054853,
+  "times": [
+   1.726775,
+   0.055686,
+   0.054853
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.101747,
+  "times": [
+   5.127637,
+   0.10337,
+   0.101747
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.033176,
+  "times": [
+   1.823215,
+   0.045215,
+   0.033176
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 12.635796,
+  "times": [
+   12.80163,
+   12.686711,
+   12.635796
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.054716,
+  "times": [
+   0.555941,
+   0.05717,
+   0.054716
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.095343,
+  "times": [
+   0.559381,
+   0.095786,
+   0.095343
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a tag's latest posts",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.033295,
+  "times": [
+   0.064694,
+   0.033815,
+   0.033295
+  ],
+  "executions": 500,
+  "row_count": 8916,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.025117,
+  "times": [
+   0.556979,
+   0.031182,
+   0.025117
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 2.313761,
+  "times": [
+   2.502965,
+   2.320983,
+   2.313761
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.023813,
+  "times": [
+   4.42601,
+   0.031342,
+   0.023813
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.024248,
+  "times": [
+   1.448804,
+   0.028762,
+   0.024248
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.083493,
+  "times": [
+   1.010276,
+   0.109135,
+   0.083493
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.876171,
+  "times": [
+   0.876171,
+   0.916881,
+   0.968627
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.023239,
+  "times": [
+   0.234456,
+   0.024538,
+   0.023239
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.02551,
+  "times": [
+   0.136258,
+   0.02714,
+   0.02551
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "who to follow (friends of friends)",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.086375,
+  "times": [
+   0.097698,
+   0.086375,
+   0.092067
+  ],
+  "executions": 200,
+  "row_count": 1981,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.004952,
+  "times": [
+   0.288449,
+   0.011892,
+   0.004952
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.003165,
+  "times": [
+   0.060648,
+   0.003641,
+   0.003165
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 5e-05,
+  "times": [
+   0.001666,
+   6.1e-05,
+   5e-05
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.000672,
+  "times": [
+   0.055599,
+   0.00073,
+   0.000672
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.000337,
+  "times": [
+   0.002487,
+   0.000372,
+   0.000337
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.004548,
+  "times": [
+   0.008445,
+   0.005714,
+   0.004548
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 5.3e-05,
+  "times": [
+   0.00036,
+   6.2e-05,
+   5.3e-05
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.000147,
+  "times": [
+   0.000449,
+   0.000151,
+   0.000147
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this week",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.000543,
+  "times": [
+   0.007851,
+   0.000543,
+   0.000678
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.005176,
+  "times": [
+   0.020564,
+   0.005495,
+   0.005176
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.006705,
+  "times": [
+   0.01552,
+   0.007418,
+   0.006705
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.002483,
+  "times": [
+   0.041461,
+   0.003578,
+   0.002483
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.005445,
+  "times": [
+   0.085931,
+   0.006042,
+   0.005445
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.003252,
+  "times": [
+   0.010936,
+   0.004013,
+   0.003252
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.004223,
+  "times": [
+   0.008528,
+   0.004531,
+   0.004223
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.001762,
+  "times": [
+   0.002754,
+   0.001794,
+   0.001762
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.005491,
+  "times": [
+   0.006419,
+   0.005532,
+   0.005491
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "trending tags this month",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.003177,
+  "times": [
+   0.007239,
+   0.003299,
+   0.003177
+  ],
+  "executions": 1,
+  "row_count": 10,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 0.163166,
+  "times": [
+   0.655462,
+   0.163166,
+   0.16331
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "reference",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 0.011262,
+  "times": [
+   0.086369,
+   0.011582,
+   0.011262
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 0.3356,
+  "times": [
+   0.833486,
+   0.34044,
+   0.3356
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 0.101769,
+  "times": [
+   1.0924,
+   0.104334,
+   0.101769
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 0.393971,
+  "times": [
+   0.631191,
+   0.394712,
+   0.393971
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 0.007608,
+  "times": [
+   0.032947,
+   0.00807,
+   0.007608
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 0.335627,
+  "times": [
+   0.487753,
+   0.338296,
+   0.335627
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 0.01894,
+  "times": [
+   0.678797,
+   0.046942,
+   0.01894
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "most followed users",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 0.113228,
+  "times": [
+   0.199438,
+   0.114727,
+   0.113228
+  ],
+  "executions": 1,
+  "row_count": 20,
+  "answer": "same",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 3.343275,
+  "times": [
+   3.343275
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 6.339023,
+  "times": [
+   6.339023
+  ],
+  "executions": 2000,
+  "row_count": 4000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 2.15643,
+  "times": [
+   2.15643
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 2.823493,
+  "times": [
+   2.823493
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 1.806445,
+  "times": [
+   1.806445
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 5.946649,
+  "times": [
+   5.946649
+  ],
+  "executions": 2000,
+  "row_count": 4000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 2.264987,
+  "times": [
+   2.264987
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 2.176149,
+  "times": [
+   2.176149
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a new post",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.471577,
+  "times": [
+   1.471577
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 3.367182,
+  "times": [
+   3.367182
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 8.042494,
+  "times": [
+   8.042494
+  ],
+  "executions": 2000,
+  "row_count": 4000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 2.580277,
+  "times": [
+   2.580277
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 3.258467,
+  "times": [
+   3.258467
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 2.361951,
+  "times": [
+   2.361951
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 7.448571,
+  "times": [
+   7.448571
+  ],
+  "executions": 2000,
+  "row_count": 4000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 2.556456,
+  "times": [
+   2.556456
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 2.768933,
+  "times": [
+   2.768933
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a like",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.452563,
+  "times": [
+   1.452563
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 3.640588,
+  "times": [
+   3.640588
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 11.107663,
+  "times": [
+   11.107663
+  ],
+  "executions": 2000,
+  "row_count": 6000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 2.739385,
+  "times": [
+   2.739385
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 3.515902,
+  "times": [
+   3.515902
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 2.524466,
+  "times": [
+   2.524466
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 8.937254,
+  "times": [
+   8.937254
+  ],
+  "executions": 2000,
+  "row_count": 6000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 2.34474,
+  "times": [
+   2.34474
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 2.407137,
+  "times": [
+   2.407137
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a follow",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.765147,
+  "times": [
+   1.765147
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 3.730201,
+  "times": [
+   3.730201
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 10.138175,
+  "times": [
+   10.138175
+  ],
+  "executions": 2000,
+  "row_count": 6000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 2.998758,
+  "times": [
+   2.998758
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 3.950327,
+  "times": [
+   3.950327
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 2.682285,
+  "times": [
+   2.682285
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 8.742166,
+  "times": [
+   8.742166
+  ],
+  "executions": 2000,
+  "row_count": 6000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 2.489174,
+  "times": [
+   2.489174
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 2.99236,
+  "times": [
+   2.99236
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "a comment and its notification",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.796958,
+  "times": [
+   1.796958
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "sqlite",
+  "threads": 1,
+  "best_seconds": 7.741301,
+  "times": [
+   7.741301
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "duckdb",
+  "threads": 1,
+  "best_seconds": 5.964,
+  "times": [
+   5.964
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "mapsql",
+  "threads": 1,
+  "best_seconds": 3.981978,
+  "times": [
+   3.981978
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "mapsql-column",
+  "threads": 1,
+  "best_seconds": 4.962826,
+  "times": [
+   4.962826
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "postgres",
+  "threads": 1,
+  "best_seconds": 2.763174,
+  "times": [
+   2.763174
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "duckdb",
+  "threads": 16,
+  "best_seconds": 7.182652,
+  "times": [
+   7.182652
+  ],
+  "executions": 2000,
+  "row_count": 2000,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "mapsql",
+  "threads": 16,
+  "best_seconds": 4.533927,
+  "times": [
+   4.533927
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "mapsql-column",
+  "threads": 16,
+  "best_seconds": 4.080855,
+  "times": [
+   4.080855
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ },
+ {
+  "dataset": "social3",
+  "query": "mark notifications read",
+  "engine": "postgres",
+  "threads": 16,
+  "best_seconds": 1.89786,
+  "times": [
+   1.89786
+  ],
+  "executions": 2000,
+  "row_count": 0,
+  "answer": "written",
+  "error": null
+ }
+]

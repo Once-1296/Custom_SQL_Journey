@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/reference/types/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/reference/types/">
       
       
         <link rel="prev" href="../expressions/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1763,6 +1793,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1851,6 +1885,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -2363,8 +2453,16 @@ digits is an error. In detail, with integers counting as <code>DECIMAL(5, 0)</co
 </tr>
 </tbody>
 </table>
-<p>Every precision and scale is capped at 18. A <code>BIGINT</code> too large for <code>DECIMAL(18, 0)</code> can't mix with
-a <code>DECIMAL</code>: <code>9223372036854775807 + 0.5</code> is an error.</p>
+<p>Every precision and scale is capped at 18 for values made from columns of up to 18 digits. A
+<code>BIGINT</code> too large for <code>DECIMAL(18, 0)</code> can't mix with a <code>DECIMAL</code>: <code>9223372036854775807 + 0.5</code> is
+an error.</p>
+<p><strong>Wide decimals (3.0).</strong> <code>sum</code> of a <code>DECIMAL(p, s)</code> is <code>DECIMAL(38, s)</code>, added in 128 bits, so a
+total of many rows doesn't overflow at 18 digits. Arithmetic with such a wide value is wide too
+(<code>sum(x) / 3</code> is <code>DECIMAL(38, 6)</code>), and <code>CAST(v AS DECIMAL(p, s))</code> makes one for any <code>p</code> up to 38.
+Columns still hold at most 18 digits (<code>DECIMAL(19, 0)</code> in <code>CREATE TABLE</code> is an error), and the
+built-in scalar functions take values of up to 18 digits: <code>round(sum(x), 2)</code> works whenever the sum
+fits in 18 digits, and fails otherwise. <code>avg</code> of a <code>DECIMAL</code> stays <code>DECIMAL(18, max(6, s))</code>, so an
+average of 10¹² or more is out of range (a limit planned for v4.0).</p>
 <p><strong>Shifts.</strong> <code>x &lt;&lt; n</code> and <code>x &gt;&gt; n</code> have the type of <code>x</code>. A negative <code>n</code> shifts the other way; shifting
 by 64 or more gives 0, or -1 when a negative <code>x</code> is shifted right. A left shift wraps around to the
 type's width, as the other bitwise operators do: <code>CAST(1 AS SMALLINT) &lt;&lt; 15</code> is -32768.</p>
@@ -2383,8 +2481,7 @@ while in <code>NULL AND 1 / 0 = 1</code> the division does run.</p>
 <p>Comparing anything else, such as text with a number, is a type error.</p>
 <p>Integers and <code>DECIMAL</code>s of any scale compare exactly, without converting:
 <code>99999999999999999 &lt; 99999999999999999.1</code> is <code>TRUE</code>. A <code>REAL</code> or <code>DOUBLE</code> on either side makes both
-<code>DOUBLE</code> (two <code>REAL</code>s stay <code>REAL</code>), which can round the other side: <code>9007199254740993 =
-9007199254740992e0</code> is <code>TRUE</code>.</p>
+<code>DOUBLE</code> (two <code>REAL</code>s stay <code>REAL</code>), which can round the other side: <code>9007199254740993 = 9007199254740992e0</code> is <code>TRUE</code>.</p>
 <p><strong>LIKE</strong> matches a whole string against a pattern: <code>%</code> matches any run of characters (even an empty
 one) and <code>_</code> matches exactly one character. Matching is case-sensitive. <code>ESCAPE 'c'</code> makes <code>c</code> a
 character that turns a following <code>%</code>, <code>_</code> or <code>c</code> into an ordinary character. The escape must be one
@@ -2460,7 +2557,7 @@ character, it must be followed by one of those three, and a pattern can't end wi
 <tr>
 <td><code>DECIMAL</code> up to 18 digits, stored in 8 bytes</td>
 <td>38 digits in 16 bytes</td>
-<td>18 digits cover money and most measurements, and 64-bit integers keep the arithmetic simple. This can be widened later.</td>
+<td>18 digits cover money and most measurements, and 64-bit integers keep the arithmetic simple. Computed values were widened to 38 digits in 3.0 (below); columns stay 18.</td>
 </tr>
 <tr>
 <td>Decimal literals are exact <code>DECIMAL</code></td>

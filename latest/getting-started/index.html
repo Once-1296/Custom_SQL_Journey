@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/getting-started/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/getting-started/">
       
       
         <link rel="prev" href="..">
@@ -1197,6 +1197,8 @@
       
         
       
+        
+      
     
     
     
@@ -1294,6 +1296,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1714,6 +1744,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1802,6 +1836,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -1971,7 +2061,7 @@
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mapsql<span class="w">                                              </span><span class="c1"># Python</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>npm<span class="w"> </span>install<span class="w"> </span>@once-1296/mapsql<span class="w">                                   </span><span class="c1"># JavaScript</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>cargo<span class="w"> </span>add<span class="w"> </span>mapsql<span class="w">                                                </span><span class="c1"># Rust</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>go<span class="w"> </span>get<span class="w"> </span>github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2<span class="w">   </span><span class="c1"># Go</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>go<span class="w"> </span>get<span class="w"> </span>github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3<span class="w">   </span><span class="c1"># Go</span>
 </code></pre></div>
 <p>Each compiles MapSQL in: nothing else to install. <a href="../languages/">Languages</a> has a
 guide and a complete program for each.</p>
@@ -1981,8 +2071,8 @@ guide and a complete program for each.</p>
 <a href="https://github.com/Once-1296/Custom_SQL_Journey/releases/latest">latest release</a>: Linux
 (x86-64, ARM64; glibc 2.28 or later), macOS 14 or later (Apple silicon, Intel) or Windows
 (x64). On Linux or macOS:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>tar<span class="w"> </span>xzf<span class="w"> </span>mapsql-2.2.0-linux-x86_64.tar.gz
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">cd</span><span class="w"> </span>mapsql-2.2.0-linux-x86_64
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>tar<span class="w"> </span>xzf<span class="w"> </span>mapsql-3.0.0-linux-x86_64.tar.gz
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">cd</span><span class="w"> </span>mapsql-3.0.0-linux-x86_64
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MAPSQL</span><span class="o">=</span><span class="nv">$PWD</span><span class="w"> </span><span class="nv">LD_LIBRARY_PATH</span><span class="o">=</span><span class="nv">$PWD</span>/lib<span class="w"> </span><span class="nv">PATH</span><span class="o">=</span><span class="nv">$PWD</span>/bin:<span class="nv">$PATH</span><span class="w">   </span><span class="c1"># DYLD_LIBRARY_PATH on macOS</span>
 </code></pre></div>
 <p>It holds <code>bin/mapsql</code> (the shell) and <code>bin/mapsqld</code> (the server), the shared and static
@@ -1995,16 +2085,19 @@ libraries in <code>lib/</code>, <code>include/mapsql.h</code> and <code>include/
 Clang and MSVC 2022). The bindings build when their tools are installed: Python 3.11+ with
 headers, Node 18+, Go 1.22+, Rust (cargo).</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/Once-1296/Custom_SQL_Journey.git
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nb">cd</span><span class="w"> </span>Custom_SQL_Journey<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>checkout<span class="w"> </span>v2.2.0
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nb">cd</span><span class="w"> </span>Custom_SQL_Journey<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>checkout<span class="w"> </span>v3.0.0
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>cmake<span class="w"> </span>--preset<span class="w"> </span>release<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cmake<span class="w"> </span>--build<span class="w"> </span>--preset<span class="w"> </span>release
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>ctest<span class="w"> </span>--preset<span class="w"> </span>release<span class="w">          </span><span class="c1"># about 990 tests</span>
 </code></pre></div>
 <p>The shell is <code>build/release/tools/cli/mapsql</code>, the server
 <code>build/release/tools/server/mapsqld</code>, the libraries are in <code>build/release/src</code>, and the
 Python and Node packages are staged in <code>build/release/bindings/*/stage</code>.</p>
+<p>For an embedded-only library, add <code>-DMAPSQL_OMIT_NETWORK=ON</code> when you configure. That build
+leaves out the server, <code>mapsql://</code> connections and their cryptography, and is about 12%
+smaller.</p>
 </div>
 <div class="tabbed-block">
-<p><code>mapsql-2.2.0-amalgamation.zip</code> holds <code>mapsql.h</code>, <code>mapsql.hpp</code> and <code>mapsql.cpp</code>: compile
+<p><code>mapsql-3.0.0-amalgamation.zip</code> holds <code>mapsql.h</code>, <code>mapsql.hpp</code> and <code>mapsql.cpp</code>: compile
 <code>mapsql.cpp</code> into your program (C++20) and you have all of MapSQL, embedded.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>c++<span class="w"> </span>-std<span class="o">=</span>c++20<span class="w"> </span>-O2<span class="w"> </span>-c<span class="w"> </span>mapsql.cpp<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>c++<span class="w"> </span>-std<span class="o">=</span>c++20<span class="w"> </span>my_program.cpp<span class="w"> </span>mapsql.o<span class="w"> </span>-o<span class="w"> </span>my_program
 </code></pre></div>

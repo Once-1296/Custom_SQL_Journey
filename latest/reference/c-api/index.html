@@ -12,7 +12,7 @@
         <meta name="author" content="Awwab Wadekar">
       
       
-        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/2.2/reference/c-api/">
+        <link rel="canonical" href="https://once-1296.github.io/Custom_SQL_Journey/3.0/reference/c-api/">
       
       
         <link rel="prev" href="../layouts/">
@@ -1106,6 +1106,8 @@
       
         
       
+        
+      
     
     
     
@@ -1203,6 +1205,34 @@
     
   
     Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/benchmark-3.0.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3.0.0 results
   
 
     
@@ -1610,6 +1640,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Running statements">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#stopping-a-statement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping a statement
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1780,6 +1827,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1868,6 +1919,62 @@
     
   
     Wire protocol
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query planner
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/profiling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiling
   
 
     
@@ -1987,6 +2094,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Running statements">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#stopping-a-statement" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping a statement
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2155,6 +2279,10 @@ The API is plain C; its functions never throw.</p>
 <li><code>cache_pages=N</code>: how many pages the connection keeps in memory (16 384 by default, 64 MiB of
   4 KiB pages). Memory is only taken as pages are read, so a small database uses little; a big
   one reads faster with more.</li>
+<li><code>threads=N</code>: the threads a big scan under an aggregate may use (one per core by default; 1 for
+  none besides the connection's own). See <a href="../../guide/performance/">parallel scans</a>.</li>
+<li><code>statement_timeout=MS</code>: the longest a statement may run, in milliseconds (no limit by default);
+  see <a href="#stopping-a-statement">stopping a statement</a>.</li>
 </ul>
 <p>A server URI may end with <code>?server_key=KEY</code>: the server's key as <code>mapsqld</code> prints it (64
 hexadecimal digits). The connection then fails with <code>MAPSQL_PERMISSION_DENIED</code> unless the server
@@ -2186,6 +2314,23 @@ script declares at the top level (<code>LET x = 1</code>) stay visible to later 
 </ul>
 <p>The whole result of a statement is computed on the first step and kept, so a statement's rows
 don't change if the table does while you step through them.</p>
+<h3 id="stopping-a-statement">Stopping a statement<a class="headerlink" href="#stopping-a-statement" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>mapsql_statement_timeout(db, ms)</code> limits each statement from then on to <code>ms</code> milliseconds (0,
+  the default, for no limit; the URI's <code>?statement_timeout=MS</code> does the same). A statement that
+  runs longer fails with <code>MAPSQL_INTERRUPTED</code> and the message "the statement ran longer than its
+  time limit of 50 ms; make it do less, or raise the limit (statement_timeout)".</li>
+<li><code>mapsql_interrupt(db)</code> may be called from any thread while another runs a statement on <code>db</code>:
+  that statement fails with <code>MAPSQL_INTERRUPTED</code> ("the statement was interrupted"). With nothing
+  running it does nothing; the next statement starts afresh. It returns a code only and sets no
+  message, since the thread running the statement owns those.</li>
+</ul>
+<p>A statement notices within a row group of a scan (2,048 rows by default), a batch of a join or a
+step of a script's loop, and changes nothing: inside a transaction, the transaction goes on
+without it. Sorting rows already read, or building a join's hash table, isn't stopped halfway.
+Over the network both return <code>MAPSQL_NOT_SUPPORTED</code>: the server runs one statement at a time and
+stops those that run past its own limit (<code>mapsqld --statement-timeout</code>, see
+<a href="../server/#limits">the server</a>).</p>
 <h2 id="parameters">Parameters<a class="headerlink" href="#parameters" title="Permanent link">&para;</a></h2>
 <p>Parameters are numbered as SQLite numbers them:</p>
 <table>
@@ -2248,7 +2393,7 @@ number n, or NULL for a positional one.</p>
 </tr>
 <tr>
 <td><code>mapsql_bind_typed(stmt, n, type, text, length)</code></td>
-<td>a value of <code>type</code> (a <code>MAPSQL_TYPE_*</code>) written as text, read as <code>CAST(text AS type)</code> reads it; a DECIMAL keeps the scale written (<code>"12.30"</code> is DECIMAL(4, 2))</td>
+<td>a value of <code>type</code> (a <code>MAPSQL_TYPE_*</code>) written as text, read as <code>CAST(text AS type)</code> reads it; a DECIMAL keeps the scale written, with the most digits (<code>"12.30"</code> is DECIMAL(18, 2)), as an integer binds as BIGINT whatever its size</td>
 </tr>
 <tr>
 <td><code>mapsql_clear_bindings(stmt)</code></td>
@@ -2424,6 +2569,11 @@ and the byte offset in the statement's text it is about (-1 when it isn't about 
 <td>a script's <code>RAISE</code>; the message is the one raised</td>
 </tr>
 <tr>
+<td><code>MAPSQL_INTERRUPTED</code></td>
+<td>16</td>
+<td><code>mapsql_interrupt</code>, or the statement's time limit (3.0)</td>
+</tr>
+<tr>
 <td><code>MAPSQL_ROW</code></td>
 <td>100</td>
 <td><code>mapsql_step</code>: a row is ready</td>
@@ -2441,6 +2591,9 @@ and the byte offset in the statement's text it is about (-1 when it isn't about 
 program, on a thread of its own: what <code>mapsqld</code> does, for tests and for programs that want to
 share their database. <code>mapsql_server_port</code> gives the port it got (pass 0 to pick a free one),
 <code>mapsql_server_errmsg</code> why it didn't start, and <code>mapsql_server_stop</code> stops and frees it.</p>
+<p>A library built with <code>-DMAPSQL_OMIT_NETWORK=ON</code> (embedded only) keeps these functions, but
+<code>mapsql_server_start</code> answers <code>MAPSQL_NOT_SUPPORTED</code>, as does <code>mapsql_open</code> with a <code>mapsql://</code>
+URI.</p>
 <h2 id="threads">Threads<a class="headerlink" href="#threads" title="Permanent link">&para;</a></h2>
 <p>A connection and its statements belong to one thread at a time. Different connections may be
 used from different threads, and several may open the same file: each has its own transactions,
