@@ -55,7 +55,7 @@ A file or memory URI may end with options, `?NAME=N&NAME=N`:
   4 KiB pages). Memory is only taken as pages are read, so a small database uses little; a big
   one reads faster with more.
 - `threads=N`: the threads a big scan under an aggregate may use (one per core by default; 1 for
-  none besides the connection's own). See [parallel scans](../guide/performance.md#parallel-scans).
+  none besides the connection's own). See [parallel scans](../guide/performance.md).
 - `statement_timeout=MS`: the longest a statement may run, in milliseconds (no limit by default);
   see [stopping a statement](#stopping-a-statement).
 

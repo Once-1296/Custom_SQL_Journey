@@ -95,6 +95,7 @@ nav:
       - results/index.md
       - Case studies: results/case-studies.md
       - Benchmarks: results/benchmarks.md
+      - "3.0.0 results": results/benchmark-3.0.0.md
       - Example apps: results/apps.md
       - Testing campaigns: results/testing.md
   - Reference:
