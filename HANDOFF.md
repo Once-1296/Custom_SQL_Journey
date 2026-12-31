@@ -1,18 +1,16 @@
-# Handoff: MapSQL v3 (parts 1–10 pushed; sessions D–E left: final benchmarks, docs, release)
+# Handoff: MapSQL 3.0.0 released (v3 done); next is v4.0 (plans/v4.0.md)
 
-This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL 2.2.0 is
-released** (the whole v2 roadmap; sections 1–12 below describe v2 and are still the reference for
-how the code fits together). **v3, speed and footprint, is nearly done**: the user's goals and the
-plan are in `ROADMAP.md` ("v3: speed and footprint"), and **section v3 below is where the work
-stands and how to finish it**. Read section v3 first, then sections 1, 5 and 11.
+This guide is for an agent resuming work with no memory of earlier sessions. **MapSQL 3.0.0 is
+released** (2027-01-01): the v3 speed work, sessions A to E, is done; sections v3 below record how
+(v3.8i is the last session), and sections 1-12 describe v2's architecture, still the reference for
+how the code fits together. **What comes next is v4.0, planned in `plans/v4.0.md`** (AI-era data,
+the commit path, the server's concurrency, everything v3 left open). Nothing in it is approved:
+plan each part with the user first. **The prompt for the next session is at the very end of this
+file.**
 
-Written 2026-12-24; v3 status as of 2026-12-31 evening (session C, v3.8h: 9.6's leftovers and Part 10 done and pushed on `v3/part_10`; before that session B, v3.8g and v3.8f). **What is left of v3**,
-in the user's order (2026-12-29): session C's carried items, the final benchmarks and the docs
-(session D), and the v3.0 release with automatic publishing (session E). **The goals that
-decide what "done" means are in v3.0 below: read them before any part.** v3.1's headline is
-AI-era data (vectors), after the release. **The prompt for the next session is at the very end of
-this file**; this is more than one session's work, so each session updates this file and its
-prompt before it ends.
+Branches since 3.0.0: `main` is 3.0.0 without the working notes (no HANDOFF.md, ROADMAP.md,
+RESUME.md, dashboard); this file lives on `v3/part_10` and `releases/v_3_0_0` (tag `v3.0.0`). v1
+(`bsql`) is on `bsql-archive`.
 
 ---
 
@@ -1048,7 +1046,52 @@ the many-writers gap (8.8k vs PostgreSQL's 13.2k commits/s: per-connection execu
 the next step), the fuzzers' totals (`-print_final_stats`). The progress page for these runs:
 https://claude.ai/artifact/6LPXQztw1sMAVcaALYk3Gs (a Data artifact; its rows are in its store).
 
-### v3.8d v3.1: AI-era data (after the v3.0 release; not planned in detail)
+### v3.8i Sessions D and E, merged (2026-12-31 to 2027-01-01): final run, docs, the 3.0.0 release
+
+The user (2026-12-31) chose to skip session D's heavy changes (anything that reopens core
+decisions such as the WAL or the server's threading), take only quick wins and security fixes,
+merge sessions D and E, and roll everything left into one document, `plans/v4.0.md` (v3.1's
+AI-era data plan included: "v3.1" is now v4.0).
+
+**Code**: `10b28390` seeds the join and GROUP BY key hashes per process from the OS's random
+source (security finding 15; GCC 14 counts all within 3%); `41c85cde` version 3.0.0 and the Go
+module path `/v3` (go.mod, tests, examples, the bindings benchmark; soname `libmapsql.so.3`);
+`c98ec03e` the version test expects 3. Found and only documented (v4.0): `avg` of a DECIMAL stays
+18 digits, so an average of 10^12 or more is out of range; "a tag's latest posts" costs ~4 us per
+joined row at 3x scale (1.8 at 1x): the posts_pkey lookup, no quick fix.
+
+**The final run** (`/mnt/test_bench/mapsql-v3/session-d-final.sh`, idle machine, binaries in
+`bin-d/` at `10b28390`): synthetic suites with every engine plus a second MapSQL round (against
+2.2: 73 of 74 faster by >5%, none slower, median 1.70x); social, social3 (16 of 36 query x core
+pairs fastest, as session C), Super User, the bindings (Node lookups 13% behind better-sqlite3);
+TPC-H at scale 1 (the disk can't hold scale 10 beside the social data; the user chose scale 1 and
+kept session B's scale-10 results). **Lesson**: pass `--timeout 300` to `run.py query tpch`
+(the default is 1800 s): SQLite's and PostgreSQL's Q17/Q20/Q22 ran for up to 29 minutes until a
+watcher (`tpch-limit2.sh`) killed any driver past 300 s. Then the differential (2 seeds, 6M
+queries, 0 differences), the scaled suites (43 passed; the B+tree model tests at scale 100 take
+~70 min), `verify.sh` (all four builds pass after the version-test fix).
+
+**Docs**: `docs/results/benchmark-3.0.0.md` (generated tables: `tools/perf/realdata/report.py`
+for the real data; raw results in `docs/results/realdata-3.0.0/`), charts on 3.0.0 vs 2.2.0
+(`tools/docs/charts.py`, `benchmark-2.2.0.json` from 2.2's baseline), `docs/internals/planner.md`,
+wide DECIMALs in types.md, the performance guide, the 3.0 campaign and v3's security review in
+`docs/results/testing.md`, release notes, README, home page. Contribution pipeline:
+`CONTRIBUTING.md`, `SECURITY.md`, issue forms and a PR template in `.github/`, labels
+(bug, performance, feature, needs-triage, confirmed, accepted, needs-repro), private
+vulnerability reporting on.
+
+**The release** (the user's yes, 2027-01-01): `releases/v_3_0_0` = `v3/part_10` + the Go
+amalgamation commit `4689700a`, tagged `v3.0.0` and `bindings/go/v3.0.0`; environments `npm` and
+`crates-io` created and `NPM_TRUSTED_PUBLISHING` / `CRATES_TRUSTED_PUBLISHING` set to true, so the
+tag's Release run publishes PyPI, npm and crates.io itself (run 53035376212) and drafts the
+GitHub release for the user to publish. `bsql-archive` = v1.0.2's commit (old main + the fix);
+`main` force-pushed to `a26c6fb4` (3.0.0 minus HANDOFF.md, RESUME.md, ROADMAP.md,
+tests/bench/results-part12.md, tools/perf/dashboard/). Site deployed as 3.0 = latest. Branches
+kept (the user's choice): main, gh-pages, bsql-archive, releases/v_2_2_0, releases/v_3_0_0,
+v3/part_10; releases/v_1_0_2 and v3/part_9_6 deleted. The test bench folder is deleted after the
+release (the user's choice; results are in `docs/results/realdata-3.0.0/`).
+
+### v3.8d v3.1: AI-era data (now v4.0: see plans/v4.0.md, section 2)
 
 Goal 1's second domain, chosen by the user for v3.1. Plan it with the user before building (a
 new type and index are decisions for them). The likely pieces, and the rivals to beat at 1 and
@@ -2179,49 +2222,23 @@ repository and ask the user.
 
 ## Prompt for the next session
 
-Paste this to resume (written 2026-12-31 at the end of session C; each session rewrites it for
-the next):
+Paste this to resume (written 2027-01-01 after the 3.0.0 release):
 
 ```
-Resume MapSQL v3 (ROADMAP.md, "The rest of v3, in sessions"): session D. Read HANDOFF.md section
-"v3. Where the work stands" first: v3.0 "The goals", v3.1 (the session order), then v3.8h
-(session C: what it did, its results, the security review, "Carried to session D"), v3.9b (the
-docs), v3.9c (the release, for the plan), v3.3 (how a gate works), v3.6 (the dashboard), then
-sections 1, 5 and 11.
+Resume MapSQL after the 3.0.0 release: v4.0 planning. Read plans/v4.0.md first (everything v3
+left open, with the measurements, the decisions each workstream needs from me, and a possible
+order), then HANDOFF.md section v3.8i (how 3.0.0 was finished and released), v3.0 (the goals,
+which carry over), v3.3 (how a gate works) and v3.10 (lessons), then sections 1, 5 and 11.
 
-State: Parts 9.5, 9.6 and 10 are done and pushed: v3/part_10 (from v3/part_9_6; GitHub's v3
-branches are v3/part_9_6 and v3/part_10). Check CI on v3/part_10 with `gh run list` first and fix
-it if it failed; "Packages (macOS)" waited in vain for GitHub's macOS arm64 runners three times
-on 2026-12-31 (v3.8h): re-run it (`gh run rerun <id> --failed`) until it gets one. Data: /mnt/test_bench/mapsql-v3/ (social and social3 loaded in every engine,
-Super User loaded; TPC-H deleted for the disk, reload scale 10 for the final run; ~14 GB free).
+Branches: work from v3/part_10 (this file is there and on releases/v_3_0_0); main is the cleaned
+3.0.0 (no handoff, roadmap or dashboard) and only changes at a release. Start v4 on a branch
+v4/part_1 from v3/part_10.
 
-Session D, in this order:
-1. v3.8h's "Carried to session D", measured on social and social3 against every rival: a tag's
-   latest posts at scale (its plan: 2.38x SQLite at social3), the commit path (whole pages
-   logged; mark notifications read 2.5-3.6x PostgreSQL), the small reads' per-query cost, late
-   materialization for most followed, the loads (notifications, index builds), the hash seed
-   (security finding 15). Take what pays; leave the rest written down for v3.1.
-2. The final v3.0 benchmark run on an idle machine: every suite and engine at 1 and 16 cores,
-   TPC-H scale 10 reloaded (~35 min) and run with every engine (~2-2.5 h), social, social3,
-   Super User, the bindings, the synthetic suites against 2.2, GCC 14 counts.
-3. The dashboard's final results and change log (v3.6; tools/perf/dashboard/changes.json with
-   sessions A-D's fixes).
-4. The docs (v3.9b): performance guide, a v3 results page with charts, the reference pages
-   (c-api.md has the time limit already), internals, release notes for 3.0.0, README; build the
-   site and check every page and link. Never edit documentation/.
-5. The release plan (v3.9c) shown to me for a yes, with the questions: npm's trusted publisher
-   (it was pending until 2026-12-31 12:29 UTC), the Go module path (/v3 or a v2.x tag), what
-   goes on main, which branches stay.
-
-Before starting any run that can take an hour or more, tell me what it is, the fixes so far,
-what is left and the expected time; I said in session C that runs may start without waiting
-when I'm away, so start them, with watchdogs that check about every 30 minutes (alive, stage,
-log growing, errors, disk) and a progress page I can watch (like session C's Data artifact,
-https://claude.ai/artifact/6LPXQztw1sMAVcaALYk3Gs). If the session runs long, stop at a completed
-item (never mid-build), commit, and update the handoff.
-
-Start the sleep blocker if it isn't running (v3.1 step 0) and run git worktree prune. Prove
-1-2% wins with instruction counts; show the benchmarks improve before each push. Before ending,
-update HANDOFF.md (a new v3.8i or v3.9b section, and this prompt) and ROADMAP.md's status.
-Keep 2-3 v3 branches; never open PRs; never edit documentation/.
+First, with no code changes: check that 3.0.0 is installable from every registry (pip install
+mapsql==3.0.0, npm install @once-1296/mapsql@3.0.0, cargo add mapsql@3.0.0, go get
+.../bindings/go/v3@v3.0.0) and that CI on main is green. Then propose a v4.0 plan from
+plans/v4.0.md for my review: the parts in order, what each changes (file format, protocol, API),
+the decisions for me (section 2.3 and the others), the datasets and disk needed (the test bench
+partition has 124 GB), and how each part is gated. Don't build anything before I accept it.
+Never edit documentation/; never open PRs; ask before pushing anything new.
 ```
