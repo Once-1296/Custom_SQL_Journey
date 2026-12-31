@@ -889,7 +889,10 @@ log `session-b-quiet.log`, `3b689128`'s binaries in `bin-b/*-3b68`):
    `b97810aa`): left for session C (instruction counts are only +2%; look at the cache misses).
 2. Done (2026-12-31, with the user's yes): `v3/part_9_5` (`1009b781`) and `v3/part_9_6`
    pushed for CI; `v3/part_7` and `v3/part_8` deleted (both contained in `v3/part_9_6`).
-   GitHub's v3 branches: `v3/part_9`, `v3/part_9_5`, `v3/part_9_6`.
+   GitHub's v3 branches: `v3/part_9`, `v3/part_9_5`, `v3/part_9_6`. CI: `v3/part_9_6` passed
+   (run 52917769542); `v3/part_9_5` failed only "Instruction counts (Cachegrind)" (`row/prepare`
+   +7.5%, `column/group` +3.4% at `1009b781`), the regressions `41c6f46d` and `57f6a7f2` fixed
+   on `v3/part_9_6`. Left as it is unless the user wants it fast-forwarded or deleted.
 3. The dashboard moves to session D (its plan already has the final results): Part 9's,
    9.5's and 9.6's stages (v3.6's steps), the social suite, `changes.json`.
 
