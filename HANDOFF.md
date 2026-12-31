@@ -735,7 +735,8 @@ order under a top-N, capped index joins), `b4865187` (cheaper lookups, top-N cut
 `728f4025` (correlated subqueries keep their operators), `a7c51dc1` (correlated subqueries
 look up through indexes), `b97810aa` (other connections' commits refresh tables; dirty-frame
 list), `3b689128` (ordered scans fetch lazily, backwards through `BTree::VisitRangeBackward`;
-index joins hand on each probe batch under a top-N), then the change log and this handoff.
+index joins hand on each probe batch under a top-N), `42727e93` (handoff), `3bd78631` (index
+lookups back to their cost), `39417c64` (the scan's row loop restored), then this handoff.
 Tests: dev 1,067 pass; `tools/verify.sh` passed all four at `b97810aa` (dev, asan, asan-clang,
 release); the omit build 972 pass.
 
@@ -848,21 +849,55 @@ SQLite 0.67k / 0.64k / 0.44k. **Still behind PostgreSQL** from 4 clients on.
   the row layout's full scan and top-N is 2x SQLite's; the top-N compares every row with
   `Before()` over all keys (a first-key fast path would help).
 
+**The quiet-machine run** (the user away, 26 GB available; `mapsql-v3/session-b-quiet.sh`,
+log `session-b-quiet.log`, `3b689128`'s binaries in `bin-b/*-3b68`):
+
+- **Synthetic gate, 4 rounds** (`mapsql-v3/gate-quiet/`, Part 9 against `3b689128`): 74
+  workloads, 12 faster by >5% on both the best and the median round (column time window +55%,
+  hybrid fetch a whole order +28%, column filtered aggregate +17%, inserts with a commit each
+  +8% best / +24-29% median: the morning's -12% was noise), **3 slower: "lookup, with an
+  index" -7% in all three layouts** (rounds within 1-4%). `b97810aa` had been ~2% below Part 9
+  there, `3b689128` 7%: `BTreeIndex::FindInto`'s range, split out for `FindSome`, cost ~300
+  instructions a lookup. Fixed in `3bd78631` (the key built in place, one string copy fewer
+  than before; the scan's lazy checks off the lookup path; and `ScanPlan::Expressions()` hands
+  on an access's values only when they read an outer row, `IndexAccess::reads_outer`, which
+  `a7c51dc1` had done for every scan): GCC 16 `row/index` 11,207 -> 11,006 (`b97810aa`
+  10,900), `row/pk` 12,510 -> 12,311, `row/prepare` 61,794 -> 60,577 (`b97810aa` 60,782).
+- **CI's GCC 14 counts at `3b689128`** failed `row/index` +3.7% and `row/prepare` +3.2%
+  (limit 3%); everything else within it, `column/group` -12.1%, `column/filter` -19.8%.
+- **Social, full size** (`results-social.json`; the morning's in `results-social-b97810aa.json`):
+  every answer the same; MapSQL's better layout **fastest of all five** on profile, feed (0.21
+  s; PostgreSQL 1.35, SQLite 2.25), timeline, unread notifications, who to follow, trending
+  week and month, a tag's latest posts (0.0174 vs SQLite 0.0173 at 1 core, ahead at 16), a
+  follow (1 core); **behind**: thread 1.3x SQLite, likes and the viewer's 1.11-1.14x, who liked
+  1.06-1.10x, latest followers 1.02x, most followed 5x DuckDB (column 0.037 s; SQLite 0.055),
+  the writes against PostgreSQL 1.0-1.4x and mark notifications read 1.5-1.95x. PostgreSQL
+  logs records; MapSQL logs whole pages (~35 KB a commit for a follow): the commit path's
+  next step (page deltas or record logging) is session C's.
+
 **Left for session B** (in this order):
 
-1. **A quiet-machine run, with watchdogs** (the user stops their work for it; ~1 h 15 min):
-   the synthetic gate with 4 rounds (`bench_stages.sh OUT 4 p9=bin-b/mapsql_bench-p9
-   p96=NEW`, ~15 min); the social run at full size again (`run.py query social
-   /mnt/test_bench/mapsql-v3 --threads 1,16 --repeat 3`, ~15 min) to show `3b689128`;
-   then `tools/perf/ci14/run.sh check HEAD` (~25 min) and `tools/verify.sh` (~20 min).
-2. The dashboard: `p9_5`/`p9_6` stages and the social suite (v3.6, `make_data.py`).
-3. Ask the user, then push `v3/part_9_5` and `v3/part_9_6`; delete `v3/part_7` if
+1. Done: CI's GCC 14 check and `tools/verify.sh` passed on `3bd78631` (`row/prepare` +2.5%,
+   `row/index` +2.3%; all four verify builds). `39417c64` then won back 2.6% of wall clock on
+   index lookups at equal instructions (the scan's row loop restored, the lazy state behind a
+   pointer: `mapsql_profile row/index` 954k -> 998k ops/s, `b97810aa` 979k); CI's GCC 14 check
+   passed on it too (all 18 within 3%: `row/index` +2.2%, `row/prepare` +2.4%) and
+   `tools/verify.sh` passed all four builds (dev and release 1,067, asan and asan-clang 1,055). Gate at `39417c64`
+   against Part 9, 2 rounds (`mapsql-v3/gate-loop/`): 18 workloads faster by >5%, 4 slower, all
+   known-noisy (inserts, update by key, delete a tenth); **`mapsql_bench`'s "lookup, with an
+   index" still ~5% behind Part 9** in row and column (2% of it predates this session:
+   `b97810aa`): left for session C (instruction counts are only +2%; look at the cache misses).
+2. Ask the user, then push `v3/part_9_5` and `v3/part_9_6`; delete `v3/part_7` if
    `git rev-list --count v3/part_7 ^v3/part_9_6` is 0.
+3. The dashboard moves to session D (its plan already has the final results): Part 9's,
+   9.5's and 9.6's stages (v3.6's steps), the social suite, `changes.json`.
 
 **Carried to session C** (social goals v3.0 still misses; before Part 10's campaigns, unless
 the user says otherwise): the server's sync thread (many writers against PostgreSQL), the
-per-query cost (results kept as `Value` rows, code size), the six smaller reads above, most
-followed, mark notifications read, the loads.
+commit's bytes (whole pages logged; PostgreSQL leads single-writer commits by up to 1.4x and
+mark-as-read by 2x), the per-query cost (results kept as `Value` rows, code size), the four
+smaller reads still behind (thread, likes and the viewer's, who liked, followers), most
+followed, the loads, and `mapsql_bench`'s "lookup, with an index" (~5% behind Part 9).
 
 ### v3.8d v3.1: AI-era data (after the v3.0 release; not planned in detail)
 
@@ -2001,7 +2036,7 @@ Where the work stands" first: v3.0 "The goals", v3.1 (the session order), then v
 B's continuation: what it did, its results, "Left for session B" and "Carried to session C"),
 v3.8f, v3.9 (Part 10), v3.3, then sections 1, 5 and 11.
 
-State: Part 9.6's implementation is done on v3/part_9_6 (local; last code commit 3b689128),
+State: Part 9.6's implementation is done on v3/part_9_6 (local; last code commit 39417c64),
 v3/part_9_5 at 1009b781, neither pushed unless `git log origin/v3/part_9_6` exists. On the full
 social set MapSQL is fastest of SQLite, DuckDB and PostgreSQL on the feed, timeline, unread
 notifications, who to follow, trending and most writes, and behind on six smaller reads, most
@@ -2009,9 +2044,8 @@ followed, mark-as-read and many writers through mapsqld (6.3k commits/s at 16 cl
 PostgreSQL's 13.2k). Data: /mnt/test_bench/mapsql-v3/ (TPC-H scale 10, Super User and social
 loaded in every engine; ~7 GB free).
 
-First, if v3.8g's "Left for session B" isn't done (check git and the results files): the
-quiet-machine run (synthetic gate with 4 rounds, the social run again, CI's GCC 14 counts,
-verify.sh), the dashboard, then ask me before pushing v3/part_9_5 and v3/part_9_6.
+First, if v3/part_9_6 isn't on GitHub yet (git log origin/v3/part_9_6), ask me before pushing
+v3/part_9_5 and v3/part_9_6 (v3.8g "Left for session B": the gate and checks are done).
 
 Then session C: first v3.8g's "Carried to session C" (the server's sync thread so execution
 and syncs overlap, the per-query cost, the smaller social reads, most followed, the loads),

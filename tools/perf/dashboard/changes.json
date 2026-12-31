@@ -238,6 +238,20 @@
    "what": "Ordered index scans fetch rows as a top-N asks (backwards too); index joins hand on each probe batch under a top-N",
    "effect": "a tag's latest posts 0.148 → 0.0175 s at full size (SQLite 0.0194)",
    "commit": "3b689128"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "Index lookups back to their cost: key range built in place, outer values handed to the planner's passes only when read",
+   "effect": "CI row/index +3.7% → +2.1%, row/prepare 61.8k → 60.6k instructions (GCC 16)",
+   "commit": "3bd78631"
+  },
+  {
+   "part": "9.6",
+   "kind": "fix",
+   "what": "An index scan's row loop kept as it was; the lazy state behind a pointer",
+   "effect": "index lookups 954k → 998k ops/s at equal instructions",
+   "commit": "39417c64"
   }
  ]
 }
