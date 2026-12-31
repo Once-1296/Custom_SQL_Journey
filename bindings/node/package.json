@@ -1,6 +1,6 @@
 {
   "name": "@once-1296/mapsql",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "description": "MapSQL for Node, Bun and Deno: a SQL database whose storage layout you choose",
   "keywords": [
     "database",

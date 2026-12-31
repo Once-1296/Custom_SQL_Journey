@@ -1,12 +1,12 @@
 [package]
 name = "mapsql-ledger"
-version = "2.2.0"
+version = "3.0.0"
 edition = "2021"
 publish = false
 
 [dependencies]
 # The published crate, which compiles MapSQL in. examples/apps/run_all.sh builds against a
 # checkout's bindings/rust instead (a [patch] given on the command line).
-mapsql = "2.2"
+mapsql = "3.0"
 
 [workspace]

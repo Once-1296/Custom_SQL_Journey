@@ -2,7 +2,7 @@
 """Sets MapSQL's version everywhere it is written: CMakeLists.txt (which the library, the shell
 and the amalgamation take it from) and every package's manifest and lock file.
 
-    tools/release/set_version.py 2.2.0
+    tools/release/set_version.py 3.0.0
 
 Go's module has no version in a file: its tag (bindings/go/vX.Y.Z) is the version.
 """

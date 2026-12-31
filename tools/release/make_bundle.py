@@ -41,7 +41,7 @@ def platform_name() -> str:
 
 
 def library_files(build: pathlib.Path) -> list[pathlib.Path]:
-    """The shared library with the links that name it (libmapsql.so -> .so.2 -> .so.2.2.0, and
+    """The shared library with the links that name it (libmapsql.so -> .so.3 -> .so.3.0.0, and
     not an older version's file left in the build), and the static and import libraries."""
     names = {
         "Linux": ["libmapsql.so", "libmapsql_core.a"],
@@ -101,7 +101,7 @@ The other languages install from their registries, with MapSQL compiled in:
     pip install mapsql                                            # Python
     npm install @once-1296/mapsql                                 # JavaScript (Node, Bun, Deno)
     cargo add mapsql                                              # Rust
-    go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2   # Go
+    go get github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3   # Go
 """
 
 

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"
+	mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3"
 )
 
 // shop opens a database in memory, on one connection: each pooled connection to :memory: would

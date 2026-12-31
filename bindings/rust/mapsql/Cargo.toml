@@ -1,6 +1,6 @@
 [package]
 name = "mapsql"
-version = "2.2.0"
+version = "3.0.0"
 edition = "2021"
 description = "MapSQL for Rust: a SQL database whose storage layout you choose"
 license = "MIT"
@@ -13,7 +13,7 @@ keywords = ["database", "sql", "embedded", "columnar", "mapsql"]
 categories = ["database", "database-implementations"]
 
 [dependencies]
-mapsql-sys = { path = "../mapsql-sys", version = "=2.2.0", default-features = false }
+mapsql-sys = { path = "../mapsql-sys", version = "=3.0.0", default-features = false }
 
 [features]
 default = ["bundled"]

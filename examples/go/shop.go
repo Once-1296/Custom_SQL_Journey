@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2"
+	mapsql "github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3"
 )
 
 func main() {

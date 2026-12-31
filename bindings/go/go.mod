@@ -1,3 +1,3 @@
-module github.com/Once-1296/Custom_SQL_Journey/bindings/go/v2
+module github.com/Once-1296/Custom_SQL_Journey/bindings/go/v3
 
 go 1.21

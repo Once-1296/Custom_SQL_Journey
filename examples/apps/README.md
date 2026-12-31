@@ -17,7 +17,7 @@ engine it compares.
 
 Each app's README has its command. The Python, JavaScript, Go and Rust apps use the published
 packages, which compile MapSQL in; the C++ loader uses the release bundle's library
-(`mapsql-2.2.0-<system>.tar.gz`, where these apps also are):
+(`mapsql-3.0.0-<system>.tar.gz`, where these apps also are):
 
 ```bash
 cd python-inventory && pip install mapsql && python3 load_test.py
