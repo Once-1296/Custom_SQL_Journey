@@ -4,14 +4,17 @@
 #include "catalog/database.h"
 #include "common/casting.h"
 #include "common/checked_math.h"
+#include "common/crypto.h"
 #include "common/hot.h"
 #include "common/int128.h"
 #include "execution/cast.h"
 #include "types/number.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <thread>
@@ -176,6 +179,27 @@ std::uint64_t MixKeyBits(std::uint64_t bits) noexcept
     return bits | 1; // never 0, so a hash can't look like an empty slot's
 }
 
+// A seed mixed into every key's hash, new in each process, so keys can't be chosen to share
+// buckets and make a join or GROUP BY quadratic (security finding 15). Nothing's order depends
+// on it: groups and join matches keep the order their rows came in.
+std::uint64_t NewKeyHashSeed() noexcept
+{
+    std::array<std::uint8_t, 8> bytes{};
+    std::uint64_t seed = 0;
+    if (RandomBytes(bytes).IsOk())
+    {
+        std::memcpy(&seed, bytes.data(), sizeof seed);
+    }
+    else
+    {
+        seed = static_cast<std::uint64_t>(
+            std::chrono::steady_clock::now().time_since_epoch().count());
+    }
+    return MixKeyBits(seed ^ 0x9e3779b97f4a7c15ull);
+}
+
+const std::uint64_t key_hash_seed = NewKeyHashSeed();
+
 // A hash of a string's bytes, eight at a time: group keys are mostly short, and calling the
 // standard library's hash for each row cost a sixth of a GROUP BY. Always inlined: GCC 14 stopped
 // inlining it into the GROUP BY's loop once hash joins called it too (+4% on a string GROUP BY).
@@ -195,7 +219,7 @@ MAPSQL_ALWAYS_INLINE std::uint64_t HashKeyBytes(std::string_view text) noexcept
         return std::uint64_t{word};
     };
     const std::size_t n = text.size();
-    std::uint64_t hash = n * 0x9e3779b97f4a7c15ull;
+    std::uint64_t hash = key_hash_seed ^ n * 0x9e3779b97f4a7c15ull;
     if (n >= 8)
     {
         for (std::size_t i = 0; i + 8 < n; i += 8)
@@ -236,7 +260,7 @@ std::uint64_t KeyBits(const Vector &key, std::size_t row) noexcept
 // The hash a hash join gives a one-column key (JoinOperator::HashOf).
 std::uint64_t OneKeyHash(const Vector &key, std::size_t row) noexcept
 {
-    return MixKeyBits(0x9e3779b97f4a7c15ull ^
+    return MixKeyBits(key_hash_seed ^
                       (key.Physical() == PhysicalType::kString ? HashKeyBytes(key.GetString(row))
                                                                : KeyBits(key, row)));
 }
@@ -2656,7 +2680,7 @@ private:
             }
             const std::uint64_t bits = strings ? 0 : KeyBits(key, row);
             const std::uint64_t hash =
-                strings ? HashKeyBytes(key.GetString(row)) : MixKeyBits(bits);
+                strings ? HashKeyBytes(key.GetString(row)) : MixKeyBits(key_hash_seed ^ bits);
             if (2 * (one_key_count_ + 1) > one_key_.size())
             {
                 GrowOneKey();
@@ -3662,7 +3686,7 @@ private:
     // The hash of a row's keys, or 0 if one of them is NULL (which matches nothing).
     static std::uint64_t HashOf(const std::vector<const Vector *> &keys, std::size_t row) noexcept
     {
-        std::uint64_t hash = 0x9e3779b97f4a7c15ull;
+        std::uint64_t hash = key_hash_seed;
         for (const Vector *values : keys)
         {
             if (values->IsNull(row))
