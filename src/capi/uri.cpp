@@ -137,7 +137,8 @@ Result<Uri> ParseUri(std::string_view text)
             const std::string_view key = option.substr(0, equals);
             const std::string_view value =
                 equals == std::string_view::npos ? std::string_view() : option.substr(equals + 1);
-            if (key != "password_iterations" && key != "cache_pages" && key != "threads")
+            if (key != "password_iterations" && key != "cache_pages" && key != "threads" &&
+                key != "statement_timeout")
             {
                 return InvalidUri(text, "has an unknown option " + std::string(key));
             }
@@ -156,6 +157,10 @@ Result<Uri> ParseUri(std::string_view text)
             else if (key == "threads")
             {
                 uri.options.threads = number;
+            }
+            else if (key == "statement_timeout")
+            {
+                uri.options.statement_timeout = std::chrono::milliseconds(number);
             }
             else
             {

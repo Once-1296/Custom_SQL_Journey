@@ -10,6 +10,8 @@
 #include "types/type.h"
 #include "types/value.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -261,6 +263,9 @@ struct DatabaseOptions
     // Threads a scan may use (executor.cpp, "Parallel scans"): 0 for one per core, 1 for none
     // besides the connection's own.
     std::size_t threads = 0;
+    // The longest a statement may run, 0 for as long as it takes: one that runs longer stops
+    // with kInterrupted (Database::CheckRunning). A server sets its own (ServerLimits).
+    std::chrono::milliseconds statement_timeout{0};
 };
 
 // A database: one file holding a catalog of tables, each stored as its layout map says.
@@ -478,6 +483,46 @@ public:
     // A setting in mapsql_settings (catalog_version, password_iterations), if it is there.
     std::optional<std::string> GetSetting(std::string_view name) const;
 
+    // ----- Stopping a statement --------------------------------------------------------------
+    // Each statement may run for at most `limit` (0: as long as it takes); one that runs longer
+    // stops with kInterrupted at its next check (CheckRunning).
+    void SetStatementTimeout(std::chrono::milliseconds limit) noexcept
+    {
+        options_.statement_timeout = limit;
+    }
+    std::chrono::milliseconds StatementTimeout() const noexcept
+    {
+        return options_.statement_timeout;
+    }
+    // Stops the statement running now, from any thread: it stops with kInterrupted at its next
+    // check. Nothing happens when none runs (the next one starts afresh).
+    void Interrupt() noexcept { interrupted_.store(true, std::memory_order_relaxed); }
+    // kInterrupted when the statement running has been interrupted or has run past its time
+    // limit. The executor asks at each batch of rows and row group, the interpreter at each step
+    // of a script; from any thread a scan runs on.
+    Status CheckRunning() const
+    {
+        if (!interrupted_.load(std::memory_order_relaxed) && !has_deadline_) [[likely]]
+        {
+            return Status::Ok();
+        }
+        return CheckRunningSlowly();
+    }
+    // While one lives, a statement runs (the session makes one for each it is given; those it
+    // runs inside them don't count): its time limit starts, and an interrupt meant for an earlier
+    // one is forgotten.
+    class RunningStatement
+    {
+    public:
+        explicit RunningStatement(Database &database) noexcept;
+        ~RunningStatement();
+        RunningStatement(const RunningStatement &) = delete;
+        RunningStatement &operator=(const RunningStatement &) = delete;
+
+    private:
+        Database &database_;
+    };
+
 private:
     Database() = default;
     // Loads the catalog from the current transaction's pages, forgetting what was in memory.
@@ -592,6 +637,13 @@ private:
     std::map<std::string, std::unique_ptr<Table>, std::less<>> by_name_;
     std::uint64_t next_id_ = 1;
     DatabaseOptions options_;
+    // The statement running (RunningStatement): how deep, its deadline, and whether it has been
+    // interrupted.
+    Status CheckRunningSlowly() const;
+    int running_depth_ = 0;
+    bool has_deadline_ = false;
+    std::chrono::steady_clock::time_point deadline_;
+    std::atomic<bool> interrupted_{false};
 };
 
 } // namespace mapsql

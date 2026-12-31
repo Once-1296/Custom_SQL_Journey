@@ -2453,6 +2453,7 @@ Status Session::Execute(const SyntaxNode *statement, const ResultSink &emit,
 
 Status Session::AsOneStatement(FunctionRef<Status()> work)
 {
+    const Database::RunningStatement running(database_);
     if (!in_transaction_)
     {
         // Autocommit: the statement is a transaction of its own.

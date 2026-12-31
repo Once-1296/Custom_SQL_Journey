@@ -84,6 +84,7 @@ add_executable(mapsql_unit_tests
     unit/engine/vacuum_test.cpp
     unit/engine/privilege_matrix_test.cpp
     unit/engine/session_test.cpp
+    unit/engine/statement_limit_test.cpp
     unit/execution/expression_executor_test.cpp
     unit/execution/vector_test.cpp
     unit/index/btree_test.cpp

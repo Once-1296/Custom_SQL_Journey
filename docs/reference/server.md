@@ -10,7 +10,8 @@ key (below) knows it reaches this server and no other.
 
 ```text
 mapsqld FILE --add-user NAME [--superuser]      add a user, or change their password
-mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE
+mapsqld FILE [--listen ADDRESS] [--port PORT] [--statement-timeout MS]
+                                                serve FILE
 mapsqld FILE --password-iterations N            set the rounds for passwords set from now on
 mapsqld FILE --show-key                         print the server's key
 mapsqld --version | --help
@@ -89,8 +90,8 @@ that gap: give clients the key the way you give them the address, through a chan
 
 ## Limits
 
-One client, or many, can't take the server down; these limits are fixed for `mapsqld` (tests
-change them through `Server::Options`):
+One client, or many, can't take the server down; these limits are fixed for `mapsqld` but the
+last (tests change them through `Server::Options`):
 
 | Limit | Value |
 |---|---|
@@ -100,6 +101,7 @@ change them through `Server::Options`):
 | A message before logging in | 64 KiB; a larger one closes the connection as soon as its header arrives |
 | A message after logging in | 1 GiB |
 | Failed logins from one address | the first 3 are answered at once; then each answer waits 1 second, then 2, 4, 8, … up to 30 seconds. They are forgotten after 15 minutes without a failure |
+| A statement's time | 60 seconds (`--statement-timeout MS`, 0 for none); a statement that runs longer fails with `MAPSQL_INTERRUPTED`, and the connection goes on. The server runs one request at a time, so without it a statement that never ends (an endless `WHILE`) would stall every client |
 
 The server never waits for one client: its sockets don't block, and it keeps what each
 connection has sent so far until a whole message is in. A client that stops in the middle of a

@@ -265,6 +265,13 @@ class ErrorsTest(unittest.TestCase):
             with self.subTest(sql), self.assertRaises(cls):
                 db.executescript(sql)
 
+    def test_a_statement_past_its_time_limit_is_an_operational_error(self):
+        db = mapsql.connect(":memory:?statement_timeout=20")
+        with self.assertRaises(mapsql.OperationalError) as raised:
+            db.executescript("WHILE TRUE DO END WHILE")
+        self.assertEqual(raised.exception.code_name, "Interrupted")
+        self.assertEqual(raised.exception.code, 16)
+
     def test_a_missing_file_directory(self):
         with self.assertRaises(mapsql.DatabaseError):
             mapsql.connect("file:/nonexistent-dir/x.db")

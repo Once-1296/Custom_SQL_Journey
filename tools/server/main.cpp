@@ -41,7 +41,8 @@ void RequestStop(int)
 void PrintUsage(std::ostream &out)
 {
     out << "Usage:\n"
-           "  mapsqld FILE [--listen ADDRESS] [--port PORT]   serve FILE\n"
+           "  mapsqld FILE [--listen ADDRESS] [--port PORT] [--statement-timeout MS]\n"
+           "                                                  serve FILE\n"
            "  mapsqld FILE --add-user NAME [--superuser]       add a user (or change a password),\n"
            "                                                  reading the password from stdin;\n"
            "                                                  --superuser makes them a superuser\n"
@@ -51,7 +52,9 @@ void PrintUsage(std::ostream &out)
            "  mapsqld --version | --help\n"
            "ADDRESS is 127.0.0.1 (this machine only, the default), 0.0.0.0 (every address) or\n"
            "one address of this machine;\n"
-           "PORT is 5480 by default. Traffic is encrypted. Clients that pin the server's key\n"
+           "PORT is 5480 by default. A statement that runs longer than MS milliseconds (60000\n"
+           "by default; 0 for no limit) fails, so that it can't stall the other clients.\n"
+           "Traffic is encrypted. Clients that pin the server's key\n"
            "(mapsql://USER@HOST?server_key=KEY) know they reach this server and no other.\n";
 }
 
@@ -285,6 +288,20 @@ int main(int argc, char **argv)
                 return 2;
             }
             options.port = static_cast<std::uint16_t>(port);
+        }
+        else if (args[i] == "--statement-timeout" && has_value)
+        {
+            const std::string_view text = args[++i];
+            std::uint32_t milliseconds = 0;
+            const auto [end, error] =
+                std::from_chars(text.data(), text.data() + text.size(), milliseconds);
+            if (error != std::errc() || end != text.data() + text.size())
+            {
+                std::cerr << "mapsqld: " << text
+                          << " isn't a time limit in milliseconds (0 for none)\n";
+                return 2;
+            }
+            options.limits.statement_timeout = std::chrono::milliseconds(milliseconds);
         }
         else if (args[i] == "--password-iterations" && has_value)
         {

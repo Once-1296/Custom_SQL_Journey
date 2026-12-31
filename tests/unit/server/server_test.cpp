@@ -497,6 +497,22 @@ TEST_F(ServerTest, AnAnswerWaitsForTheSyncOfWhatItToldOfWhileOtherRequestsRun)
     EXPECT_EQ(CountOf(*first, "t"), 2);
 }
 
+TEST_F(ServerTest, AStatementPastTheServersTimeLimitFailsAndTheConnectionGoesOn)
+{
+    ServerLimits limits;
+    limits.statement_timeout = milliseconds(50);
+    Restart(limits);
+    std::unique_ptr<Connection> connection = Login("ada", "hunter2").Value();
+    const Status stopped = connection->RunScript("WHILE TRUE DO END WHILE").GetStatus();
+    EXPECT_EQ(stopped.Code(), ErrorCode::kInterrupted);
+    EXPECT_EQ(stopped.Message(), "the statement ran longer than its time limit of 50 ms; make it "
+                                 "do less, or raise the limit (statement_timeout)");
+    EXPECT_EQ(CountOf(*connection, "(SELECT 1 UNION ALL SELECT 2) AS two"), 2);
+    // The server's limit is the server's: a client can't change it, or stop a statement itself.
+    EXPECT_EQ(connection->SetStatementTimeout(milliseconds(0)).Code(), ErrorCode::kNotSupported);
+    EXPECT_EQ(connection->Interrupt().Code(), ErrorCode::kNotSupported);
+}
+
 // ----- Out of order -------------------------------------------------------------------------
 
 TEST_F(ServerTest, ABatchBeforeLoginClosesTheConnection)

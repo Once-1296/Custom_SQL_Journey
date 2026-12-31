@@ -11,6 +11,7 @@
 #include "parser/syntax_tree.h"
 #include "types/value.h"
 
+#include <chrono>
 #include <cstdint>
 #include <list>
 #include <memory>
@@ -46,6 +47,13 @@ public:
     virtual Result<std::optional<std::uint64_t>> RunScript(std::string_view sql) = 0;
     // Whether a BEGIN is waiting for its COMMIT or ROLLBACK, as of the last statement.
     virtual bool InTransaction() const = 0;
+    // Stops the statement running on the connection, from any thread: it fails with
+    // kInterrupted. kNotSupported for a server's connection: a server stops statements that
+    // run past its own time limit (ServerLimits::statement_timeout).
+    virtual Status Interrupt() = 0;
+    // Each statement may run for at most `limit` (0: no limit); one that runs longer fails with
+    // kInterrupted. kNotSupported for a server's connection, as above.
+    virtual Status SetStatementTimeout(std::chrono::milliseconds limit) = 0;
 };
 
 // Opens a database in this process: `path` is a file (created if missing), or empty for memory.

@@ -38,6 +38,7 @@ pub const MAPSQL_NOT_SUPPORTED: c_int = 12;
 pub const MAPSQL_INTERNAL: c_int = 13;
 pub const MAPSQL_RESOURCE_EXHAUSTED: c_int = 14;
 pub const MAPSQL_RAISED: c_int = 15;
+pub const MAPSQL_INTERRUPTED: c_int = 16;
 pub const MAPSQL_ROW: c_int = 100;
 pub const MAPSQL_DONE: c_int = 101;
 

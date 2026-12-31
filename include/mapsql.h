@@ -72,6 +72,7 @@ extern "C"
 #define MAPSQL_INTERNAL 13            /* a bug in MapSQL */
 #define MAPSQL_RESOURCE_EXHAUSTED 14  /* out of memory, buffer frames, ... */
 #define MAPSQL_RAISED 15              /* a script's RAISE */
+#define MAPSQL_INTERRUPTED 16         /* mapsql_interrupt, or the statement's time limit */
 #define MAPSQL_ROW 100                /* mapsql_step: a row is ready */
 #define MAPSQL_DONE 101               /* mapsql_step: the statement has finished */
 
@@ -172,6 +173,16 @@ extern "C"
 
     /* Rows changed by the last INSERT, UPDATE or DELETE that finished on this connection. */
     MAPSQL_API int64_t mapsql_changes(mapsql_db *db);
+
+    /* Stops the statement running on `db`, from any thread: it fails with MAPSQL_INTERRUPTED
+     * within a batch of rows or a step of a script. Nothing happens when none runs. Sets no error
+     * message (the thread running the statement owns them). MAPSQL_NOT_SUPPORTED for a server's
+     * connection: a server stops statements that run past its own limit instead. */
+    MAPSQL_API int mapsql_interrupt(mapsql_db *db);
+    /* Each statement on `db` may run for at most `milliseconds` from now on (0, the default: no
+     * limit); one that runs longer fails with MAPSQL_INTERRUPTED. Also ?statement_timeout=MS in
+     * a file URI. MAPSQL_NOT_SUPPORTED for a server's connection (mapsqld --statement-timeout). */
+    MAPSQL_API int mapsql_statement_timeout(mapsql_db *db, int milliseconds);
 
     /* 1 while a BEGIN on this connection waits for its COMMIT or ROLLBACK, else 0 (as of the
        last statement that finished; over the network, as the server's last reply said). */

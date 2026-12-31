@@ -49,6 +49,10 @@ struct ServerLimits
     std::chrono::milliseconds failure_delay{1'000};
     std::chrono::milliseconds max_failure_delay{30'000};
     std::chrono::milliseconds forget_failures_after{15 * 60'000};
+    // The longest a statement may run (0: as long as it takes). The server runs one request at a
+    // time, so a statement that never ends would stall every client; one that runs longer fails
+    // with kInterrupted instead (Database::CheckRunning).
+    std::chrono::milliseconds statement_timeout{60'000};
 };
 
 // Failed logins by address, for the delays.

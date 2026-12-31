@@ -49,6 +49,9 @@ enum class ErrorCode : std::uint8_t
 
     // A script said so: RAISE.
     kRaised = 15,
+
+    // The statement was stopped before it finished: mapsql_interrupt, or its time limit.
+    kInterrupted = 16,
 };
 
 // The code's name, e.g. "SyntaxError": "OK" for kOk and "Unknown" for values outside the enum.

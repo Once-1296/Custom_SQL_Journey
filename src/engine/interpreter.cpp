@@ -509,6 +509,7 @@ Result<Interpreter::Flow> Interpreter::RunWhile(const SyntaxNode *statement, con
     const SyntaxNode *body = statement->ChildOfKind(NodeKind::kBlock);
     while (true)
     {
+        MAPSQL_RETURN_IF_ERROR(database_.CheckRunning()); // a script runs long only in loops
         MAPSQL_ASSIGN_OR_RETURN(const bool holds, Condition(exprs[0], "WHILE"));
         if (!holds)
         {
@@ -534,6 +535,7 @@ Result<Interpreter::Flow> Interpreter::RunFor(const SyntaxNode *statement, const
     const SyntaxNode *body = statement->ChildOfKind(NodeKind::kBlock);
     const auto iterate = [&](Slot variable) -> Result<Flow>
     {
+        MAPSQL_RETURN_IF_ERROR(database_.CheckRunning());
         BlockGuard guard(*frames_.back());
         frames_.back()->blocks.back().emplace(name, std::move(variable));
         return RunBlock(body, emit);

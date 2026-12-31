@@ -2391,6 +2391,59 @@ Status Database::LoadIndexes()
     return Status::Ok();
 }
 
+// ----- Stopping a statement ------------------------------------------------------------------
+
+namespace
+{
+
+std::string DescribeTimeLimit(std::chrono::milliseconds limit)
+{
+    const auto count = limit.count();
+    return count % 1000 == 0 ? std::to_string(count / 1000) + " s" : std::to_string(count) + " ms";
+}
+
+} // namespace
+
+Database::RunningStatement::RunningStatement(Database &database) noexcept : database_(database)
+{
+    if (database_.running_depth_++ > 0)
+    {
+        return;
+    }
+    database_.interrupted_.store(false, std::memory_order_relaxed);
+    const std::chrono::milliseconds limit = database_.options_.statement_timeout;
+    database_.has_deadline_ = limit.count() > 0;
+    if (database_.has_deadline_)
+    {
+        database_.deadline_ = std::chrono::steady_clock::now() + limit;
+    }
+}
+
+Database::RunningStatement::~RunningStatement()
+{
+    if (--database_.running_depth_ == 0)
+    {
+        database_.has_deadline_ = false;
+        database_.interrupted_.store(false, std::memory_order_relaxed);
+    }
+}
+
+Status Database::CheckRunningSlowly() const
+{
+    if (interrupted_.load(std::memory_order_relaxed))
+    {
+        return Status(ErrorCode::kInterrupted, "the statement was interrupted");
+    }
+    if (has_deadline_ && std::chrono::steady_clock::now() >= deadline_)
+    {
+        return Status(ErrorCode::kInterrupted,
+                      "the statement ran longer than its time limit of " +
+                          DescribeTimeLimit(options_.statement_timeout) +
+                          "; make it do less, or raise the limit (statement_timeout)");
+    }
+    return Status::Ok();
+}
+
 Result<std::unique_ptr<TableIndex>> Database::BuildIndex(const std::string &table,
                                                          const std::vector<ColumnSchema> &columns,
                                                          TableStore &store, IndexSchema schema,

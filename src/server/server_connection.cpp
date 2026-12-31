@@ -401,6 +401,7 @@ void ServerConnection::HandleProof(Message message)
     }
     database_ = std::move(connected).Value();
     database_->SetGroupCommit(shared_.group_commit);
+    database_->SetStatementTimeout(shared_.limits.statement_timeout);
     session_ = std::make_unique<Session>(*database_);
     session_->SetUser(user_);
     stage_ = Stage::kReady;

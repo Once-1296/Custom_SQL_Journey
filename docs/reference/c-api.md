@@ -56,6 +56,8 @@ A file or memory URI may end with options, `?NAME=N&NAME=N`:
   one reads faster with more.
 - `threads=N`: the threads a big scan under an aggregate may use (one per core by default; 1 for
   none besides the connection's own). See [parallel scans](../guide/performance.md#parallel-scans).
+- `statement_timeout=MS`: the longest a statement may run, in milliseconds (no limit by default);
+  see [stopping a statement](#stopping-a-statement).
 
 A server URI may end with `?server_key=KEY`: the server's key as `mapsqld` prints it (64
 hexadecimal digits). The connection then fails with `MAPSQL_PERMISSION_DENIED` unless the server
@@ -90,6 +92,24 @@ script declares at the top level (`LET x = 1`) stay visible to later calls on th
 
 The whole result of a statement is computed on the first step and kept, so a statement's rows
 don't change if the table does while you step through them.
+
+### Stopping a statement
+
+- `mapsql_statement_timeout(db, ms)` limits each statement from then on to `ms` milliseconds (0,
+  the default, for no limit; the URI's `?statement_timeout=MS` does the same). A statement that
+  runs longer fails with `MAPSQL_INTERRUPTED` and the message "the statement ran longer than its
+  time limit of 50 ms; make it do less, or raise the limit (statement_timeout)".
+- `mapsql_interrupt(db)` may be called from any thread while another runs a statement on `db`:
+  that statement fails with `MAPSQL_INTERRUPTED` ("the statement was interrupted"). With nothing
+  running it does nothing; the next statement starts afresh. It returns a code only and sets no
+  message, since the thread running the statement owns those.
+
+A statement notices within a row group of a scan (2,048 rows by default), a batch of a join or a
+step of a script's loop, and changes nothing: inside a transaction, the transaction goes on
+without it. Sorting rows already read, or building a join's hash table, isn't stopped halfway.
+Over the network both return `MAPSQL_NOT_SUPPORTED`: the server runs one statement at a time and
+stops those that run past its own limit (`mapsqld --statement-timeout`, see
+[the server](server.md#limits)).
 
 ## Parameters
 
@@ -194,6 +214,7 @@ and the byte offset in the statement's text it is about (-1 when it isn't about 
 | `MAPSQL_INTERNAL` | 13 | a bug in MapSQL |
 | `MAPSQL_RESOURCE_EXHAUSTED` | 14 | out of memory, buffer frames... |
 | `MAPSQL_RAISED` | 15 | a script's `RAISE`; the message is the one raised |
+| `MAPSQL_INTERRUPTED` | 16 | `mapsql_interrupt`, or the statement's time limit (3.0) |
 | `MAPSQL_ROW` | 100 | `mapsql_step`: a row is ready |
 | `MAPSQL_DONE` | 101 | `mapsql_step`: the statement has finished |
 

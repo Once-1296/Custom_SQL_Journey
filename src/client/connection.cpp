@@ -50,6 +50,18 @@ public:
 
     bool InTransaction() const override { return session_.InTransaction(); }
 
+    Status Interrupt() override
+    {
+        database_->Interrupt();
+        return Status::Ok();
+    }
+
+    Status SetStatementTimeout(std::chrono::milliseconds limit) override
+    {
+        database_->SetStatementTimeout(limit);
+        return Status::Ok();
+    }
+
 private:
     std::unique_ptr<Database> database_;
     Session session_;

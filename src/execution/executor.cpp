@@ -273,6 +273,17 @@ struct ScanKeyFilter
     bool off = false; // it passed nearly every row, so it isn't checked any more this run
 };
 
+// Whether the statement may go on (Database::CheckRunning). The executor asks where the work
+// grows with the data: at each row group a scan reads (a filter may keep no row of it, so the
+// operators above get nothing to ask about), each batch a join makes (joins multiply rows), and
+// each chunk a parallel scan's worker takes. So an interrupt or a time limit stops a statement
+// within a row group or a batch.
+Status StillRunning(const ExecutionContext &context)
+{
+    const Database *database = context.GetDatabase();
+    return database != nullptr ? database->CheckRunning() : Status::Ok();
+}
+
 // Reads a table one row group at a time, applying its pushed-down filters to each batch; or,
 // with an index (ScanPlan::Access), only the rows the index finds, or only the row groups a zone
 // map doesn't rule out. Either way every filter is checked on every row read.
@@ -607,6 +618,7 @@ public:
         }
         while (group_ < store.RowGroupCount())
         {
+            MAPSQL_RETURN_IF_ERROR(StillRunning(context_));
             if (RuledOut(group_))
             {
                 ++group_;
@@ -3178,6 +3190,7 @@ public:
 
     Result<bool> Next(DataChunk &out) override
     {
+        MAPSQL_RETURN_IF_ERROR(StillRunning(context_));
         PrepareChunk(out, Types());
         const bool build_rows_out = table_ == this && (keep_build_ || semi_build_ || anti_build_);
         while (out.size < kBatchSize)
@@ -4164,7 +4177,12 @@ Result<bool> RunInChunks(const LogicalPlan &plan, PhysicalOperator &op, ScanOper
         for (std::size_t c = next++; c < chunks && !failed; c = next++)
         {
             sources[t]->SetGroups(c * kChunkGroups, std::min(count, (c + 1) * kChunkGroups));
-            Status status = pipelines[t]->Init();
+            // Stopped (interrupted, or out of time): the one-thread run that follows says so.
+            Status status = StillRunning(context);
+            if (status.IsOk())
+            {
+                status = pipelines[t]->Init();
+            }
             while (status.IsOk())
             {
                 Result<bool> more = pipelines[t]->Next(batches[t]);

@@ -704,6 +704,33 @@ extern "C"
         return db != nullptr ? db->changes : 0;
     }
 
+    int mapsql_interrupt(mapsql_db *db)
+    {
+        // From any thread: only the result code, never the connection's error, which the thread
+        // running the statement writes.
+        if (db == nullptr || db->connection == nullptr)
+        {
+            return MAPSQL_INVALID_ARGUMENT;
+        }
+        return static_cast<int>(db->connection->Interrupt().Code());
+    }
+
+    int mapsql_statement_timeout(mapsql_db *db, int milliseconds)
+    {
+        if (db == nullptr || db->connection == nullptr)
+        {
+            return MAPSQL_INVALID_ARGUMENT;
+        }
+        if (milliseconds < 0)
+        {
+            return Misuse(db, "a statement's time limit is 0 (none) or more milliseconds, not " +
+                                  std::to_string(milliseconds));
+        }
+        const Status set =
+            db->connection->SetStatementTimeout(std::chrono::milliseconds(milliseconds));
+        return set.IsOk() ? MAPSQL_OK : Fail(db, set);
+    }
+
     int mapsql_in_transaction(mapsql_db *db)
     {
         return db != nullptr && db->connection != nullptr && db->connection->InTransaction() ? 1

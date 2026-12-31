@@ -403,6 +403,38 @@ static void TestScriptsKeepTheirVariables(mapsql_db *db)
     CHECK(mapsql_changes(db) == 3);
 }
 
+static void TestStoppingStatements(mapsql_db *db, int server)
+{
+    mapsql_db *limited = NULL;
+    Begin("stopping statements");
+    CHECK_TEXT(mapsql_errstr(MAPSQL_INTERRUPTED), "Interrupted");
+    CHECK_CODE(mapsql_interrupt(NULL), MAPSQL_INVALID_ARGUMENT);
+    CHECK_CODE(mapsql_statement_timeout(NULL, 10), MAPSQL_INVALID_ARGUMENT);
+    if (server)
+    {
+        /* A server stops long statements itself (mapsqld --statement-timeout). */
+        CHECK_CODE(mapsql_interrupt(db), MAPSQL_NOT_SUPPORTED);
+        CHECK_CODE(mapsql_statement_timeout(db, 10), MAPSQL_NOT_SUPPORTED);
+        CHECK_TEXT(mapsql_errmsg(db), "a server sets the time limit of its statements itself "
+                                      "(mapsqld --statement-timeout)");
+        return;
+    }
+    /* With nothing running, an interrupt does nothing: the next statement runs to its end. */
+    CHECK_CODE(mapsql_interrupt(db), MAPSQL_OK);
+    CHECK_TEXT(One(db, "SELECT 40 + 2"), "42");
+    CHECK_CODE(mapsql_statement_timeout(db, -1), MAPSQL_INVALID_ARGUMENT);
+    CHECK_TEXT(mapsql_errmsg(db),
+               "a statement's time limit is 0 (none) or more milliseconds, not -1");
+    /* A time limit from the URI, then none. */
+    CHECK_CODE(mapsql_open(":memory:?statement_timeout=20", NULL, &limited), MAPSQL_OK);
+    CHECK_CODE(mapsql_exec(limited, "WHILE TRUE DO END WHILE"), MAPSQL_INTERRUPTED);
+    CHECK_TEXT(mapsql_errmsg(limited), "the statement ran longer than its time limit of 20 ms; "
+                                       "make it do less, or raise the limit (statement_timeout)");
+    CHECK_CODE(mapsql_statement_timeout(limited, 0), MAPSQL_OK);
+    CHECK_TEXT(One(limited, "SELECT 1"), "1");
+    mapsql_close(limited);
+}
+
 static void TestOpenMistakes(void)
 {
     mapsql_db *db = NULL;
@@ -521,6 +553,7 @@ int main(int argc, char **argv)
     TestTransactions(db);
     TestBatches(db);
     TestScriptsKeepTheirVariables(db);
+    TestStoppingStatements(db, strcmp(argv[1], "server") == 0);
     TestOpenMistakes();
     mapsql_close(db);
     mapsql_server_stop(server);

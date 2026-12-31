@@ -242,6 +242,22 @@ public:
 
     bool InTransaction() const override { return in_transaction_; }
 
+    // The server runs one request at a time, so it can't read a request to stop the one it is
+    // running; its own time limit stops long statements.
+    Status Interrupt() override
+    {
+        return Status(ErrorCode::kNotSupported,
+                      "a statement running on a server can't be interrupted; the server stops "
+                      "statements that run longer than its limit (mapsqld --statement-timeout)");
+    }
+
+    Status SetStatementTimeout(std::chrono::milliseconds) override
+    {
+        return Status(ErrorCode::kNotSupported,
+                      "a server sets the time limit of its statements itself (mapsqld "
+                      "--statement-timeout)");
+    }
+
 private:
     // Ask(), noting the transaction status an error reply ends with.
     Result<MessageReader> Request(MessageType request, const MessageWriter &payload,

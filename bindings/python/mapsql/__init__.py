@@ -103,6 +103,7 @@ _mapsql.set_error_classes({
     13: InternalError,
     14: OperationalError,  # ResourceExhausted
     15: RaisedError,
+    16: OperationalError,  # Interrupted: mapsql_interrupt, or the statement's time limit
 })
 
 
