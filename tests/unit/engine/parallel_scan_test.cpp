@@ -108,6 +108,25 @@ TEST_P(ParallelScanTest, GroupsAndExactAggregatesMatchAOneThreadScan)
     Both("SELECT sum(n), count(d) FROM t WHERE id < 0"); // no rows pass
 }
 
+// A top-N (ORDER BY ... LIMIT) over a parallel scan keeps each chunk's first rows and merges
+// them in chunk order: the same rows as one thread, ties in the table's order (13 groups among
+// 2,560 rows, so most rows tie on g), NULLs where the order puts them.
+TEST_P(ParallelScanTest, TopNsMatchAOneThreadScan)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    Load("t", seed);
+    EXPECT_NE(Both("SELECT id, g FROM t ORDER BY g LIMIT 40"), "");
+    EXPECT_NE(Both("SELECT id, g FROM t ORDER BY g DESC LIMIT 300"), "");
+    EXPECT_NE(Both("SELECT id, n FROM t ORDER BY n DESC NULLS FIRST LIMIT 25 OFFSET 10"), "");
+    EXPECT_NE(Both("SELECT g, n, id FROM t ORDER BY g DESC, n LIMIT 30"), "");
+    EXPECT_NE(Both("SELECT id, n * 2 + 1 AS k FROM t WHERE d > 100 ORDER BY k, id DESC LIMIT 15"),
+              "");
+    EXPECT_EQ(Both("SELECT id FROM t ORDER BY m LIMIT 0"), "");
+    EXPECT_EQ(Both("SELECT count(*) FROM (SELECT id FROM t ORDER BY d LIMIT 5000) AS all_rows"),
+              "2560\n");
+}
+
 // DOUBLE sums are added chunk by chunk: equal to a one-thread scan's but for the last bits.
 TEST_P(ParallelScanTest, DoubleSumsAgreeToRounding)
 {

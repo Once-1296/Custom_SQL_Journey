@@ -1462,6 +1462,14 @@ std::vector<std::uint32_t> Identity(std::size_t count)
     return order;
 }
 
+// For SortOperator's parallel top-N; described where they are declared again below.
+ScanOperator *ParallelLeaf(const LogicalPlan &plan, PhysicalOperator &op,
+                           ExecutionContext &context);
+Result<bool> RunInChunks(const LogicalPlan &plan, PhysicalOperator &op, ScanOperator &scan,
+                         ExecutionContext &context,
+                         const std::function<Status(std::size_t, DataChunk &)> &consume);
+std::size_t ChunkSlots(const ScanOperator &scan);
+
 class SortOperator final : public PhysicalOperator
 {
 public:
@@ -1544,36 +1552,57 @@ private:
         return 0;
     }
 
+    // A top-N's rows kept so far, with their sort keys: the operator's own, or (in a parallel
+    // run) one chunk's. Their memory serves the next run.
+    struct TopNRows
+    {
+        DataChunk kept;
+        std::vector<Vector> keys;
+        std::vector<const Vector *> key_pointers;
+        std::optional<std::size_t> last; // the last row kept, once `count` are
+        // Cut's copies, a batch's rows taken, and (for a chunk) its key evaluators and keys.
+        DataChunk cut_rows;
+        std::vector<Vector> cut_keys;
+        std::vector<std::uint32_t> order;
+        std::vector<std::uint32_t> taken;
+        std::vector<ExpressionEvaluator> evaluators;
+        std::vector<const Vector *> batch_keys;
+    };
+
     // Keeps the first `count` rows in the sort's order (ties in input order, as the full sort
     // has them) while reading: a batch's row that doesn't come before the last of those kept is
     // dropped at once; when twice `count` are kept, the kept rows are sorted and cut to `count`.
     // An input already in order on the first keys (SortPlan::SortedPrefix) is read only until
-    // a row comes after the last kept on those keys: every row after it does too.
+    // a row comes after the last kept on those keys: every row after it does too. An input in no
+    // order that a parallel scan reads (ParallelLeaf) is read by worker threads, each chunk of
+    // row groups keeping its own first `count`, merged in chunk order (so in input order) and
+    // cut once more.
     Status InitTopN(std::size_t count)
     {
         const std::size_t prefix = plan_.SortedPrefix();
-        PrepareChunk(kept_, child_->Types());
-        if (kept_keys_.empty()) // made once; their memory serves every run
+        StartTopN(top_);
+        if (count > 0 && prefix == 0)
         {
-            for (const SortKey &key : plan_.Keys())
+            if (ScanOperator *scan = SplittableScan())
             {
-                kept_keys_.emplace_back(key.expr->Type());
-                cut_keys_.emplace_back(key.expr->Type());
+                MAPSQL_ASSIGN_OR_RETURN(const bool done, RunTopNParallel(*scan, count));
+                if (done)
+                {
+                    Cut(top_, count, false);
+                    emitter_.SwapIn(top_.kept);
+                    return Status::Ok();
+                }
+                // A worker met an error: run on this thread, which reports it as a one-thread
+                // scan always has.
+                MAPSQL_RETURN_IF_ERROR(child_->Init());
+                for (ExpressionEvaluator &evaluator : evaluators_)
+                {
+                    evaluator.Reset();
+                }
+                StartTopN(top_);
             }
         }
-        for (Vector &column : kept_keys_)
-        {
-            column.Reset(0);
-        }
-        std::vector<const Vector *> &kept_keys = kept_key_pointers_;
-        kept_keys.clear();
-        for (const Vector &column : kept_keys_)
-        {
-            kept_keys.push_back(&column);
-        }
-        std::optional<std::size_t> last; // the last row kept, once `count` are
         std::vector<const Vector *> &keys = batch_keys_;
-        std::vector<std::uint32_t> &taken = taken_;
         while (count > 0)
         {
             MAPSQL_ASSIGN_OR_RETURN(const bool more, child_->Next(batch_));
@@ -1587,57 +1616,158 @@ private:
                 MAPSQL_ASSIGN_OR_RETURN(const Vector *values, evaluator.Evaluate(batch_));
                 keys.push_back(values);
             }
-            taken.clear();
-            for (std::size_t row = 0; row < batch_.size; ++row)
-            {
-                if (!last || Before(keys, row, kept_keys, *last) < 0)
-                {
-                    taken.push_back(static_cast<std::uint32_t>(row));
-                }
-            }
-            if (!taken.empty())
-            {
-                for (std::size_t c = 0; c < kept_.columns.size(); ++c)
-                {
-                    AppendRows(kept_.columns[c], batch_.columns[c], taken);
-                }
-                for (std::size_t k = 0; k < kept_keys_.size(); ++k)
-                {
-                    AppendRows(kept_keys_[k], *keys[k], taken);
-                }
-                kept_.size += taken.size();
-                if (kept_.size >= 2 * count || (!last && kept_.size >= count) ||
-                    (prefix > 0 && kept_.size >= count))
-                {
-                    Cut(count, kept_keys);
-                    last = kept_.size - 1;
-                }
-            }
-            // The batch's last row is the furthest on the ordered keys of all read so far.
-            if (prefix > 0 && last && batch_.size > 0 &&
-                Before(keys, batch_.size - 1, kept_keys, *last, prefix) > 0)
+            if (Take(top_, batch_, keys, count, prefix))
             {
                 break;
             }
         }
-        Cut(count, kept_keys, false);
-        emitter_.SwapIn(kept_);
+        Cut(top_, count, false);
+        emitter_.SwapIn(top_.kept);
         return Status::Ok();
+    }
+
+    // The scan a top-N's worker threads can split: its keys must work out on any thread.
+    ScanOperator *SplittableScan()
+    {
+        for (const SortKey &key : plan_.Keys())
+        {
+            if (!RunsOnAnyThread(*key.expr))
+            {
+                return nullptr;
+            }
+        }
+        return ParallelLeaf(*plan_.Children()[0], *child_, context_);
+    }
+
+    // True when the chunks' rows are merged into top_; false when a worker met an error.
+    Result<bool> RunTopNParallel(ScanOperator &scan, std::size_t count)
+    {
+        const std::size_t chunks = ChunkSlots(scan);
+        if (chunk_rows_.size() < chunks)
+        {
+            chunk_rows_.resize(chunks);
+        }
+        for (std::size_t c = 0; c < chunks; ++c)
+        {
+            TopNRows &rows = chunk_rows_[c];
+            StartTopN(rows);
+            if (rows.evaluators.empty())
+            {
+                for (const SortKey &key : plan_.Keys())
+                {
+                    MAPSQL_ASSIGN_OR_RETURN(
+                        ExpressionEvaluator evaluator,
+                        ExpressionEvaluator::Create(*key.expr, child_->Layout(), context_));
+                    rows.evaluators.push_back(std::move(evaluator));
+                }
+            }
+            for (ExpressionEvaluator &evaluator : rows.evaluators)
+            {
+                evaluator.Reset();
+            }
+        }
+        MAPSQL_ASSIGN_OR_RETURN(
+            const bool done, RunInChunks(*plan_.Children()[0], *child_, scan, context_,
+                                         [&](std::size_t chunk, DataChunk &batch) -> Status
+                                         {
+                                             TopNRows &rows = chunk_rows_[chunk];
+                                             rows.batch_keys.clear();
+                                             for (ExpressionEvaluator &evaluator : rows.evaluators)
+                                             {
+                                                 MAPSQL_ASSIGN_OR_RETURN(const Vector *values,
+                                                                         evaluator.Evaluate(batch));
+                                                 rows.batch_keys.push_back(values);
+                                             }
+                                             Take(rows, batch, rows.batch_keys, count, 0);
+                                             return Status::Ok();
+                                         }));
+        if (!done)
+        {
+            return false;
+        }
+        // Each chunk's rows, in chunk order: among equal keys the earlier row stays first.
+        for (std::size_t c = 0; c < chunks; ++c)
+        {
+            Take(top_, chunk_rows_[c].kept, chunk_rows_[c].key_pointers, count, 0);
+        }
+        return true;
+    }
+
+    // Readies `rows` for a run.
+    void StartTopN(TopNRows &rows)
+    {
+        PrepareChunk(rows.kept, child_->Types());
+        if (rows.keys.empty()) // made once; their memory serves every run
+        {
+            for (const SortKey &key : plan_.Keys())
+            {
+                rows.keys.emplace_back(key.expr->Type());
+                rows.cut_keys.emplace_back(key.expr->Type());
+            }
+        }
+        for (Vector &column : rows.keys)
+        {
+            column.Reset(0);
+        }
+        rows.key_pointers.clear();
+        for (const Vector &column : rows.keys)
+        {
+            rows.key_pointers.push_back(&column);
+        }
+        rows.last.reset();
+    }
+
+    // Keeps the rows of `batch` (with sort keys `keys`) that come before the last one kept.
+    // True when the input is in order on the first `prefix` keys and the batch's last row comes
+    // after the last kept on them: no row after it can be kept.
+    bool Take(TopNRows &rows, const DataChunk &batch, const std::vector<const Vector *> &keys,
+              std::size_t count, std::size_t prefix)
+    {
+        std::vector<std::uint32_t> &taken = rows.taken;
+        taken.clear();
+        for (std::size_t row = 0; row < batch.size; ++row)
+        {
+            if (!rows.last || Before(keys, row, rows.key_pointers, *rows.last) < 0)
+            {
+                taken.push_back(static_cast<std::uint32_t>(row));
+            }
+        }
+        if (!taken.empty())
+        {
+            for (std::size_t c = 0; c < rows.kept.columns.size(); ++c)
+            {
+                AppendRows(rows.kept.columns[c], batch.columns[c], taken);
+            }
+            for (std::size_t k = 0; k < rows.keys.size(); ++k)
+            {
+                AppendRows(rows.keys[k], *keys[k], taken);
+            }
+            rows.kept.size += taken.size();
+            if (rows.kept.size >= 2 * count || (!rows.last && rows.kept.size >= count) ||
+                (prefix > 0 && rows.kept.size >= count))
+            {
+                Cut(rows, count);
+                rows.last = rows.kept.size - 1;
+            }
+        }
+        // The batch's last row is the furthest on the ordered keys of all read so far.
+        return prefix > 0 && rows.last && batch.size > 0 &&
+               Before(keys, batch.size - 1, rows.key_pointers, *rows.last, prefix) > 0;
     }
 
     // Sorts the kept rows (stably: they are in input order) and keeps the first `count`, and
     // their keys unless `with_keys` is false (the last cut).
-    void Cut(std::size_t count, const std::vector<const Vector *> &kept_keys, bool with_keys = true)
+    void Cut(TopNRows &rows, std::size_t count, bool with_keys = true)
     {
-        std::vector<std::uint32_t> &order = kept_order_;
-        order.resize(kept_.size);
+        std::vector<std::uint32_t> &order = rows.order;
+        order.resize(rows.kept.size);
         for (std::size_t i = 0; i < order.size(); ++i)
         {
             order[i] = static_cast<std::uint32_t>(i);
         }
         const auto first = [&](std::uint32_t a, std::uint32_t b)
         {
-            const int by_keys = Before(kept_keys, a, kept_keys, b);
+            const int by_keys = Before(rows.key_pointers, a, rows.key_pointers, b);
             return by_keys != 0 ? by_keys < 0 : a < b;
         };
         const std::size_t keep = std::min(count, order.size());
@@ -1651,32 +1781,32 @@ private:
         }
         if (in_place)
         {
-            kept_.size = keep;
-            for (Vector &column : kept_.columns)
+            rows.kept.size = keep;
+            for (Vector &column : rows.kept.columns)
             {
                 column.Resize(keep);
             }
-            for (Vector &column : kept_keys_)
+            for (Vector &column : rows.keys)
             {
                 column.Resize(with_keys ? keep : 0);
             }
             return;
         }
-        Gather(kept_, order, cut_rows_);
-        std::swap(kept_, cut_rows_);
+        Gather(rows.kept, order, rows.cut_rows);
+        std::swap(rows.kept, rows.cut_rows);
         if (!with_keys)
         {
             return;
         }
-        for (std::size_t k = 0; k < kept_keys_.size(); ++k)
+        for (std::size_t k = 0; k < rows.keys.size(); ++k)
         {
-            Vector &cut = cut_keys_[k];
+            Vector &cut = rows.cut_keys[k];
             cut.Reset(keep);
             for (std::size_t i = 0; i < keep; ++i)
             {
-                cut.CopyRow(kept_keys_[k], order[i], i);
+                cut.CopyRow(rows.keys[k], order[i], i);
             }
-            cut.Swap(kept_keys_[k]);
+            cut.Swap(rows.keys[k]);
         }
     }
 
@@ -1687,16 +1817,10 @@ private:
     bool prepared_ = false;
     RowEmitter emitter_;
     std::optional<std::uint64_t> top_n_;
-    // A top-N's kept rows, their keys, and its batches.
-    DataChunk kept_;
-    std::vector<Vector> kept_keys_;
-    std::vector<std::uint32_t> kept_order_;
-    // Their memory kept between runs: Cut's copies, the key pointers, a batch's rows taken.
-    DataChunk cut_rows_;
-    std::vector<Vector> cut_keys_;
-    std::vector<const Vector *> kept_key_pointers_;
+    // A top-N's kept rows, each chunk's in a parallel run, and its batches and their keys.
+    TopNRows top_;
+    std::vector<TopNRows> chunk_rows_;
     std::vector<const Vector *> batch_keys_;
-    std::vector<std::uint32_t> taken_;
     DataChunk batch_;
 };
 
