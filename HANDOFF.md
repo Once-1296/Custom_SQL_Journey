@@ -915,7 +915,12 @@ order), `7bc0c4cc` (parallel top-N), `4e63cbfb` (statement time limit and `mapsq
 `40bf5ddb` + `8cdc87f6` (the 2.2.0 fixture), `55435326` (`social.py --copies`, the dataset
 `social3`), `9c422b48` (`SO_EXCLUSIVEADDRUSE` on Windows), `70392889` (the evaluator's
 constant-fill bug the differential found), `e66784d3` (a time-limit test), then this handoff.
-Tests: dev and release 1,083, asan and asan-clang 1,071, all passing.
+Tests: dev and release 1,083, asan and asan-clang 1,071, all passing. **CI** on `v3/part_10`
+(run 52969046584): 11 of 12 jobs pass (Linux, sanitizers, TSan, Windows MSVC, macOS Clang, no
+network, instruction counts, Linux and Windows packages); "Packages (macOS)" was cancelled three
+times without a machine ("The job was not acquired by Runner of type hosted ... capacity
+constraints ... macOS arm64"): GitHub's shortage, not the code. Session D: check the run for
+this handoff's push, or `gh run rerun <id> --failed` until it gets a runner.
 
 **What changed**:
 
@@ -2186,7 +2191,8 @@ sections 1, 5 and 11.
 
 State: Parts 9.5, 9.6 and 10 are done and pushed: v3/part_10 (from v3/part_9_6; GitHub's v3
 branches are v3/part_9_6 and v3/part_10). Check CI on v3/part_10 with `gh run list` first and fix
-it if it failed. Data: /mnt/test_bench/mapsql-v3/ (social and social3 loaded in every engine,
+it if it failed; "Packages (macOS)" waited in vain for GitHub's macOS arm64 runners three times
+on 2026-12-31 (v3.8h): re-run it (`gh run rerun <id> --failed`) until it gets one. Data: /mnt/test_bench/mapsql-v3/ (social and social3 loaded in every engine,
 Super User loaded; TPC-H deleted for the disk, reload scale 10 for the final run; ~14 GB free).
 
 Session D, in this order:
