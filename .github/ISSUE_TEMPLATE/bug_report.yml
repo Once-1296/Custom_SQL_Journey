@@ -1,0 +1,88 @@
+name: Bug report
+description: A crash, a wrong answer, an error that shouldn't happen. It must come with a reproduction.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A bug is triaged once a maintainer can run your reproduction and see
+        the failure (CONTRIBUTING.md, "A bug report must reproduce"). Reports without one get
+        `needs-repro` and are closed after 14 days if none follows.
+        **Security problems go to SECURITY.md, not here.**
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`mapsql --version`, or the package's version for a binding (pip, npm, cargo, go)."
+      placeholder: "3.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Where it happens
+      multiple: true
+      options:
+        - Shell (mapsql)
+        - Server (mapsqld)
+        - C API
+        - C++
+        - Python
+        - JavaScript (Node)
+        - Go
+        - Rust
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS and version, CPU, compiler or language runtime.
+      placeholder: "Ubuntu 24.04, x86-64, Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: |
+        Starting from nothing: a SQL script that fails on a new database
+        (`rm -f repro.db && mapsql repro.db < repro.sql`), or the shortest program in your
+        language. Include the layout map if one is used, and generate any large data in the script.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens
+      description: The exact output, error message and code, or the crash (a sanitizer build's report if you have one).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For a wrong answer, what SQLite or PostgreSQL returns for the same query, if you checked.
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: Does it reproduce every time?
+      options:
+        - Every time
+        - Sometimes
+        - Once
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I ran the reproduction on a new database and it fails on the version above.
+          required: true
+        - label: I searched the existing issues for this.
+          required: true

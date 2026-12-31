@@ -1,0 +1,61 @@
+name: Performance report
+description: Slower than it should be, or slower than another engine on the same work. It must come with numbers.
+labels: ["performance", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A performance report is triaged once its numbers can be reproduced
+        (CONTRIBUTING.md, "A performance report must measure"). Give the workload, the numbers
+        and how you measured.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "3.0.0"
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      description: OS, CPU and cores, memory, disk; release build or package.
+      placeholder: "Arch Linux, 16 cores, 32 GB, NVMe; pip package"
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Workload
+      description: The schema (and layout map), the data size or a script that generates the data, and the queries.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Numbers
+      description: |
+        MapSQL's time or rate, and what you compare it with (another engine, an earlier version)
+        on the same machine. Say how you measured: best of how many runs, warm or cold cache,
+        threads.
+      placeholder: |
+        MapSQL 3.0.0, row layout: 12.4 ms (best of 5, warm)
+        SQLite 3.55: 4.1 ms (best of 5, warm)
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: Plan
+      description: The output of `EXPLAIN` for the slow query, if it is a query.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The numbers are from a release build (or a package), not a debug build.
+          required: true
+        - label: I ran each measurement more than once and report the best or the median.
+          required: true

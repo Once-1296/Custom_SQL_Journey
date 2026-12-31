@@ -1,0 +1,49 @@
+name: Feature proposal
+description: New SQL, a new API or a new capability. Agreed on the issue before any code is written.
+labels: ["feature", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A feature is built once its proposal is `accepted` (CONTRIBUTING.md, "A feature starts as
+        a proposal"). Anything that changes the file format or the wire protocol is a
+        compatibility promise, so it needs that agreement first.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: What you are building, and why what MapSQL has today doesn't do it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The syntax or API you have in mind, with an example of it in use.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: others
+    attributes:
+      label: Other engines
+      description: How SQLite, PostgreSQL, DuckDB or others do it, if they do.
+  - type: checkboxes
+    id: impact
+    attributes:
+      label: What it changes
+      options:
+        - label: The file format
+        - label: The wire protocol
+        - label: The C API or a binding's API
+        - label: Only SQL (the parser, binder or executor)
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you build it?
+      options:
+        - Yes, once it is accepted
+        - Maybe, with guidance
+        - No
+    validations:
+      required: true

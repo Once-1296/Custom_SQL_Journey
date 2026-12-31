@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Once-1296/Custom_SQL_Journey/security/advisories/new
+    about: Privately, never in a public issue (see SECURITY.md).
+  - name: Documentation
+    url: https://once-1296.github.io/Custom_SQL_Journey/
+    about: The guide, the SQL reference and each language's API.
