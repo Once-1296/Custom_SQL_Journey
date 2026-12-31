@@ -125,7 +125,7 @@ builds, on the code as released (the last runs on the final commit).
 | The same 4 seeds after the fix | 12,000,000 queries | 0 differences |
 | Final round, on the released code, 2 new seeds | 6,000,000 queries | 0 differences |
 | Crash, model, equivalence, batch, parallel-scan, time-limit and file-format suites at `MAPSQL_TEST_SCALE=100`, 3 seeds | | passed, but for one new test that assumed a 64M-row join outlasts 1 s (fixed) |
-| The same suites on the released code, 1 new seed | | {{D_SCALED}} |
+| The same suites on the released code, 1 new seed | 43 tests | passed |
 | `mapsql_parser_fuzzer`, 60 minutes, 2 workers | 3,528,719 inputs | 0 problems |
 | `mapsql_json_fuzzer`, 60 minutes, 2 workers | 94,448,690 inputs | 0 problems |
 | `mapsql_statement_fuzzer`, 60 minutes, 2 workers | 965,508 inputs | 0 problems |

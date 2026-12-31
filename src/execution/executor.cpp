@@ -192,8 +192,8 @@ std::uint64_t NewKeyHashSeed() noexcept
     }
     else
     {
-        seed = static_cast<std::uint64_t>(
-            std::chrono::steady_clock::now().time_since_epoch().count());
+        seed =
+            static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     }
     return MixKeyBits(seed ^ 0x9e3779b97f4a7c15ull);
 }
