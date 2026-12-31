@@ -667,6 +667,89 @@ TEST(BTreeTest, ANodeThatDisagreesWithItsRootIsDamaged)
                                     " doesn't keep its values as its root does");
 }
 
+// Ranges read backwards (a scan in descending order) and ranges cut short, against the map:
+// fixed-length keys, which binary search, and keys of any length, which nodes walk, both while
+// erases leave separators that no key equals any more.
+TEST_P(BTreeModelTest, RangesBackwardsAndCutShortMatchAMap)
+{
+    const std::uint64_t seed = test::TestSeed();
+    SCOPED_TRACE(test::DescribeSeed(seed));
+    std::mt19937_64 random(seed);
+    for (const bool fixed : {true, false})
+    {
+        std::unique_ptr<Pager> pager = SmallPager(GetParam());
+        BTree tree = BTree::Create(*pager).Value();
+        std::map<std::string, std::uint64_t> model;
+        const auto random_key = [&]
+        {
+            if (fixed)
+            {
+                return Key(static_cast<int>(random() % 5000));
+            }
+            std::string key(1 + random() % 12, 'a');
+            for (char &c : key)
+            {
+                c = static_cast<char>("abc\0\xff"[random() % 5]);
+            }
+            return key;
+        };
+        const std::uint64_t operations = 12'000 * test::TestScale();
+        for (std::uint64_t step = 0; step < operations; ++step)
+        {
+            const std::string key = random_key();
+            if (random() % 100 < ((step / 3000) % 2 == 0 ? 75 : 35))
+            {
+                const std::uint64_t value = random() % 100000;
+                ASSERT_EQ(tree.Insert(key, value).Value(), model.emplace(key, value).second);
+            }
+            else
+            {
+                ASSERT_EQ(tree.Erase(key).Value(), model.erase(key) == 1);
+            }
+            if (step % 211 != 0)
+            {
+                continue;
+            }
+            std::string start = random_key();
+            std::optional<std::string> stop;
+            if (random() % 4 != 0)
+            {
+                stop = random_key();
+                if (*stop < start)
+                {
+                    std::swap(*stop, start);
+                }
+            }
+            const std::size_t cut = random() % 3 == 0 ? model.size() + 1 : 1 + random() % 40;
+            std::vector<std::uint64_t> forward;
+            for (auto it = model.lower_bound(start);
+                 it != model.end() && (!stop || it->first < *stop); ++it)
+            {
+                forward.push_back(it->second);
+            }
+            std::vector<std::uint64_t> backward(forward.rbegin(), forward.rend());
+            forward.resize(std::min(forward.size(), cut));
+            backward.resize(std::min(backward.size(), cut));
+            const auto collect = [&](std::vector<std::uint64_t> &into)
+            {
+                return [&into, cut](std::string_view, std::uint64_t value)
+                {
+                    into.push_back(value);
+                    return into.size() < cut;
+                };
+            };
+            const std::optional<std::string_view> until =
+                stop ? std::optional<std::string_view>(*stop) : std::nullopt;
+            std::vector<std::uint64_t> visited;
+            ASSERT_TRUE(tree.VisitRangeUntil(start, until, collect(visited)).IsOk());
+            ASSERT_EQ(visited, forward) << step;
+            visited.clear();
+            ASSERT_TRUE(tree.VisitRangeBackward(start, until, collect(visited)).IsOk());
+            ASSERT_EQ(visited, backward) << step << (fixed ? " fixed" : " any length");
+        }
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(PageSizes, BTreeModelTest, testing::Values(512u, 1024u, 4096u),
                          [](const testing::TestParamInfo<std::uint32_t> &size)
                          { return std::to_string(size.param); });

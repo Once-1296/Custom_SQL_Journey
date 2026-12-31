@@ -206,21 +206,21 @@ Result<std::vector<RowId>> BTreeIndex::Find(std::span<const Value> equal,
     return rows;
 }
 
-Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<KeyBound> &low,
-                            const std::optional<KeyBound> &high, std::vector<RowId> &rows,
-                            std::vector<std::uint32_t> *runs)
+std::optional<BTreeIndex::Range> BTreeIndex::RangeOf(std::span<const Value> equal,
+                                                     const std::optional<KeyBound> &low,
+                                                     const std::optional<KeyBound> &high) const
 {
     // NULL equals nothing and bounds nothing.
     for (const Value &value : equal)
     {
         if (value.IsNull())
         {
-            return Status::Ok();
+            return std::nullopt;
         }
     }
     if ((low && low->value.IsNull()) || (high && high->value.IsNull()))
     {
-        return Status::Ok();
+        return std::nullopt;
     }
     const auto descending = [&](std::size_t i)
     { return i < schema_.descending.size() && schema_.descending[i]; };
@@ -272,7 +272,7 @@ Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<Ke
         const std::optional<std::string> after = PrefixEnd(start);
         if (!after)
         {
-            return Status::Ok();
+            return std::nullopt;
         }
         start = *after;
     }
@@ -280,6 +280,20 @@ Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<Ke
     {
         stop = PrefixEnd(*stop);
     }
+    return Range{std::move(start), std::move(stop)};
+}
+
+Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<KeyBound> &low,
+                            const std::optional<KeyBound> &high, std::vector<RowId> &rows,
+                            std::vector<std::uint32_t> *runs)
+{
+    std::optional<Range> range = RangeOf(equal, low, high);
+    if (!range)
+    {
+        return Status::Ok();
+    }
+    const std::string &start = range->start;
+    const std::optional<std::string> &stop = range->stop;
     const std::optional<std::string_view> until =
         stop ? std::optional<std::string_view>(*stop) : std::nullopt;
     if (runs == nullptr)
@@ -301,6 +315,48 @@ Status BTreeIndex::FindInto(std::span<const Value> equal, const std::optional<Ke
         rows.push_back(RowId(value));
     };
     return tree_.VisitRangeWithKeys(start, until, visit);
+}
+
+Result<bool> BTreeIndex::FindSome(std::span<const Value> equal, const std::optional<KeyBound> &low,
+                                  const std::optional<KeyBound> &high, bool backward,
+                                  std::size_t count, std::vector<RowId> &rows, std::string &resume)
+{
+    std::optional<Range> range = RangeOf(equal, low, high);
+    if (!range || count == 0)
+    {
+        return false;
+    }
+    std::size_t found = 0;
+    const auto visit = [&](std::string_view key, std::uint64_t value)
+    {
+        rows.push_back(RowId(value));
+        if (++found == count)
+        {
+            resume.assign(key);
+            return false;
+        }
+        return true;
+    };
+    // Each entry's key is unique (it ends with the row ID): the next call starts just after it
+    // (forwards, at the key followed by a zero byte) or just before it (backwards).
+    if (backward)
+    {
+        const std::optional<std::string_view> stop =
+            !resume.empty() ? std::optional<std::string_view>(resume)
+            : range->stop   ? std::optional<std::string_view>(*range->stop)
+                            : std::nullopt;
+        const std::string upper = stop ? std::string(*stop) : std::string();
+        MAPSQL_RETURN_IF_ERROR(tree_.VisitRangeBackward(
+            range->start, stop ? std::optional<std::string_view>(upper) : std::nullopt, visit));
+    }
+    else
+    {
+        const std::string start = !resume.empty() ? resume + '\0' : range->start;
+        MAPSQL_RETURN_IF_ERROR(tree_.VisitRangeUntil(
+            start, range->stop ? std::optional<std::string_view>(*range->stop) : std::nullopt,
+            visit));
+    }
+    return found == count;
 }
 
 // ----- Hash -----------------------------------------------------------------------------------

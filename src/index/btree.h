@@ -71,6 +71,14 @@ public:
     // The same, `visit` also given each key (valid only during the call).
     Status VisitRangeWithKeys(std::string_view start, std::optional<std::string_view> stop,
                               const std::function<void(std::string_view, std::uint64_t)> &visit);
+    // The same, stopping when `visit` returns false.
+    Status VisitRangeUntil(std::string_view start, std::optional<std::string_view> stop,
+                           const std::function<bool(std::string_view, std::uint64_t)> &visit);
+    // The same range in reverse key order (from the last key below `stop`), stopping when
+    // `visit` returns false: a scan in descending order that stops at a LIMIT reads only what it
+    // needs.
+    Status VisitRangeBackward(std::string_view start, std::optional<std::string_view> stop,
+                              const std::function<bool(std::string_view, std::uint64_t)> &visit);
 
     // A position in the tree, reading its entries in order. It holds a copy of one leaf, so the
     // tree must not change while one is in use, and it must not outlive this BTree object.

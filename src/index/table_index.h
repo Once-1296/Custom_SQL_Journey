@@ -138,9 +138,24 @@ public:
                     const std::optional<KeyBound> &high, std::vector<RowId> &rows,
                     std::vector<std::uint32_t> *runs = nullptr);
 
+    // Up to `count` more of those rows, in key order or (`backward`) from the end, appended to
+    // `rows`: after the key in `resume` if it isn't empty, which then gets the last row's key.
+    // True if there may be more (`count` were found).
+    Result<bool> FindSome(std::span<const Value> equal, const std::optional<KeyBound> &low,
+                          const std::optional<KeyBound> &high, bool backward, std::size_t count,
+                          std::vector<RowId> &rows, std::string &resume);
+
 private:
     friend class TableIndex;
     BTreeIndex(Pager &pager, IndexSchema schema, std::vector<LogicalType> types, BTree tree);
+    // The range of encoded keys [start, stop) such a search reads; none when no key can be in it.
+    struct Range
+    {
+        std::string start;
+        std::optional<std::string> stop;
+    };
+    std::optional<Range> RangeOf(std::span<const Value> equal, const std::optional<KeyBound> &low,
+                                 const std::optional<KeyBound> &high) const;
 
     BTree tree_;
 };

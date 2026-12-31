@@ -334,6 +334,7 @@ public:
         }
         next_found_ = 0;
         found_batch_ = kFoundBatch;
+        lazy_.reset();
         zone_map_ = nullptr;
         zones_.clear();
         covered_ = nullptr;
@@ -551,8 +552,20 @@ public:
         TableStore &store = plan_.GetTable().Store();
         if (found_)
         {
-            while (next_found_ < found_->size())
+            while (true)
             {
+                if (next_found_ >= found_->size())
+                {
+                    if (!lazy_ || !lazy_->more)
+                    {
+                        return false;
+                    }
+                    MAPSQL_RETURN_IF_ERROR(FetchMore());
+                    if (found_->empty())
+                    {
+                        return false;
+                    }
+                }
                 const std::size_t count = std::min(found_batch_, found_->size() - next_found_);
                 // In index order under a top-N: the LIMIT's rows and one more first (the sort
                 // may need no more), then twice as many each time it asks again.
@@ -594,7 +607,6 @@ public:
                     return true;
                 }
             }
-            return false;
         }
         while (group_ < store.RowGroupCount())
         {
@@ -743,6 +755,30 @@ private:
         return false;
     }
 
+    // A scan in index order under a top-N finds its rows a batch at a time (BTreeIndex::FindSome)
+    // instead of all at once: a tag with 100,000 posts read for its latest 20.
+    struct Lazy
+    {
+        BTreeIndex *tree = nullptr;
+        std::optional<KeyBound> low;
+        std::optional<KeyBound> high;
+        bool backward = false;
+        std::string resume;
+        bool more = true;
+    };
+
+    // The next found_batch_ rows of a lazy scan, in place of those read.
+    Status FetchMore()
+    {
+        Lazy &lazy = *lazy_;
+        found_->clear();
+        next_found_ = 0;
+        MAPSQL_ASSIGN_OR_RETURN(lazy.more,
+                                lazy.tree->FindSome(equal_, lazy.low, lazy.high, lazy.backward,
+                                                    found_batch_, *found_, lazy.resume));
+        return Status::Ok();
+    }
+
     // Evaluates the access path's constants, in the index columns' types, and finds the rows.
     Status Prepare(const IndexAccess &access)
     {
@@ -855,6 +891,21 @@ private:
                 }
                 high = KeyBound{std::move(*value), access.high_inclusive};
             }
+            // In order under a top-N: the LIMIT's rows and one more now, more when asked.
+            if (auto *tree = dyn_cast<BTreeIndex>(access.index);
+                tree != nullptr && access.order != IndexOrder::kRowId && access.first_rows > 0)
+            {
+                lazy_ = Lazy{tree,
+                             std::move(low),
+                             std::move(high),
+                             access.order == IndexOrder::kBackward,
+                             std::string(),
+                             true};
+                found_batch_ = static_cast<std::size_t>(
+                    std::min<std::uint64_t>(access.first_rows + 1, kFoundBatch));
+                found_.emplace(std::move(ids));
+                return FetchMore();
+            }
             MAPSQL_RETURN_IF_ERROR(find(low, high));
         }
         switch (access.order)
@@ -895,6 +946,7 @@ private:
     std::vector<Value> equal_;                // an index access's key values, kept for the same
     std::size_t next_found_ = 0;
     std::size_t found_batch_ = kFoundBatch; // how many of them the next batch reads
+    std::optional<Lazy> lazy_;
     const ZoneMapIndex *zone_map_ = nullptr;
     std::vector<Zone> zones_;
 };
@@ -2854,6 +2906,20 @@ bool ReadsOnly(const BoundExpr &expr, const std::vector<ColumnBinding> &bindings
 // column by column. A semi join hands on each left row that matched once, an anti join each one
 // that didn't, and outer joins the rows of their kept side that didn't match, padded with NULLs;
 // what is decided for build rows comes out once the probe side is done.
+// Whether `plan` reads, through projections and filters, a scan in index order that a top-N
+// above stops early (planner/optimizer.h, "Index order").
+bool FeedsTopN(const LogicalPlan &plan)
+{
+    const LogicalPlan *at = &plan;
+    while (isa<ProjectPlan>(at) || isa<FilterPlan>(at))
+    {
+        at = &at->Child(0);
+    }
+    const auto *scan = dyn_cast<ScanPlan>(at);
+    return scan != nullptr && scan->Access() && scan->Access()->order != IndexOrder::kRowId &&
+           scan->Access()->first_rows > 0;
+}
+
 class JoinOperator final : public PhysicalOperator
 {
 public:
@@ -2884,6 +2950,7 @@ public:
             pair_layout_.push_back(build_->Layout()[c]);
             pair_types_.push_back(build_->Types()[c]);
         }
+        hand_on_each_probe_batch_ = !build_left_ && FeedsTopN(plan.Child(0));
     }
 
     // A worker thread's copy, for AggregateOperator's parallel runs: it probes `main`'s table
@@ -3012,6 +3079,10 @@ public:
             }
             if (decided_ >= probe_batch_.size)
             {
+                if (hand_on_each_probe_batch_ && out.size > 0)
+                {
+                    break; // the top-N above may want no more
+                }
                 MAPSQL_ASSIGN_OR_RETURN(const bool more, probe_->Next(probe_batch_));
                 probe_done_ = !more;
                 if (more)
@@ -3777,6 +3848,9 @@ private:
     std::uint32_t cursor_ = kNoRow;
     std::size_t row_pairs_ = 0; // the pairs listed for probe_row_ so far
     bool probe_done_ = false;
+    // The probe side is a scan in index order under a top-N (IndexAccess::first_rows), whose
+    // small first batches would be wasted if the join waited for a full batch of its own.
+    bool hand_on_each_probe_batch_ = false;
     std::size_t unmatched_ = 0; // the next build row to decide once the probe side is done
     // The pairs listed, those that matched, and the rows to hand on.
     std::vector<std::uint32_t> pair_probe_;

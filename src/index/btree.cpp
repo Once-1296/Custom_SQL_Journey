@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
+#include <type_traits>
 
 namespace mapsql
 {
@@ -389,7 +390,18 @@ Status BTree::VisitEntries(std::string_view start, std::optional<std::string_vie
                     done = true;
                     return false;
                 }
-                visit(key, value);
+                if constexpr (std::is_same_v<decltype(visit(key, value)), bool>)
+                {
+                    if (!visit(key, value))
+                    {
+                        done = true;
+                        return false;
+                    }
+                }
+                else
+                {
+                    visit(key, value);
+                }
                 return true;
             },
             from.index, from.offset));
@@ -408,6 +420,112 @@ Status BTree::VisitRangeWithKeys(std::string_view start, std::optional<std::stri
                                  const std::function<void(std::string_view, std::uint64_t)> &visit)
 {
     return VisitEntries(start, stop, visit);
+}
+
+Status BTree::VisitRangeUntil(std::string_view start, std::optional<std::string_view> stop,
+                              const std::function<bool(std::string_view, std::uint64_t)> &visit)
+{
+    return VisitEntries(start, stop, visit);
+}
+
+Status BTree::VisitRangeBackward(std::string_view start, std::optional<std::string_view> stop,
+                                 const std::function<bool(std::string_view, std::uint64_t)> &visit)
+{
+    // Leaves link only forwards, so each leaf before is found from the top again: the one
+    // holding the last key below `upper`, whose keys are at least the separator `lower` it
+    // was reached by; then the keys below `lower` are in leaves before it.
+    std::optional<std::string> upper;
+    if (stop)
+    {
+        upper.emplace(*stop);
+    }
+    std::vector<std::pair<std::string_view, std::uint64_t>> entries;
+    for (std::uint32_t leaves = 0;; ++leaves)
+    {
+        if (leaves > pager_->PageCount())
+        {
+            return TreeDamaged("leaf chain loops");
+        }
+        std::optional<std::string> lower;
+        PageId page = root_;
+        std::optional<ReadGuard> leaf;
+        for (int depth = 0; !leaf; ++depth)
+        {
+            if (depth > kMaxBTreeDepth)
+            {
+                return TreeDamaged("is too deep (its nodes may loop)");
+            }
+            MAPSQL_ASSIGN_OR_RETURN(ReadGuard guard, pager_->Read(page));
+            const std::span<const std::byte> data = guard.Data();
+            const PageType type = GetPageType(data);
+            if (type == PageType::kBTreeLeaf)
+            {
+                leaf.emplace(std::move(guard));
+                break;
+            }
+            if (type != PageType::kBTreeInternal)
+            {
+                return TreeDamaged("page " + std::to_string(page.Value()) + " has the wrong type");
+            }
+            // The child after the last separator below `upper` (the last child without one).
+            std::size_t previous = 0;
+            bool any = false;
+            if (upper)
+            {
+                MAPSQL_ASSIGN_OR_RETURN(const Position position,
+                                        Search(data, false, false, *upper, false));
+                any = position.index > 0;
+                previous = position.previous;
+            }
+            else
+            {
+                std::size_t at = kBTreeEntriesOffset;
+                MAPSQL_RETURN_IF_ERROR(ForEachEntry(data, false, false,
+                                                    [&](std::string_view key, std::uint64_t)
+                                                    {
+                                                        previous = at;
+                                                        at += 2 + key.size() + 4;
+                                                        any = true;
+                                                        return true;
+                                                    }));
+            }
+            if (!any)
+            {
+                page = LoadPageId(data.data() + kNodeLinkOffset);
+                continue;
+            }
+            const std::size_t length = LoadLe<std::uint16_t>(data.data() + previous);
+            lower.emplace(reinterpret_cast<const char *>(data.data() + previous + 2), length);
+            page = LoadPageId(data.data() + previous + 2 + length);
+        }
+        const std::span<const std::byte> data = leaf->Data();
+        MAPSQL_ASSIGN_OR_RETURN(const Position from, Search(data, true, keyed_, start, false));
+        entries.clear();
+        MAPSQL_RETURN_IF_ERROR(ForEachEntry(
+            data, true, keyed_,
+            [&](std::string_view key, std::uint64_t value)
+            {
+                if (upper && !KeyBelow(key, *upper))
+                {
+                    return false;
+                }
+                entries.emplace_back(key, value);
+                return true;
+            },
+            from.index, from.offset));
+        for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry)
+        {
+            if (!visit(entry->first, entry->second))
+            {
+                return Status::Ok();
+            }
+        }
+        if (!lower || !KeyBelow(start, *lower))
+        {
+            return Status::Ok(); // the first leaf, or every key before it is below `start`
+        }
+        upper = std::move(lower);
+    }
 }
 
 Result<BTree::InPlace> BTree::FindInLeaf(std::string_view key)
