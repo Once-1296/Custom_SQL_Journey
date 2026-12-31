@@ -68,6 +68,7 @@ struct ExpressionEvaluator::Node
     std::size_t filled = 0;
     LikeCache like;
     SubqueryResult subquery;
+    std::unique_ptr<KeptRun> kept_run; // a correlated subquery's operators, run again per row
 };
 
 namespace
@@ -1313,7 +1314,8 @@ private:
                 }
                 result.any_rows = true;
                 return true;
-            }));
+            },
+            &node.kept_run));
         result.done = true;
         return Status::Ok();
     }
@@ -1457,13 +1459,14 @@ const Value &ExecutionContext::Parameter(const BoundParameter &parameter) const 
     return parameter.Index() < parameters_.size() ? parameters_[parameter.Index()] : kMissing;
 }
 
-Status ExecutionContext::RunPlan(const LogicalPlan &plan, BatchConsumer consume)
+Status ExecutionContext::RunPlan(const LogicalPlan &plan, BatchConsumer consume,
+                                 std::unique_ptr<KeptRun> *kept)
 {
     if (!run_plan_)
     {
         return Status(ErrorCode::kInternal, "subqueries can't run without an executor");
     }
-    return run_plan_(plan, *this, std::move(consume));
+    return run_plan_(plan, *this, std::move(consume), kept);
 }
 
 Result<Value> ExecutionContext::CallFunction(std::string_view name,

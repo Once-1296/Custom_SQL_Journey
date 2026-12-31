@@ -373,8 +373,8 @@ struct FakeRunner
 
     PlanRunner Runner()
     {
-        return
-            [this](const LogicalPlan &, ExecutionContext &context, BatchConsumer consume) -> Status
+        return [this](const LogicalPlan &, ExecutionContext &context, BatchConsumer consume,
+                      std::unique_ptr<KeptRun> *) -> Status
         {
             ++runs;
             for (const DataChunk &batch : produce(context))

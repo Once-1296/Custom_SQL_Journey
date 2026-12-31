@@ -41,11 +41,19 @@ struct OuterRow
 
 // Receives the batches a plan produces. Returns whether it wants more: false stops the plan.
 using BatchConsumer = std::function<Result<bool>(const DataChunk &batch)>;
+// What a plan runner may keep between runs of one subquery (the executor: the operators it
+// built, when they can run again), held by the evaluator that runs it.
+class KeptRun
+{
+public:
+    virtual ~KeptRun() = default;
+};
 // Runs a plan to completion (or until the consumer says stop), with `context` available to the
 // plan's expressions. The executor provides this, which keeps expressions independent of the
-// operators that run them.
-using PlanRunner =
-    std::function<Status(const LogicalPlan &plan, ExecutionContext &context, BatchConsumer)>;
+// operators that run them. `kept`, if not null, is the caller's place for a KeptRun of this
+// plan, the same each time it runs the plan with the same context.
+using PlanRunner = std::function<Status(const LogicalPlan &plan, ExecutionContext &context,
+                                        BatchConsumer, std::unique_ptr<KeptRun> *kept)>;
 // Calls a function written in SQL with the arguments of one row. The engine's interpreter
 // provides this.
 using FunctionCaller =
@@ -70,7 +78,8 @@ public:
     void PopOuterRow() noexcept { outer_rows_.pop_back(); }
 
     // kInternal when no runner was given.
-    Status RunPlan(const LogicalPlan &plan, BatchConsumer consume);
+    Status RunPlan(const LogicalPlan &plan, BatchConsumer consume,
+                   std::unique_ptr<KeptRun> *kept = nullptr);
 
     // A kept plan's parameter values for this run (BoundParameter). Without them, a parameter
     // has the value it was bound with, which is what binding computes with.

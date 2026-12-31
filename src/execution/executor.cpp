@@ -4413,10 +4413,43 @@ Status RunOperators(PhysicalOperator &root, const BatchConsumer &consume, DataCh
     }
 }
 
+namespace
+{
+
+// A subquery's operators, built on its first run and run again (Init) on the next ones when
+// every one is Reusable(): a correlated subquery runs once per outer row.
+class KeptOperators final : public KeptRun
+{
+public:
+    explicit KeptOperators(OperatorPtr built) : root(std::move(built)) {}
+    OperatorPtr root;
+    DataChunk batch;
+};
+
+} // namespace
+
 PlanRunner ExecutorPlanRunner()
 {
-    return [](const LogicalPlan &plan, ExecutionContext &context, BatchConsumer consume)
-    { return RunPlan(plan, context, consume); };
+    return [](const LogicalPlan &plan, ExecutionContext &context, BatchConsumer consume,
+              std::unique_ptr<KeptRun> *kept) -> Status
+    {
+        if (kept == nullptr)
+        {
+            return RunPlan(plan, context, consume);
+        }
+        if (*kept == nullptr)
+        {
+            MAPSQL_ASSIGN_OR_RETURN(OperatorPtr root, BuildOperator(plan, context));
+            if (!root->Reusable())
+            {
+                return RunOperators(*root, consume);
+            }
+            *kept = std::make_unique<KeptOperators>(std::move(root));
+        }
+        // Only this runner makes them.
+        auto &operators = static_cast<KeptOperators &>(**kept);
+        return RunOperators(*operators.root, consume, operators.batch);
+    };
 }
 
 } // namespace mapsql
