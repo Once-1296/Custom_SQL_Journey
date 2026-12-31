@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """A social network's tables, made from Super User's (superuser.py's) users, posts and comments.
 
-    tools/perf/realdata/social.py WORK
+    tools/perf/realdata/social.py WORK [--copies N]
 
 reads WORK/superuser/{users,posts,comments}.tsv and writes WORK/social/<table>.tsv (PostgreSQL's
 COPY text format), WORK/social/schema.sql and WORK/social/indexes.sql, which run.py loads into
 every engine as the `social` dataset (Part 9.6 of v3).
+
+With --copies N (Part 10), N copies of Super User's users, posts and comments (ids N * 10^8 apart)
+make one network N times the size in WORK/socialN (the dataset socialN): the follows and likes are
+drawn from every copy's users, so the graph is one, not N. --copies 1 is the dataset above.
 
 The real parts: the users, their posts (a question's title or the first 200 characters of an
 answer, as the text of a post), the comments under them (a post's thread), the posts' tags. The
@@ -99,9 +103,14 @@ def later(rng, start, days):
     return min(out, END)
 
 
-def main(work):
+# How far apart the copies' ids are (--copies): above every id of Super User's, below the ids
+# run.py's writes give new rows (2 * 10^9 and up).
+COPY_IDS = 100_000_000
+
+
+def main(work, copies=1):
     source = work / "superuser"
-    out = work / "social"
+    out = work / ("social" if copies == 1 else f"social{copies}")
     out.mkdir(exist_ok=True)
     rng = random.Random(SEED)
 
@@ -124,6 +133,16 @@ def main(work):
         author = None if f[5] == "\\N" else int(f[5])
         if post in posts and author in users:
             comments.append((int(f[0]), post, author, unescape(f[4]), text_of(unescape(f[3]), 200)))
+    for k in range(1, copies):
+        shift = k * COPY_IDS
+        for u, (name, created, reputation) in list(users.items()):
+            if u < COPY_IDS:
+                users[u + shift] = [f"{name} ({k + 1})", created, reputation]
+        for p, (author, created, body, tags) in list(posts.items()):
+            if p < COPY_IDS:
+                posts[p + shift] = [author + shift, created, body, tags]
+        comments += [(c + shift, post + shift, author + shift, created, body)
+                     for c, post, author, created, body in comments if c < COPY_IDS]
     print(f"{len(users)} users, {len(posts)} posts, {len(comments)} comments", flush=True)
 
     # Who follows whom.
@@ -153,7 +172,7 @@ def main(work):
             scores[int(f[0])] = int(f[5])
     likes = {}
     for post, (author, created, _, _) in posts.items():
-        for _ in range(min(max(scores.get(post, 0), 0), 500)):
+        for _ in range(min(max(scores.get(post % COPY_IDS, 0), 0), 500)):
             user = active[rng.randrange(len(active))]
             if user != author:
                 likes.setdefault((user, post), later(rng, created, 7))
@@ -217,6 +236,9 @@ def main(work):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) == 2:
+        main(Path(sys.argv[1]))
+    elif len(sys.argv) == 4 and sys.argv[2] == "--copies" and sys.argv[3].isdigit():
+        main(Path(sys.argv[1]), int(sys.argv[3]))
+    else:
         sys.exit(__doc__)
-    main(Path(sys.argv[1]))

@@ -7,7 +7,8 @@ on each, at one core and at all of them, each engine's answers checked against t
         [--only NAME,...] [--timeout SECONDS]
 
 DATASET is superuser (tools/perf/realdata/superuser.py's tables), tpch (tpch.py's) or social
-(social.py's, made from Super User's: a social network's reads and writes). WORK
+(social.py's, made from Super User's: a social network's reads and writes; social3 three times
+its size, social.py --copies 3). WORK
 holds DATASET/ (its .tsv, schema.sql and indexes.sql), each engine's database and the results:
 WORK/results-DATASET.json, one entry per engine, core count and query. The driver is
 mapsql_realbench (the bench preset's build, which has DuckDB and PostgreSQL).
@@ -246,7 +247,7 @@ def tpch_queries():
 
 
 def suite(dataset):
-    return {"superuser": SUPERUSER, "social": SOCIAL}.get(dataset) or tpch_queries()
+    return {"superuser": SUPERUSER, "social": SOCIAL, "social3": SOCIAL}.get(dataset) or tpch_queries()
 
 
 class Postgres:
@@ -433,7 +434,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=["load", "query"])
-    parser.add_argument("dataset", choices=["superuser", "tpch", "social"])
+    parser.add_argument("dataset", choices=["superuser", "tpch", "social", "social3"])
     parser.add_argument("work", type=Path)
     parser.add_argument("--engines", default=",".join(ENGINES))
     parser.add_argument("--threads", default=f"1,{CORES}")
