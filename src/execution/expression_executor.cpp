@@ -1542,6 +1542,22 @@ Result<Value> EvaluateConstant(const BoundExpr &expr, ExecutionContext &context)
     {
         return context.Parameter(*parameter);
     }
+    // A correlated subquery's key: the enclosing row's column.
+    if (const auto *ref = dyn_cast<BoundColumnRef>(&expr); ref != nullptr && ref->Depth() > 0)
+    {
+        const std::span<const OuterRow> outer = context.OuterRows();
+        if (ref->Depth() <= outer.size())
+        {
+            const OuterRow &frame = outer[outer.size() - ref->Depth()];
+            for (std::size_t i = 0; i < frame.layout.size(); ++i)
+            {
+                if (frame.layout[i] == ref->Binding())
+                {
+                    return frame.chunk->columns[i].GetValue(frame.row);
+                }
+            }
+        }
+    }
     MAPSQL_ASSIGN_OR_RETURN(ExpressionEvaluator evaluator,
                             ExpressionEvaluator::Create(expr, {}, context));
     DataChunk one_row;

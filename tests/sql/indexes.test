@@ -255,3 +255,47 @@ SELECT id, parent, nanny FROM kids
 10	7	NULL
 11	7	3
 13	3	NULL
+
+# A correlated subquery's scan finds its rows through an index, the key being the enclosing
+# row's column, read again for each row.
+
+statement ok
+CREATE TABLE writers (id INTEGER PRIMARY KEY, name TEXT, books INTEGER)
+
+statement ok
+INSERT INTO writers VALUES (1, 'ann', 0), (2, 'bo', 0), (3, 'cy', 0), (4, 'di', 0)
+
+statement ok
+CREATE TABLE books (id INTEGER PRIMARY KEY, writer INTEGER, year INTEGER)
+
+statement ok
+INSERT INTO books VALUES (10, 1, 2001), (11, 1, 2005), (12, 2, 2003), (13, 3, 2010), (14, 1, 2012), (15, 3, 2011), (16, 4, 1999)
+
+statement ok
+CREATE INDEX books_by_writer_year ON books (writer, year)
+
+query IT
+SELECT (SELECT count(*) FROM books b WHERE b.writer = w.id AND b.year >= 2004), name FROM writers w ORDER BY name
+----
+2	ann
+0	bo
+2	cy
+0	di
+
+statement ok
+UPDATE writers SET books = books + (SELECT count(*) FROM books b WHERE b.writer = writers.id) WHERE id IN (SELECT writer FROM books WHERE year > 2002)
+
+query ITI
+SELECT id, name, books FROM writers ORDER BY id
+----
+1	ann	3
+2	bo	1
+3	cy	2
+4	di	0
+
+query II
+SELECT w.id, (SELECT max(b.year) FROM books b WHERE b.writer = w.id) FROM writers w WHERE EXISTS (SELECT 1 FROM books b WHERE b.writer = w.id AND b.year < 2004) ORDER BY w.id
+----
+1	2012
+2	2003
+4	1999

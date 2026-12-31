@@ -137,6 +137,30 @@ std::vector<ExprPtr *> ScanPlan::Expressions()
 {
     std::vector<ExprPtr *> exprs;
     filters_.AddPointers(exprs);
+    // The access's values too: in a correlated subquery they read the enclosing row, whose
+    // columns projection pushdown must keep (and other passes rewrite).
+    if (access_)
+    {
+        access_->equal.AddPointers(exprs);
+        access_->in.AddPointers(exprs);
+        for (ExprSlot *slot : {&access_->low, &access_->high})
+        {
+            if (*slot)
+            {
+                exprs.push_back(&slot->Get());
+            }
+        }
+        for (ZoneCondition &zone : access_->zones)
+        {
+            for (ExprSlot *slot : {&zone.low, &zone.high})
+            {
+                if (*slot)
+                {
+                    exprs.push_back(&slot->Get());
+                }
+            }
+        }
+    }
     return exprs;
 }
 

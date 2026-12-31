@@ -1856,16 +1856,24 @@ BinaryOp Flipped(BinaryOp op)
     }
 }
 
-// A value an index can look up: a constant, or a kept plan's parameter (perhaps cast), which the
-// scan evaluates when it starts.
+// An enclosing query's column, which a correlated subquery's scan reads once per outer row.
+bool IsOuterColumn(const BoundExpr &expr)
+{
+    const auto *ref = dyn_cast<BoundColumnRef>(&expr);
+    return ref != nullptr && ref->Depth() > 0;
+}
+
+// A value an index can look up: a constant, a kept plan's parameter or an enclosing query's
+// column (perhaps cast), which the scan evaluates when it starts.
 bool IsLookupValue(const BoundExpr &expr)
 {
-    if (isa<BoundConstant>(&expr) || isa<BoundParameter>(&expr))
+    if (isa<BoundConstant>(&expr) || isa<BoundParameter>(&expr) || IsOuterColumn(expr))
     {
         return true;
     }
     const auto *cast_expr = dyn_cast<BoundCast>(&expr);
-    return cast_expr != nullptr && isa<BoundParameter>(cast_expr->Child(0));
+    return cast_expr != nullptr &&
+           (isa<BoundParameter>(cast_expr->Child(0)) || IsOuterColumn(cast_expr->Child(0)));
 }
 
 std::vector<Sargable> SargableFilters(const ScanPlan &scan)
