@@ -186,7 +186,16 @@ Result<Socket> Socket::Listen(const std::string &address, std::uint16_t port)
     }
     Socket socket(static_cast<Handle>(raw));
     const int yes = 1;
+#ifdef _WIN32
+    // Windows' SO_REUSEADDR would let another program bind the same address and port and take
+    // the connections meant for this one; SO_EXCLUSIVEADDRUSE keeps them all ours.
+    ::setsockopt(raw, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&yes),
+                 sizeof(yes));
+#else
+    // Rebinding the port while old connections are in TIME_WAIT (a restarted server); on POSIX
+    // another program still can't bind a port this socket is listening on.
     ::setsockopt(raw, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&yes), sizeof(yes));
+#endif
     if (::bind(raw, reinterpret_cast<const sockaddr *>(&where), sizeof(where)) != 0)
     {
         return Failed("can't listen on " + address + ":" + std::to_string(port));
