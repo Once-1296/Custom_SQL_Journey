@@ -1216,13 +1216,13 @@ public:
                 end = static_cast<std::size_t>(std::min<std::uint64_t>(end, skip_ + *left_));
                 *left_ -= end - skip_;
             }
-            std::vector<std::uint32_t> rows;
-            for (std::size_t row = skip_; row < end; ++row)
+            if (skip_ == 0 && end == input_.size)
             {
-                rows.push_back(static_cast<std::uint32_t>(row));
+                std::swap(out, input_); // the whole batch: its vectors change hands
+                return true;
             }
+            GatherRange(input_, static_cast<std::size_t>(skip_), end, out);
             skip_ = 0;
-            Gather(input_, rows, out);
             return true;
         }
         return false;
@@ -1497,20 +1497,27 @@ private:
     {
         const std::size_t prefix = plan_.SortedPrefix();
         PrepareChunk(kept_, child_->Types());
-        kept_keys_.clear();
-        for (const SortKey &key : plan_.Keys())
+        if (kept_keys_.empty()) // made once; their memory serves every run
         {
-            kept_keys_.emplace_back(key.expr->Type());
+            for (const SortKey &key : plan_.Keys())
+            {
+                kept_keys_.emplace_back(key.expr->Type());
+                cut_keys_.emplace_back(key.expr->Type());
+            }
         }
-        kept_order_.clear();
-        std::vector<const Vector *> kept_keys;
+        for (Vector &column : kept_keys_)
+        {
+            column.Reset(0);
+        }
+        std::vector<const Vector *> &kept_keys = kept_key_pointers_;
+        kept_keys.clear();
         for (const Vector &column : kept_keys_)
         {
             kept_keys.push_back(&column);
         }
         std::optional<std::size_t> last; // the last row kept, once `count` are
-        std::vector<const Vector *> keys;
-        std::vector<std::uint32_t> taken;
+        std::vector<const Vector *> &keys = batch_keys_;
+        std::vector<std::uint32_t> &taken = taken_;
         while (count > 0)
         {
             MAPSQL_ASSIGN_OR_RETURN(const bool more, child_->Next(batch_));
@@ -1557,16 +1564,21 @@ private:
                 break;
             }
         }
-        Cut(count, kept_keys);
+        Cut(count, kept_keys, false);
         emitter_.SwapIn(kept_);
         return Status::Ok();
     }
 
-    // Sorts the kept rows (stably: they are in input order) and keeps the first `count`.
-    void Cut(std::size_t count, const std::vector<const Vector *> &kept_keys)
+    // Sorts the kept rows (stably: they are in input order) and keeps the first `count`, and
+    // their keys unless `with_keys` is false (the last cut).
+    void Cut(std::size_t count, const std::vector<const Vector *> &kept_keys, bool with_keys = true)
     {
         std::vector<std::uint32_t> &order = kept_order_;
-        order = Identity(kept_.size);
+        order.resize(kept_.size);
+        for (std::size_t i = 0; i < order.size(); ++i)
+        {
+            order[i] = static_cast<std::uint32_t>(i);
+        }
         const auto first = [&](std::uint32_t a, std::uint32_t b)
         {
             const int by_keys = Before(kept_keys, a, kept_keys, b);
@@ -1576,17 +1588,39 @@ private:
         std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(keep),
                           order.end(), first);
         order.resize(keep);
-        DataChunk rows;
-        Gather(kept_, order, rows);
-        std::swap(kept_, rows);
-        for (Vector &column : kept_keys_)
+        bool in_place = true; // the rows to keep are the first ones, in order (an ordered input)
+        for (std::size_t i = 0; i < keep && in_place; ++i)
         {
-            Vector cut(column.Type(), keep);
+            in_place = order[i] == i;
+        }
+        if (in_place)
+        {
+            kept_.size = keep;
+            for (Vector &column : kept_.columns)
+            {
+                column.Resize(keep);
+            }
+            for (Vector &column : kept_keys_)
+            {
+                column.Resize(with_keys ? keep : 0);
+            }
+            return;
+        }
+        Gather(kept_, order, cut_rows_);
+        std::swap(kept_, cut_rows_);
+        if (!with_keys)
+        {
+            return;
+        }
+        for (std::size_t k = 0; k < kept_keys_.size(); ++k)
+        {
+            Vector &cut = cut_keys_[k];
+            cut.Reset(keep);
             for (std::size_t i = 0; i < keep; ++i)
             {
-                cut.CopyRow(column, order[i], i);
+                cut.CopyRow(kept_keys_[k], order[i], i);
             }
-            column = std::move(cut);
+            cut.Swap(kept_keys_[k]);
         }
     }
 
@@ -1601,6 +1635,12 @@ private:
     DataChunk kept_;
     std::vector<Vector> kept_keys_;
     std::vector<std::uint32_t> kept_order_;
+    // Their memory kept between runs: Cut's copies, the key pointers, a batch's rows taken.
+    DataChunk cut_rows_;
+    std::vector<Vector> cut_keys_;
+    std::vector<const Vector *> kept_key_pointers_;
+    std::vector<const Vector *> batch_keys_;
+    std::vector<std::uint32_t> taken_;
     DataChunk batch_;
 };
 

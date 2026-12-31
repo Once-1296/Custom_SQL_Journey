@@ -1213,7 +1213,7 @@ Status TableStore::GetInto(std::span<const RowId> ids, std::span<const std::uint
     } release{groups};
     std::uint64_t current = std::numeric_limits<std::uint64_t>::max(); // the row group read
     RowGroupInfo &info = fetch_info_;
-    std::vector<bool> deleted;
+    std::vector<std::byte> deleted; // the row group's bitmap, if it has deleted rows
     for (std::size_t i = 0; i < ids.size(); ++i)
     {
         const std::uint64_t row_group = ids[i].Value() / layout_.row_group_size;
@@ -1232,11 +1232,12 @@ Status TableStore::GetInto(std::span<const RowId> ids, std::span<const std::uint
             deleted.clear(); // a row group with no deletes has no bitmap to read
             if (info.deleted > 0)
             {
-                MAPSQL_ASSIGN_OR_RETURN(deleted, ReadDeleted(info));
+                MAPSQL_ASSIGN_OR_RETURN(deleted, ReadOverflow(pager_, info.bitmap,
+                                                              BitmapBytes(layout_.row_group_size)));
             }
             current = row_group;
         }
-        if (target >= info.rows || (!deleted.empty() && deleted[target]))
+        if (target >= info.rows || (!deleted.empty() && BitAt(deleted, target)))
         {
             return NoSuchRow(ids[i]);
         }
