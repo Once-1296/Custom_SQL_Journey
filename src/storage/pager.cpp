@@ -127,7 +127,9 @@ Result<bool> Pager::Begin()
     if (snapshot.version != seen_version_ || !header_read_)
     {
         changed = true;
-        // Pages another connection committed since: the cached copies are out of date.
+        // Pages another connection committed since: the cached copies are out of date. The
+        // header too, if one of them changed it (most commits only change table pages).
+        bool header_changed = true;
         if (const std::optional<std::vector<PageId>> pages =
                 store_->ChangedPages(seen_version_, snapshot.version);
             pages && header_read_)
@@ -137,16 +139,20 @@ Result<bool> Pager::Begin()
                 pool_.Discard(id);
             }
             changed_pages_.insert(changed_pages_.end(), pages->begin(), pages->end());
+            header_changed = !pages->empty() && pages->front() == PageId(0); // they are sorted
         }
         else
         {
             pool_.DiscardAll();
             changed_pages_known_ = false;
         }
-        if (Status read = ReadHeader(); !read.IsOk())
+        if (header_changed)
         {
-            EndTransaction();
-            return read;
+            if (Status read = ReadHeader(); !read.IsOk())
+            {
+                EndTransaction();
+                return read;
+            }
         }
         seen_version_ = snapshot.version;
     }

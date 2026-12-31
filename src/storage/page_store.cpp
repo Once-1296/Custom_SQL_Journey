@@ -314,13 +314,14 @@ std::optional<std::vector<PageId>> PageStore::ChangedPages(std::uint64_t from,
     {
         return std::nullopt;
     }
+    // The commits are in version order, and a connection usually asks for the last few of many.
     std::vector<PageId> pages;
-    for (const Commit &commit : commits_)
+    for (auto commit = std::upper_bound(commits_.begin(), commits_.end(), from,
+                                        [](std::uint64_t version, const Commit &later)
+                                        { return version < later.version; });
+         commit != commits_.end() && commit->version <= to; ++commit)
     {
-        if (commit.version > from && commit.version <= to)
-        {
-            pages.insert(pages.end(), commit.pages.begin(), commit.pages.end());
-        }
+        pages.insert(pages.end(), commit->pages.begin(), commit->pages.end());
     }
     std::sort(pages.begin(), pages.end());
     pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
